@@ -11,6 +11,12 @@ build/
 # runtime data (volumes)
 data/
 
+# bytecode do Python: sai do `python -m compileall` e de qualquer execucao local, e cada app
+# que roda no host gerava o seu. Regra unica aqui (os apps que ja tinham o seu .gitignore
+# seguem com ele).
+__pycache__/
+*.pyc
+
 # logs
 *.log
 npm-debug.log*
