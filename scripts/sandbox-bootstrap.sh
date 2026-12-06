@@ -36,6 +36,7 @@ Opcoes:
   --persona PATH        sinonimo de --profile-file (compatibilidade)
   --force                refaz o disco/template do zero
   --skip-build           instala o $OUT_DIR existente (sem rebuild)
+  --activate             ativa um template ja instalado (sem rebuild nem ISOs)
   --no-enable            nao altera o .env
   --no-validate          nao roda a validacao runner/API (read-only)
   --no-start             nao sobe/valida a stack
@@ -81,6 +82,8 @@ ENABLE=1
 VALIDATE="${SANDBOX_VALIDATE:-1}"
 START=1
 SKIP_BUILD=0
+ACTIVATE=0
+INSTALL=1
 
 while (($#)); do
   case "$1" in
@@ -101,6 +104,7 @@ while (($#)); do
     --profile-file|--persona) PROFILE_FILE="${2:-}"; shift 2 ;;
     --force) FORCE=1; shift ;;
     --skip-build) SKIP_BUILD=1; shift ;;
+    --activate) ACTIVATE=1; shift ;;
     --no-enable) ENABLE=0; shift ;;
     --no-validate) VALIDATE=0; shift ;;
     --no-start) START=0; shift ;;
@@ -113,15 +117,6 @@ command -v docker >/dev/null || die "docker nao encontrado"
 docker compose version >/dev/null 2>&1 || die "docker compose nao encontrado"
 [[ -c /dev/kvm ]] || die "/dev/kvm nao encontrado (o build precisa de KVM)"
 command -v openssl >/dev/null || die "openssl nao encontrado (geracao de senha)"
-
-WINDOWS_ISO="${WINDOWS_ISO:-$(get_env SANDBOX_WINDOWS_ISO)}"
-VIRTIO_ISO="${VIRTIO_ISO:-$(get_env SANDBOX_VIRTIO_ISO)}"
-[[ -n "$WINDOWS_ISO" ]] || die "defina SANDBOX_WINDOWS_ISO ou use --windows-iso"
-[[ -n "$VIRTIO_ISO" ]] || die "defina SANDBOX_VIRTIO_ISO ou use --virtio-iso"
-WINDOWS_ISO="$(resolve_path "$WINDOWS_ISO")"
-VIRTIO_ISO="$(resolve_path "$VIRTIO_ISO")"
-[[ -f "$WINDOWS_ISO" ]] || die "ISO do Windows nao encontrada: $WINDOWS_ISO"
-[[ -f "$VIRTIO_ISO" ]] || die "ISO virtio-win nao encontrada: $VIRTIO_ISO"
 
 BUILD_DIR="${BUILD_DIR:-$(get_env SANDBOX_BUILD_DIR)}"
 BUILD_DIR="${BUILD_DIR:-./data/qemu/build}"
@@ -151,6 +146,21 @@ PROFILE_DIR="$BUILD_DIR/$PROFILE_ID"
 WORK_DIR="$PROFILE_DIR/work"
 OUT_DIR="$PROFILE_DIR/out"
 TEMPLATE_DIR="$ROOT/data/qemu/templates/$PROFILE_ID"
+if [[ "$ACTIVATE" -eq 1 ]]; then
+  INSTALL=0
+  [[ -s "$TEMPLATE_DIR/windows.qcow2" && -s "$TEMPLATE_DIR/OVMF_VARS.fd" ]] || \
+    die "template de $PROFILE_ID nao encontrado em $TEMPLATE_DIR"
+  log "ativando template existente de $PROFILE_ID"
+else
+  WINDOWS_ISO="${WINDOWS_ISO:-$(get_env SANDBOX_WINDOWS_ISO)}"
+  VIRTIO_ISO="${VIRTIO_ISO:-$(get_env SANDBOX_VIRTIO_ISO)}"
+  [[ -n "$WINDOWS_ISO" ]] || die "defina SANDBOX_WINDOWS_ISO ou use --windows-iso"
+  [[ -n "$VIRTIO_ISO" ]] || die "defina SANDBOX_VIRTIO_ISO ou use --virtio-iso"
+  WINDOWS_ISO="$(resolve_path "$WINDOWS_ISO")"
+  VIRTIO_ISO="$(resolve_path "$VIRTIO_ISO")"
+  [[ -f "$WINDOWS_ISO" ]] || die "ISO do Windows nao encontrada: $WINDOWS_ISO"
+  [[ -f "$VIRTIO_ISO" ]] || die "ISO virtio-win nao encontrada: $VIRTIO_ISO"
+fi
 STAMP="$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$WORK_DIR" "$TOOLS_DIR" "$OUT_DIR" "$TEMPLATE_DIR"
 chmod 0775 "$BUILD_DIR" "$PROFILE_DIR" "$WORK_DIR" "$TOOLS_DIR" "$OUT_DIR" 2>/dev/null || true
@@ -178,39 +188,41 @@ export SANDBOX_FORCE="$FORCE"
 
 compose() { docker compose --profile sandbox-build "$@"; }
 
-if [[ "$SKIP_BUILD" -eq 1 ]]; then
-  log "usando o build existente em $OUT_DIR (--skip-build)"
-else
-  log "construindo a imagem do runner (QEMU/OVMF customizados)"
-  docker compose build qemu-runner
+if [[ "$INSTALL" -eq 1 ]]; then
+  if [[ "$SKIP_BUILD" -eq 1 ]]; then
+    log "usando o build existente em $OUT_DIR (--skip-build)"
+  else
+    log "construindo a imagem do runner (QEMU/OVMF customizados)"
+    docker compose build qemu-runner
 
-  log "baixando Sysmon/Autologon para $TOOLS_DIR"
-  compose run --rm --no-deps -T --entrypoint /bin/bash sandbox-builder /scripts/download-tools.sh
+    log "baixando Sysmon/Autologon para $TOOLS_DIR"
+    compose run --rm --no-deps -T --entrypoint /bin/bash sandbox-builder /scripts/download-tools.sh
 
-  log "construindo o template Windows (pode levar 20-40 min)"
-  compose run --rm --no-deps -T \
-    -e "FORCE=$FORCE" \
-    -e "BUILD_DIR=/build/$PROFILE_ID/work" \
-    -e "OUT_DIR=/build/$PROFILE_ID/out" \
-    -e "PERSONA_FILE=/build/$PROFILE_ID/persona.env" \
-    -e "PERSONA_PASSWORD=$PASSWORD" \
-    sandbox-builder /scripts/build-windows.sh
-fi
+    log "construindo o template Windows (pode levar 20-40 min)"
+    compose run --rm --no-deps -T \
+      -e "FORCE=$FORCE" \
+      -e "BUILD_DIR=/build/$PROFILE_ID/work" \
+      -e "OUT_DIR=/build/$PROFILE_ID/out" \
+      -e "PERSONA_FILE=/build/$PROFILE_ID/persona.env" \
+      -e "PERSONA_PASSWORD=$PASSWORD" \
+      sandbox-builder /scripts/build-windows.sh
+  fi
 
-[[ -s "$OUT_DIR/windows.qcow2" ]] || die "build nao gerou $OUT_DIR/windows.qcow2"
-[[ -s "$OUT_DIR/OVMF_VARS.fd" ]] || die "build nao gerou $OUT_DIR/OVMF_VARS.fd"
+  [[ -s "$OUT_DIR/windows.qcow2" ]] || die "build nao gerou $OUT_DIR/windows.qcow2"
+  [[ -s "$OUT_DIR/OVMF_VARS.fd" ]] || die "build nao gerou $OUT_DIR/OVMF_VARS.fd"
 
-log "instalando o template de $PROFILE_ID (backup do anterior em .old-$STAMP)"
-if [[ -f "$TEMPLATE_DIR/windows.qcow2" ]]; then
-  mv "$TEMPLATE_DIR/windows.qcow2" "$TEMPLATE_DIR/windows.qcow2.old-$STAMP"
-fi
-if [[ -f "$TEMPLATE_DIR/OVMF_VARS.fd" ]]; then
-  mv "$TEMPLATE_DIR/OVMF_VARS.fd" "$TEMPLATE_DIR/OVMF_VARS.fd.old-$STAMP"
-fi
-cp --reflink=auto "$OUT_DIR/windows.qcow2" "$TEMPLATE_DIR/windows.qcow2"
-cp --reflink=auto "$OUT_DIR/OVMF_VARS.fd" "$TEMPLATE_DIR/OVMF_VARS.fd"
-if [[ "$(id -u)" -eq 0 ]]; then
-  chown 1000:1000 "$TEMPLATE_DIR/windows.qcow2" "$TEMPLATE_DIR/OVMF_VARS.fd"
+  log "instalando o template de $PROFILE_ID (backup do anterior em .old-$STAMP)"
+  if [[ -f "$TEMPLATE_DIR/windows.qcow2" ]]; then
+    mv "$TEMPLATE_DIR/windows.qcow2" "$TEMPLATE_DIR/windows.qcow2.old-$STAMP"
+  fi
+  if [[ -f "$TEMPLATE_DIR/OVMF_VARS.fd" ]]; then
+    mv "$TEMPLATE_DIR/OVMF_VARS.fd" "$TEMPLATE_DIR/OVMF_VARS.fd.old-$STAMP"
+  fi
+  cp --reflink=auto "$OUT_DIR/windows.qcow2" "$TEMPLATE_DIR/windows.qcow2"
+  cp --reflink=auto "$OUT_DIR/OVMF_VARS.fd" "$TEMPLATE_DIR/OVMF_VARS.fd"
+  if [[ "$(id -u)" -eq 0 ]]; then
+    chown 1000:1000 "$TEMPLATE_DIR/windows.qcow2" "$TEMPLATE_DIR/OVMF_VARS.fd"
+  fi
 fi
 
 if [[ "$ENABLE" -eq 1 ]]; then

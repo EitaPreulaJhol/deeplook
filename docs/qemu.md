@@ -156,6 +156,8 @@ the SMBIOS/BIOS strings, CPU count/model, disk model/serial, MAC OUI and persona
 ```bash
 ./scripts/sandbox-bootstrap.sh --list-profiles
 ./scripts/sandbox-bootstrap.sh --profile dell-precision-5810
+# switch to a template that was already built (no ISOs needed):
+./scripts/sandbox-bootstrap.sh --profile hp-z440 --activate
 ```
 
 The bootstrap builds `data/qemu/build/<profile>/out`, installs
