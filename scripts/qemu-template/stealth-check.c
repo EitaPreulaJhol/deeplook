@@ -363,7 +363,7 @@ static void dump_services_processes(void) {
 }
 
 int main(void) {
-    printf("deeplook_stealth_check=1\n");
+    printf("stealth_check=1\n");
     char computer[256] = {0};
     DWORD len = sizeof(computer);
     GetComputerNameA(computer, &len);

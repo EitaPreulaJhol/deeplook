@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -280,7 +280,7 @@ async function runGenisoimage(payloadDir: string, outFile: string): Promise<void
   try {
     await execFileAsync(
       'genisoimage',
-      ['-quiet', '-J', '-R', '-V', 'DEEPLOOK', '-o', outFile, payloadDir],
+      ['-quiet', '-J', '-R', '-V', 'DATA', '-o', outFile, payloadDir],
       { timeout: 10 * 60_000 },
     );
   } catch (err) {
@@ -299,14 +299,11 @@ async function runGenisoimage(payloadDir: string, outFile: string): Promise<void
 }
 
 /**
- * Baixa a amostra do MinIO e monta uma ISO9660 (Joliet + Rock Ridge) com a
- * amostra, o SHA-256 e um LEIA-ME. E assim que a amostra entra na VM isolada
- * (CD-ROM somente leitura: nao depende de rede nem de agente no guest).
+ * Baixa a amostra do MinIO e monta uma ISO9660 (Joliet + Rock Ridge) so com a
+ * amostra. Sem SHA-256, sem LEIA-ME e com label generico: o guest nao deve
+ * encontrar nenhuma pista do laboratorio na midia.
  */
-async function buildSampleIso(
-  session: SandboxSession,
-  entry: Entry,
-): Promise<{ path: string; size: number; dir: string }> {
+async function buildSampleIso(entry: Entry): Promise<{ path: string; size: number; dir: string }> {
   const dir = await mkdtemp(join(tmpdir(), 'deeplook-iso-'));
   const payloadDir = join(dir, 'payload');
   await mkdir(payloadDir, { recursive: true });
@@ -321,36 +318,6 @@ async function buildSampleIso(
     }),
   );
   await pipeline(obj.Body as NodeJS.ReadableStream, createWriteStream(samplePath));
-
-  await writeFile(
-    join(payloadDir, 'SHA256.txt'),
-    [
-      `Arquivo:  ${name}`,
-      `SHA-256:  ${entry.sha256 ?? '(nao calculado)'}`,
-      `Tamanho:  ${entry.fileSize ?? 0} bytes`,
-      `Amostra:  ${entry.title}`,
-      `Ambiente: ${session.name}`,
-      '',
-    ].join('\n'),
-    'utf8',
-  );
-
-  await writeFile(
-    join(payloadDir, 'LEIA-ME.txt'),
-    [
-      'DEEPLOOK - ambiente isolado de analise',
-      '',
-      'Esta unidade de CD contem a amostra enviada para triagem (somente leitura).',
-      '',
-      '1. Copie o arquivo para a area de trabalho da VM.',
-      '2. Execute com o monitoramento que preferir (Process Monitor, Wireshark...).',
-      '3. Registre o veredito e as evidencias no relatorio do DeepLook.',
-      '',
-      'AVISO: a amostra pode ser maliciosa. Nao exponha esta VM a rede.',
-      '',
-    ].join('\n'),
-    'utf8',
-  );
 
   const isoPath = join(dir, 'sample.iso');
   await runGenisoimage(payloadDir, isoPath);
@@ -408,7 +375,7 @@ export async function provision(sessionId: string): Promise<void> {
 
     // 1. Gera a ISO com a amostra dentro.
     await setPhase(sessionId, 'gerando-iso');
-    const iso = await buildSampleIso(session, entry);
+    const iso = await buildSampleIso(entry);
     tempDir = iso.dir;
 
     // 2. Sobe a ISO para o storage do runner.

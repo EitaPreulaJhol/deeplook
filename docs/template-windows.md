@@ -4,7 +4,6 @@
 > [`qemu.md`](qemu.md) and `scripts/qemu-template/`. This page covers the software to install in the
 > guest before building the template.
 
-
 > 🇧🇷 [Leia em português](template-windows.pt-BR.md)
 
 Suggestions for what to install on the VM that becomes the isolated environment template (see
@@ -26,9 +25,9 @@ template.
 ## 1. Base (DeepLook depends on this)
 
 | Software | What for | Official download |
-|---|---|---|
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | VirtIO drivers and QEMU Guest Agent | paravirtualized serial and network; the agent is how DeepLook reads the processes, runs the sample and collects files | [virtio-win](https://github.com/virtio-win/virtio-win-pkg-scripts) · [QEMU Guest Agent](https://www.qemu.org/docs/master/interop/qemu-guest-agent.html) |
-| Sysmon (with `sysmon.bat`) | process tree, network, files, registry and DNS in the environment artifacts | [Sysmon](https://learn.microsoft.com/sysinternals/downloads/sysmon) · installed by `scripts/qemu-template/setup.ps1` |
+| Sysmon                              | process tree, network, files, registry and DNS in the environment artifacts                                           | [Sysmon](https://learn.microsoft.com/sysinternals/downloads/sysmon) · installed by `scripts/qemu-template/setup.ps1`                                    |
 | Autologon | signs in to a regular user by itself: the automatic run happens in that session and shows on the console | [Autologon](https://learn.microsoft.com/sysinternals/downloads/autologon) |
 
 ## 2. So the sample runs
@@ -37,7 +36,7 @@ What a sample expects to find on an office machine. Without it, documents don't 
 fail and a lot of malware simply does nothing.
 
 | Software | Why | Official download |
-|---|---|---|
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Microsoft Office (Word, Excel, PowerPoint) | macros, DDE and embedded objects only run with Office; DeepLook's static analysis (oletools) shows the code, the VM shows the effect | [Office Deployment Tool](https://learn.microsoft.com/microsoft-365-apps/deploy/overview-office-deployment-tool) · [Office LTSC 2024](https://learn.microsoft.com/office/ltsc/2024/deploy) |
 | Adobe Acrobat Reader | PDFs with JavaScript or posing as invoices | [Acrobat Reader](https://get.adobe.com/reader/) |
 | Google Chrome and Mozilla Firefox (Edge is built in) | phishing links and payloads that look for browser profiles and saved passwords | [Chrome](https://www.google.com/chrome/) · [Firefox](https://www.mozilla.org/firefox/new/) |
@@ -50,10 +49,12 @@ fail and a lot of malware simply does nothing.
 ## 3. Observation tools (from the console)
 
 For the analyst to follow the run live. Static analysis (capa, Ghidra, Detect It Easy, oletools,
-YARA) already runs on the DeepLook server; this is what only execution shows.
+YARA) already runs on the DeepLook server; this is what only execution shows. These tools are
+optional and should live in a **separate validation VM** or be mounted only when needed; do not
+install them in the final analysis template.
 
 | Software | What for | Official download |
-|---|---|---|
+| ------------------ | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | Sysinternals Suite | the whole set, including the four below | [Sysinternals Suite](https://learn.microsoft.com/sysinternals/downloads/sysinternals-suite) |
 | Process Explorer | processes, loaded DLLs, handles and the parent-child chain | [Process Explorer](https://learn.microsoft.com/sysinternals/downloads/process-explorer) |
 | Process Monitor | every file, registry and process access, with filters | [Process Monitor](https://learn.microsoft.com/sysinternals/downloads/procmon) |
@@ -70,7 +71,7 @@ Network capture happens outside, through QEMU's `filter-dump` and Suricata (sect
 > `procexp`, `x64dbg` and `regshot` and stops when it finds them. Installed and closed, they don't
 > get in the way: the analyst opens them from the console when needed. Sysmon is the exception,
 > because it must run all the time; to hide it, rename the executable before installing (the
-> service takes the file's name) and adjust `sysmon.bat`.
+> service takes the file's name).
 
 ## 4. Realism (against evasion)
 
@@ -84,8 +85,8 @@ checks:
 - **Common names**: user and machine named after a person and a company, never `sandbox`,
   `malware`, `analysis`, `test` or a tool's name.
 - **Plausible hardware**: 2 or more cores, 4 GB or more of memory, a 60 GB or larger disk and a
-  common resolution (the wallpaper in `scripts/template-windows/wallpaper` comes in the usual
-  sizes). The runner supplies a consistent Dell SMBIOS profile through `QEMU_SMBIOS` (types
+  common resolution. Use a generic wallpaper that matches the persona; do not apply the DeepLook
+  branding to the analysis template. The runner supplies a consistent Dell SMBIOS profile through `QEMU_SMBIOS` (types
   0/1/2/3/4/17), covering the BIOS and the system, which is where samples look for "QEMU",
   "SeaBIOS" or a virtual machine. Set it in `.env` before building the template:
   ```
@@ -111,7 +112,7 @@ checks:
   the sample.
 - **Windows Update off:** the template must not change by itself between environments (and the
   isolated network won't let it update anyway). In `gpedit.msc`: Computer Configuration ›
-  Administrative Templates › Windows Components › Windows Update › *Configure Automatic Updates* =
+  Administrative Templates › Windows Components › Windows Update › _Configure Automatic Updates_ =
   Disabled. Update the template on purpose from time to time and redo the snapshot.
 - **No real account:** a local account, with no Microsoft account, OneDrive, e-mail or synced
   browser. Passwords saved in the browser, if you want realism, only fake ones.

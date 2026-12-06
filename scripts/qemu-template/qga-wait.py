@@ -62,7 +62,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--socket", required=True)
     parser.add_argument("--timeout", type=int, default=1800)
-    parser.add_argument("--sentinela", default=r"C:\deeplook-ready.txt")
+    parser.add_argument("--sentinela", default=r"C:\Windows\Temp\winsetup.done")
     args = parser.parse_args()
 
     deadline = time.time() + args.timeout
@@ -93,6 +93,20 @@ def main():
     else:
         print("timeout esperando a sentinela", file=sys.stderr)
         return 1
+
+    # Remove a sentinela e limpa o canal do Sysmon, que registrou os comandos do build.
+    try:
+        run(
+            args.socket,
+            [
+                "cmd.exe",
+                "/c",
+                "del /f /q %s & wevtutil cl Microsoft-Windows-Sysmon/Operational" % args.sentinela,
+            ],
+            timeout=60,
+        )
+    except Exception as exc:  # noqa: BLE001
+        print("limpeza da sentinela falhou: %s" % exc, flush=True)
 
     # Desliga pelo agente; se ele nao responder, o script bash faz system_powerdown pelo QMP.
     try:

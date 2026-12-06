@@ -357,15 +357,15 @@ export async function controlMock(
       const script = encoded ? Buffer.from(encoded, 'base64').toString('utf16le') : '';
       const kind = !encoded
         ? 'processes'
-        : script.includes('DEEPLOOK_MEMDUMP')
+        : script.includes('WIN_UPDATE_MEMDUMP')
           ? 'memdump'
-          : script.includes('DEEPLOOK_MEMREAD')
+          : script.includes('WIN_UPDATE_MEMREAD')
             ? 'memread'
-            : script.includes('DEEPLOOK_MEMCLEAN')
+            : script.includes('WIN_UPDATE_MEMCLEAN')
               ? 'memclean'
-              : script.includes('DEEPLOOK_AUTORUN')
+              : script.includes('WIN_UPDATE_AUTORUN')
                 ? 'autorun'
-                : script.includes('DEEPLOOK_SYSMON_PROBE')
+                : script.includes('WIN_UPDATE_SYSMON_PROBE')
                   ? 'probe'
                   : 'sysmon';
       if (kind === 'autorun' && mockAgentBusy.autorunStart) {
@@ -416,7 +416,7 @@ export async function controlMock(
     if (rest.startsWith('/agent/exec-status') && agentJobs.get(execPid) === 'sysmon') {
       const out =
         vmid === 9998
-          ? 'DEEPLOOK_SEM_SYSMON'
+          ? 'SYSMON_SEM_DADOS'
           : mockSysmon.broken
             ? 'saida cortada'
             : JSON.stringify({

@@ -2108,11 +2108,12 @@ rest of DeepLook.
 Analyst -> POST /api/entries/:id/sandbox
               │
               ├─ 1. MinIO: downloads the sample
-              ├─ 2. genisoimage: builds the ISO (sample + SHA256.txt + LEIA-ME.txt)
+              ├─ 2. genisoimage: builds an ISO with only the sample (generic label)
               ├─ 3. runner: uploads the ISO (streaming multipart)
               ├─ 4. runner: qemu-img creates the overlay from the template (qcow2 backing file)
               ├─ 5. runner: config (name/tags + ide2=<iso>,media=cdrom)
               └─ 6. runner: starts QEMU/KVM -> status RUNNING (console released)
+              └─ 7. guest: copies the sample to Downloads, ejects the CD and opens it
 ```
 
 The runner handles **network capture** without MikroTik: QEMU's `-object filter-dump` writes one
@@ -2157,7 +2158,7 @@ driver + `qemu-guest-agent` and (recommended) Sysmon. The repository has an unat
 ```bash
 WIN_ISO=/path/to/windows.iso VIRTIO_ISO=/path/to/virtio-win.iso \
   ./scripts/qemu-template/build-windows.sh
-# result: /tmp/deeplook-winbuild/out/windows.qcow2 and OVMF_VARS.fd
+# result: /tmp/winbuild/out/windows.qcow2 and OVMF_VARS.fd
 ```
 
 Run the builder inside the `qemu-runner` image (see the [QEMU guide](docs/qemu.md)) so the template
@@ -2181,8 +2182,8 @@ manual alternatives are in [`docs/qemu.md`](docs/qemu.md).
   guest (native host ~104; plain `rdtsc` ~18-21). `+invtsc`, `-pmu` and `kernel_irqchip=on` did not
   change the median. See [the QEMU guide](docs/qemu.md#92-pafish-baseline-windows-10-ltsc-2021).
 - **Pafish baseline:** QEMU, Bochs, VirtualBox, VMware, Sandboxie and Wine checks pass; RDTSC,
-  mouse/dialog (headless) and uptime are traced. `al-khaser` is included in the template builder and
-  must be run from the interactive console for a complete baseline.
+  mouse/dialog (headless) and uptime are traced. `al-khaser` is kept out of the analysis template;
+  run it in a separate validation VM from the interactive console for a complete baseline.
 
 ### Environment artifacts
 
@@ -2381,17 +2382,17 @@ environment** records the traffic (checked by default). The dialog's **"Run the 
 box (remembered in the browser)
 asks DeepLook to run the sample on its own, for a quick analysis: open, wait and read the artifacts.
 After Windows starts and Sysmon is running, the API, through the `qemu-guest-agent`, copies the
-sample from the CD to the logged-in user's temporary folder and opens it **in that user's session**,
-through an interactive scheduled task: it shows in the console and in the screenshots, as if the
-analyst had opened it. The sample is opened by its Windows association; `.ps1` runs through
+sample from the CD to the logged-in user's `Downloads`, ejects the CD and opens it **in that user's
+session**, through an interactive scheduled task: it shows in the console and in the screenshots,
+as if the analyst had opened it. The sample is opened by its Windows association; `.ps1` runs through
 PowerShell and `.msi` through `msiexec`. The panel shows the state (waiting, run at HH:MM in whose
 session, or the failure with the reason), and the sample history records the run and who asked for
 it.
 
 - Without Sysmon in the template, the sample runs after a 3-minute wait, and the panel warns that the
   process tree, network and DNS were not recorded.
-- With no user logged in to the VM, it runs as SYSTEM and does not show in the console. To see it,
-  set up automatic logon in the template ([QEMU guide](docs/qemu.md)).
+- With no user logged in to the VM, the request fails instead of running as SYSTEM; set up automatic
+  logon in the template ([QEMU guide](docs/qemu.md)).
 - Windows VMs only. If the agent doesn't answer within 10 minutes, it gives up with the reason.
 - Before opening the sample, the user's console becomes the classic one (`conhost`) in that disposable
   VM (the template does not change). On Windows 11, a program's console goes to Windows Terminal, and

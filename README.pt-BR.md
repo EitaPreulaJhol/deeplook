@@ -2118,11 +2118,12 @@ direto e expõe a pequena API de controle usada pelo resto do DeepLook.
 Analista -> POST /api/entries/:id/sandbox
               │
               ├─ 1. MinIO: baixa a amostra
-              ├─ 2. genisoimage: monta a ISO (amostra + SHA256.txt + LEIA-ME.txt)
+              ├─ 2. genisoimage: monta uma ISO só com a amostra (label genérico)
               ├─ 3. runner: upload da ISO (streaming multipart)
               ├─ 4. runner: qemu-img cria o overlay do template (backing file qcow2)
               ├─ 5. runner: config (nome/tags + ide2=<iso>,media=cdrom)
               └─ 6. runner: start do QEMU/KVM -> status RUNNING (console liberado)
+              └─ 7. guest: copia a amostra para Downloads, ejeta o CD e abre
 ```
 
 A pilha também faz **captura de rede** sem MikroTik: o `-object filter-dump` do QEMU grava um pcap
@@ -2167,7 +2168,7 @@ serial + `qemu-guest-agent` e (recomendado) Sysmon. O repositório tem um constr
 ```bash
 WIN_ISO=/caminho/windows.iso VIRTIO_ISO=/caminho/virtio-win.iso \
   ./scripts/qemu-template/build-windows.sh
-# resultado: /tmp/deeplook-winbuild/out/windows.qcow2 e OVMF_VARS.fd
+# resultado: /tmp/winbuild/out/windows.qcow2 e OVMF_VARS.fd
 ```
 
 Rode o construtor dentro da imagem `qemu-runner` (ver o [guia do QEMU](docs/qemu.pt-BR.md)) para o
@@ -2191,8 +2192,8 @@ em [`docs/qemu.pt-BR.md`](docs/qemu.pt-BR.md).
   guest (host nativo ~104; `rdtsc` simples ~18-21). `+invtsc`, `-pmu` e `kernel_irqchip=on` não
   mudaram a mediana. Ver [o guia do QEMU](docs/qemu.pt-BR.md#92-baseline-do-pafish-windows-10-ltsc-2021).
 - **Baseline do Pafish:** QEMU, Bochs, VirtualBox, VMware, Sandboxie e Wine passam; RDTSC,
-  mouse/diálogo (headless) e uptime ficam tracejados. O `al-khaser` entra no construtor do template
-  e precisa ser rodado pelo console interativo para um baseline completo.
+  mouse/diálogo (headless) e uptime ficam tracejados. O `al-khaser` fica fora do template de
+  análise; rode numa VM de validação separada, pelo console interativo, para um baseline completo.
 
 ### Modo mock (desenvolvimento sem QEMU)
 
@@ -2393,16 +2394,16 @@ estende) e, com a captura de rede configurada, se **este ambiente** grava o trá
 padrão). A caixa **"Executar a amostra automaticamente"** do diálogo
 (lembrada no navegador) pede que o DeepLook rode a amostra sozinho, para uma análise rápida: abrir, esperar e ler os artefatos.
 Depois que o Windows sobe e o Sysmon está no ar, a API, pelo `qemu-guest-agent`, copia a amostra do
-CD para a pasta temporária do usuário logado e a abre **na sessão dele**, por uma tarefa agendada
-interativa: ela aparece no console e nos prints, como se o analista a tivesse aberto. A amostra é
+CD para o `Downloads` do usuário logado, ejeta o CD e a abre **na sessão dele**, por uma tarefa
+agendada interativa: ela aparece no console e nos prints, como se o analista a tivesse aberto. A amostra é
 aberta pela associação do Windows; o `.ps1` roda pelo PowerShell e o `.msi` pelo `msiexec`. O painel
 mostra o estado (aguardando, executada às HH:MM na sessão de quem, ou a falha com o motivo), e o
 histórico da amostra registra a execução e quem a pediu.
 
 - Sem o Sysmon no template, a amostra roda depois de 3 minutos de espera, e o painel avisa que a
   árvore de processos, a rede e o DNS não foram registrados.
-- Sem usuário logado na VM, ela roda como SYSTEM e não aparece no console. Para vê-la, configure o
-  login automático no template ([guia do QEMU](docs/qemu.pt-BR.md)).
+- Sem usuário logado na VM, o pedido falha em vez de rodar como SYSTEM; configure o login automático
+  no template ([guia do QEMU](docs/qemu.pt-BR.md)).
 - Só em VMs Windows. Sem o agente respondendo em 10 minutos, desiste com o motivo.
 - Antes de abrir a amostra, o console do usuário vira o clássico (`conhost`) naquela VM descartável
   (o template não muda). No Windows 11, o console de um programa vai para o Windows Terminal, e a

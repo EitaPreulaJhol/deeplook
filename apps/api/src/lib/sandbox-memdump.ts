@@ -83,7 +83,7 @@ const powershell = (script: string) => [
 export function memdumpCommand(pid: number, maxBytes: number): string[] {
   return powershell(
     [
-      '# DEEPLOOK_MEMDUMP',
+      '# WIN_UPDATE_MEMDUMP',
       "$ErrorActionPreference = 'Stop'",
       `$target = ${pid}`,
       "$dir = Join-Path $env:TEMP 'deeplook-mem'",
@@ -124,7 +124,7 @@ export function memdumpCommand(pid: number, maxBytes: number): string[] {
 export function memReadCommand(path: string, offset: number, length: number): string[] {
   return powershell(
     [
-      `# DEEPLOOK_MEMREAD off=${offset} len=${length}`,
+      `# WIN_UPDATE_MEMREAD off=${offset} len=${length}`,
       `$f = [IO.File]::OpenRead(${psQuote(path)})`,
       `$f.Seek(${offset}, 'Begin') | Out-Null`,
       `$buf = New-Object byte[] ${length}`,
@@ -139,7 +139,7 @@ export function memReadCommand(path: string, offset: number, length: number): st
 export function memCleanCommand(path: string): string[] {
   return powershell(
     [
-      '# DEEPLOOK_MEMCLEAN',
+      '# WIN_UPDATE_MEMCLEAN',
       `Remove-Item -LiteralPath ${psQuote(path)} -ErrorAction SilentlyContinue`,
     ].join('\n'),
   );

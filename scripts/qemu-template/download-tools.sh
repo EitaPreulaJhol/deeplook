@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Baixa o Sysmon, a configuracao do sysmon-modular e (opcionalmente) pafish/al-khaser.
+# Baixa o Sysmon, a configuracao do sysmon-modular, o Autologon e (opcionalmente) pafish/al-khaser.
 # O build-windows.sh chama este script quando os arquivos ainda nao existem.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,6 +11,18 @@ if [[ ! -f "$HERE/Sysmon64.exe" ]]; then
   curl -fsSL -o "$tmp/Sysmon.zip" https://download.sysinternals.com/files/Sysmon.zip
   unzip -q "$tmp/Sysmon.zip" Sysmon64.exe -d "$tmp"
   cp "$tmp/Sysmon64.exe" "$HERE/Sysmon64.exe"
+fi
+
+if [[ ! -f "$HERE/Autologon64.exe" ]]; then
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  echo "baixando Autologon..."
+  if curl -fsSL -o "$tmp/AutoLogon.zip" https://download.sysinternals.com/files/AutoLogon.zip \
+     && unzip -q "$tmp/AutoLogon.zip" Autologon64.exe -d "$tmp"; then
+    cp "$tmp/Autologon64.exe" "$HERE/Autologon64.exe"
+  else
+    echo "aviso: Autologon64.exe nao baixou; o setup mantem o logon como esta" >&2
+  fi
 fi
 
 if [[ ! -f "$HERE/sysmonconfig.xml" ]]; then
@@ -42,6 +54,6 @@ if [[ ! -f "$HERE/al-khaser_x64.exe" ]]; then
 fi
 
 ls -lh "$HERE/Sysmon64.exe" "$HERE/sysmonconfig.xml"
-for f in pafish64.exe al-khaser_x64.exe; do
+for f in Autologon64.exe pafish64.exe al-khaser_x64.exe; do
   [[ -f "$HERE/$f" ]] && ls -lh "$HERE/$f"
 done

@@ -1,24 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Instalacao unattended do template Windows do sandbox QEMU do DeepLook.
+  Instalacao unattended do template Windows do sandbox QEMU.
 
   - UEFI/GPT, disco AHCI (sem VirtIO no disco nem na rede: o Windows tem os drivers inbox).
-  - Conta local "analyst" (administrador) com logon automatico.
-  - O primeiro logon chama o setup.ps1 do ISO de ferramentas (label DEEPLOOK), que instala o
-    virtio-serial + qemu-guest-agent, o Sysmon e ajusta o sistema.
+  - Conta local definida em persona.env (administrador) com logon automatico; o setup troca a
+    senha em texto claro pelo segredo LSA do Autologon e limpa os rastros do build.
+  - O primeiro logon chama o setup.ps1 do ISO de ferramentas, que instala o virtio-serial +
+    qemu-guest-agent, o Sysmon e ajusta o sistema.
   - O ISO do Windows precisa estar no primeiro CD-ROM; o de ferramentas e o virtio-win podem
     estar em qualquer um dos outros.
+
+  Os marcadores __PERSONA_*__ sao substituidos pelo build-windows.sh; nao edite o XML final.
 -->
 <unattend xmlns="urn:schemas-microsoft-com:unattend">
   <settings pass="windowsPE">
     <component name="Microsoft-Windows-International-Core-WinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
       <SetupUILanguage>
-        <UILanguage>en-US</UILanguage>
+        <UILanguage>__PERSONA_LOCALE__</UILanguage>
       </SetupUILanguage>
-      <InputLocale>en-US</InputLocale>
-      <SystemLocale>en-US</SystemLocale>
-      <UILanguage>en-US</UILanguage>
-      <UserLocale>en-US</UserLocale>
+      <InputLocale>__PERSONA_LOCALE__</InputLocale>
+      <SystemLocale>__PERSONA_LOCALE__</SystemLocale>
+      <UILanguage>__PERSONA_LOCALE__</UILanguage>
+      <UserLocale>__PERSONA_LOCALE__</UserLocale>
     </component>
     <component name="Microsoft-Windows-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
       <DiskConfiguration>
@@ -76,8 +79,8 @@
       </ImageInstall>
       <UserData>
         <AcceptEula>true</AcceptEula>
-        <FullName>Analyst</FullName>
-        <Organization>DeepLook</Organization>
+        <FullName>__PERSONA_FULLNAME__</FullName>
+        <Organization>__PERSONA_ORG__</Organization>
         <!-- Chave KMS client da Enterprise LTSC 2021 (nao ativa sozinha; o laboratorio nao vai
              para a internet). Sem o elemento, o Setup aborta com "cannot read ProductKey". -->
         <ProductKey>
@@ -90,10 +93,10 @@
 
   <settings pass="specialize">
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-      <ComputerName>DESKTOP-7Q2K9M4</ComputerName>
-      <RegisteredOwner>Analyst</RegisteredOwner>
-      <RegisteredOrganization>DeepLook</RegisteredOrganization>
-      <TimeZone>Eastern Standard Time</TimeZone>
+      <ComputerName>__PERSONA_HOSTNAME__</ComputerName>
+      <RegisteredOwner>__PERSONA_FULLNAME__</RegisteredOwner>
+      <RegisteredOrganization>__PERSONA_ORG__</RegisteredOrganization>
+      <TimeZone>__PERSONA_TIMEZONE__</TimeZone>
     </component>
     <component name="Microsoft-Windows-Deployment" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
       <RunSynchronous>
@@ -115,10 +118,10 @@
 
   <settings pass="oobeSystem">
     <component name="Microsoft-Windows-International-Core" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-      <InputLocale>en-US</InputLocale>
-      <SystemLocale>en-US</SystemLocale>
-      <UILanguage>en-US</UILanguage>
-      <UserLocale>en-US</UserLocale>
+      <InputLocale>__PERSONA_LOCALE__</InputLocale>
+      <SystemLocale>__PERSONA_LOCALE__</SystemLocale>
+      <UILanguage>__PERSONA_LOCALE__</UILanguage>
+      <UserLocale>__PERSONA_LOCALE__</UserLocale>
     </component>
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
       <OOBE>
@@ -133,11 +136,11 @@
       <UserAccounts>
         <LocalAccounts>
           <LocalAccount wcm:action="add">
-            <Name>analyst</Name>
-            <DisplayName>Analyst</DisplayName>
+            <Name>__PERSONA_USER__</Name>
+            <DisplayName>__PERSONA_FULLNAME__</DisplayName>
             <Group>Administrators</Group>
             <Password>
-              <Value>P@ssw0rd!</Value>
+              <Value>__PERSONA_PASSWORD__</Value>
               <PlainText>true</PlainText>
             </Password>
           </LocalAccount>
@@ -145,17 +148,17 @@
       </UserAccounts>
       <AutoLogon>
         <Password>
-          <Value>P@ssw0rd!</Value>
+          <Value>__PERSONA_PASSWORD__</Value>
           <PlainText>true</PlainText>
         </Password>
         <Enabled>true</Enabled>
         <LogonCount>999</LogonCount>
-        <Username>analyst</Username>
+        <Username>__PERSONA_USER__</Username>
       </AutoLogon>
       <FirstLogonCommands>
         <SynchronousCommand wcm:action="add">
           <Order>1</Order>
-          <Description>DeepLook template setup</Description>
+          <Description>Windows setup</Description>
           <CommandLine>cmd.exe /c for %D in (D E F G H I J) do @if exist %D:\setup.ps1 powershell.exe -NoProfile -ExecutionPolicy Bypass -File %D:\setup.ps1</CommandLine>
           <RequiresUserInput>false</RequiresUserInput>
         </SynchronousCommand>

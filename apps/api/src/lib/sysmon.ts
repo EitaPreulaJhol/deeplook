@@ -32,10 +32,10 @@ export const MAX_ITEMS = 500;
 const MAX_TEXT = 1000;
 
 /** Marca na saida: o canal do Sysmon nao existe (nao instalado). */
-const MISSING = 'DEEPLOOK_SEM_SYSMON';
+const MISSING = 'SYSMON_SEM_DADOS';
 /**
  * Folga da primeira leitura, alem do tempo desde o inicio da sessao. O log ja comeca limpo a cada
- * boot (scripts/template-windows/sysmon.bat): a folga so cobre a diferenca entre o inicio gravado
+ * boot (servico do template): a folga so cobre a diferenca entre o inicio gravado
  * pela API e o boot da VM.
  */
 const WINDOW_MARGIN_S = 300;

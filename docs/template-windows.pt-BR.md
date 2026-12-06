@@ -4,7 +4,6 @@
 > [`qemu.pt-BR.md`](qemu.pt-BR.md) e `scripts/qemu-template/`. Esta página cobre os programas a
 > instalar no guest antes de gerar o template.
 
-
 > 🇬🇧 [Read in English](template-windows.md)
 
 Sugestões do que instalar na VM que vira o template do ambiente isolado (ver
@@ -25,9 +24,9 @@ e é descartado no fim do prazo, então nada do que a amostra faz chega ao templ
 ## 1. Base (o DeepLook depende disto)
 
 | Programa | Para quê | Download oficial |
-|---|---|---|
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Drivers VirtIO e QEMU Guest Agent | serial e rede paravirtualizados; o agente é por onde o DeepLook lê os processos, roda a amostra e coleta os arquivos | [virtio-win](https://github.com/virtio-win/virtio-win-pkg-scripts) · [QEMU Guest Agent](https://www.qemu.org/docs/master/interop/qemu-guest-agent.html) |
-| Sysmon (com o `sysmon.bat`) | árvore de processos, rede, arquivos, registro e DNS nos artefatos do ambiente | [Sysmon](https://learn.microsoft.com/sysinternals/downloads/sysmon) · instalado por `scripts/qemu-template/setup.ps1` |
+| Sysmon                            | árvore de processos, rede, arquivos, registro e DNS nos artefatos do ambiente                                        | [Sysmon](https://learn.microsoft.com/sysinternals/downloads/sysmon) · instalado por `scripts/qemu-template/setup.ps1`                                   |
 | Autologon | entra sozinho num usuário comum: a execução automática roda na sessão dele e aparece no console | [Autologon](https://learn.microsoft.com/sysinternals/downloads/autologon) |
 
 ## 2. Para a amostra executar
@@ -36,7 +35,7 @@ O que a amostra espera encontrar numa máquina de escritório. Sem isso, documen
 instaladores falham e muito malware simplesmente não faz nada.
 
 | Programa | Por quê | Download oficial |
-|---|---|---|
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Microsoft Office (Word, Excel, PowerPoint) | macros, DDE e objetos embutidos só executam com o Office; a análise estática do DeepLook (oletools) mostra o código, a VM mostra o efeito | [Office Deployment Tool](https://learn.microsoft.com/microsoft-365-apps/deploy/overview-office-deployment-tool) · [Office LTSC 2024](https://learn.microsoft.com/office/ltsc/2024/deploy) |
 | Adobe Acrobat Reader | PDFs com JavaScript ou que se fazem passar por fatura | [Acrobat Reader](https://get.adobe.com/reader/) |
 | Google Chrome e Mozilla Firefox (o Edge já vem) | links de phishing e cargas que procuram perfis e senhas salvas do navegador | [Chrome](https://www.google.com/chrome/) · [Firefox](https://www.mozilla.org/firefox/new/) |
@@ -49,10 +48,12 @@ instaladores falham e muito malware simplesmente não faz nada.
 ## 3. Ferramentas de observação (pelo console)
 
 Para o analista acompanhar a execução ao vivo. A análise estática (capa, Ghidra, Detect It Easy,
-oletools, YARA) já roda no servidor do DeepLook; aqui entra o que só a execução mostra.
+oletools, YARA) já roda no servidor do DeepLook; aqui entra o que só a execução mostra. Essas
+ferramentas são opcionais e devem ficar numa **VM de validação separada** ou ser montadas só quando
+necessário; não as instale no template final de análise.
 
 | Programa | Para quê | Download oficial |
-|---|---|---|
+| ------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | Sysinternals Suite | o conjunto inteiro, com os quatro abaixo | [Sysinternals Suite](https://learn.microsoft.com/sysinternals/downloads/sysinternals-suite) |
 | Process Explorer | processos, DLLs carregadas, handles e cadeia pai-filho | [Process Explorer](https://learn.microsoft.com/sysinternals/downloads/process-explorer) |
 | Process Monitor | cada acesso a arquivo, registro e processo, com filtro | [Process Monitor](https://learn.microsoft.com/sysinternals/downloads/procmon) |
@@ -69,7 +70,7 @@ A captura de rede fica do lado de fora, pelo `filter-dump` do QEMU e pelo Surica
 > `procexp`, `x64dbg` e `regshot` e para quando os encontra. Instaladas e fechadas, elas não
 > atrapalham: o analista abre pelo console quando quiser. O Sysmon é a exceção, porque precisa
 > rodar o tempo todo; se quiser escondê-lo, renomeie o executável antes de instalar (o serviço leva
-> o nome do arquivo) e ajuste o `sysmon.bat`.
+> o nome do arquivo).
 
 ## 4. Realismo (contra evasão)
 
@@ -83,7 +84,8 @@ dessas checagens:
 - **Nomes comuns**: usuário e máquina com nomes de pessoa e de empresa, nunca `sandbox`, `malware`,
   `analysis`, `test` ou o nome de uma ferramenta.
 - **Hardware plausível**: 2 núcleos ou mais, 4 GB de memória ou mais, disco de 60 GB ou mais e uma
-  resolução comum (o papel de parede em `scripts/template-windows/wallpaper` tem os tamanhos usuais).
+  resolução comum. Use um papel de parede genérico, coerente com a persona; não aplique a marca
+  DeepLook ao template de análise.
   O runner fornece um perfil SMBIOS Dell consistente por `QEMU_SMBIOS` (tipos 0/1/2/3/4/17), cobrindo
   a BIOS e o sistema, que é onde as amostras procuram "QEMU", "SeaBIOS" ou uma máquina virtual.
   Defina no `.env` antes de gerar o template:
@@ -111,7 +113,7 @@ dessas checagens:
   você quer ver: com ela ligada, a VM também mostra se o Defender pega a amostra.
 - **Windows Update desligado:** o template não deve mudar sozinho entre um ambiente e outro (e a
   rede isolada nem deixa atualizar). Em `gpedit.msc`: Configuração do Computador › Modelos
-  Administrativos › Componentes do Windows › Windows Update › *Configurar Atualizações Automáticas* =
+  Administrativos › Componentes do Windows › Windows Update › _Configurar Atualizações Automáticas_ =
   Desabilitado. Atualize o template de propósito, de tempos em tempos, e refaça o snapshot.
 - **Nenhuma conta real:** conta local, sem Microsoft, OneDrive, e-mail ou navegador sincronizado.
   Senhas salvas no navegador, se quiser realismo, só falsas.

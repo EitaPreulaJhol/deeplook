@@ -62,10 +62,12 @@ CHROMIUM=/usr/bin/chromium ./render.sh
 Para incluir outro tamanho, acrescente `LARGURAxALTURA` ao array `SIZES` do
 `render.sh` e rode de novo.
 
-## Aplicar nas VMs
+## Onde usar
 
-Aplique no **template** do runner QEMU (assim os clones do sandbox já nascem com
-ele) ou direto no guest.
+Estes são assets de marca do site/DeepLook, **não** do template de análise. Não
+aplique este wallpaper na VM de análise: use um fundo genérico, coerente com a
+persona da máquina. As instruções abaixo servem para uma VM de demonstração ou
+para a documentação visual.
 
 ### Desktop
 

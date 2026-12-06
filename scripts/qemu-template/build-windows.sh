@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
-# Constroi o template Windows do sandbox QEMU do DeepLook.
+# Constroi o template Windows do sandbox QEMU.
 #
 # Requisitos no host: qemu-system-x86_64, qemu-img, genisoimage, OVMF (4M) e /dev/kvm.
 # O Windows ISO precisa ser o primeiro CD; o autounattend.xml vai num ISO separado, com
-# label DEEPLOOK, junto do Sysmon. O virtio-win entra num terceiro CD.
+# label TOOLS, junto do Sysmon. O virtio-win entra num terceiro CD.
 #
 # Variaveis:
 #   WIN_ISO       ISO do Windows 10/11 (obrigatorio)
 #   VIRTIO_ISO    ISO do virtio-win (obrigatorio)
-#   BUILD_DIR     pasta de trabalho (padrao /tmp/deeplook-winbuild)
+#   BUILD_DIR     pasta de trabalho (padrao /tmp/winbuild)
 #   OUT_DIR       pasta dos arquivos finais (padrao $BUILD_DIR/out)
 #   DISK_SIZE     tamanho virtual do disco (padrao 64G)
 #   VNC_DISPLAY   display VNC local (padrao 2 -> 127.0.0.1:5902)
+#   PERSONA_PASSWORD  senha da persona (vazio = gera uma aleatoria)
 #   FORCE=1       recria a pasta de trabalho
 #
 # O script deixa a VM ligada se o QGA nao aparecer; assim da para abrir o VNC e ver onde parou.
@@ -21,7 +22,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HERE="$ROOT/scripts/qemu-template"
 WIN_ISO="${WIN_ISO:-}"
 VIRTIO_ISO="${VIRTIO_ISO:-}"
-BUILD_DIR="${BUILD_DIR:-/tmp/deeplook-winbuild}"
+BUILD_DIR="${BUILD_DIR:-/tmp/winbuild}"
 OUT_DIR="${OUT_DIR:-$BUILD_DIR/out}"
 DISK_SIZE="${DISK_SIZE:-64G}"
 VNC_DISPLAY="${VNC_DISPLAY:-2}"
@@ -36,6 +37,23 @@ CPU_FLAGS="${CPU_FLAGS--hypervisor,kvm=off}"
 SMBIOS="${SMBIOS:-type=0,vendor=Dell Inc.,version=2.18.0,date=03/15/2024;type=1,manufacturer=Dell Inc.,product=Precision Tower 5810,version=1.0,serial=4F2KJ53,sku=0A1B,family=Precision;type=2,manufacturer=Dell Inc.,product=0H4X6N,version=A01,serial=4F2KJ53;type=3,manufacturer=Dell Inc.,version=1.0,serial=4F2KJ53,asset=4F2KJ53;type=4,sock_pfx=CPU0,manufacturer=Intel(R) Corporation,version=Intel(R) Xeon(R) CPU E5-2667 v4 @ 3.20GHz,serial=Not Specified,asset=Not Specified,part=Not Specified,max-speed=3200,current-speed=3200;type=17,loc_pfx=DIMM,manufacturer=Samsung,serial=12345678,asset=Not Specified,part=M378A2K43CB1-CTD,speed=2400}"
 CPU_ARG="$CPU"
 [[ -n "$CPU_FLAGS" ]] && CPU_ARG="$CPU,$CPU_FLAGS"
+
+# Persona do guest. O arquivo persona.env e opcional; variaveis de ambiente tem precedencia.
+PERSONA_FILE="$HERE/persona.env"
+if [[ -f "$PERSONA_FILE" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$PERSONA_FILE"
+  set +a
+fi
+PERSONA_USER="${PERSONA_USER:-m.souza}"
+PERSONA_FULLNAME="${PERSONA_FULLNAME:-Mariana Souza}"
+PERSONA_ORG="${PERSONA_ORG:-Meridian Logistics}"
+PERSONA_HOSTNAME="${PERSONA_HOSTNAME:-FIN-042}"
+PERSONA_TIMEZONE="${PERSONA_TIMEZONE:-Eastern Standard Time}"
+PERSONA_LOCALE="${PERSONA_LOCALE:-en-US}"
+PERSONA_PASSWORD="${PERSONA_PASSWORD:-Aa1!$(openssl rand -hex 12)}"
+export PERSONA_USER PERSONA_FULLNAME PERSONA_ORG PERSONA_HOSTNAME PERSONA_TIMEZONE PERSONA_LOCALE PERSONA_PASSWORD
 
 if [[ -z "$WIN_ISO" || ! -f "$WIN_ISO" ]]; then
   echo "WIN_ISO nao informado ou inexistente" >&2
@@ -82,20 +100,49 @@ if [[ ! -f "$VARS" ]]; then
 fi
 
 echo "[2/5] montando o ISO de ferramentas"
-if [[ ! -f "$HERE/Sysmon64.exe" || ! -f "$HERE/sysmonconfig.xml" \
-   || ! -f "$HERE/pafish64.exe" || ! -f "$HERE/al-khaser_x64.exe" ]]; then
+if [[ ! -f "$HERE/Sysmon64.exe" || ! -f "$HERE/sysmonconfig.xml" ]]; then
   "$HERE/download-tools.sh"
 fi
-if [[ ! -f "$HERE/stealth-check.exe" && -x "$HERE/build-stealth-check.sh" ]] \
-   && command -v "${MINGW_CC:-x86_64-w64-mingw32-gcc}" >/dev/null; then
-  "$HERE/build-stealth-check.sh"
+# O Autologon e opcional: sem ele o template mantem a senha em texto claro (e o setup avisa).
+if [[ ! -f "$HERE/Autologon64.exe" ]]; then
+  "$HERE/download-tools.sh" || echo "aviso: Autologon64.exe nao baixou; siga sem o segredo LSA" >&2
 fi
-cp "$HERE/autounattend.xml" "$HERE/setup.ps1" "$HERE/Sysmon64.exe" \
-  "$HERE/sysmon.bat" "$HERE/sysmonconfig.xml" "$BUILD_DIR/tools/"
-[[ -f "$HERE/stealth-check.exe" ]] && cp "$HERE/stealth-check.exe" "$BUILD_DIR/tools/"
-[[ -f "$HERE/pafish64.exe" ]] && cp "$HERE/pafish64.exe" "$BUILD_DIR/tools/"
-[[ -f "$HERE/al-khaser_x64.exe" ]] && cp "$HERE/al-khaser_x64.exe" "$BUILD_DIR/tools/"
-"${MKISO[@]}" -quiet -J -R -V DEEPLOOK -o "$TOOLS_ISO" "$BUILD_DIR/tools"
+python3 - "$HERE/autounattend.xml" "$BUILD_DIR/tools/autounattend.xml" <<'PYXML'
+import os
+import sys
+from pathlib import Path
+source, target = sys.argv[1], sys.argv[2]
+values = {
+    '__PERSONA_USER__': os.environ['PERSONA_USER'],
+    '__PERSONA_FULLNAME__': os.environ['PERSONA_FULLNAME'],
+    '__PERSONA_ORG__': os.environ['PERSONA_ORG'],
+    '__PERSONA_HOSTNAME__': os.environ['PERSONA_HOSTNAME'],
+    '__PERSONA_TIMEZONE__': os.environ['PERSONA_TIMEZONE'],
+    '__PERSONA_LOCALE__': os.environ['PERSONA_LOCALE'],
+    '__PERSONA_PASSWORD__': os.environ['PERSONA_PASSWORD'],
+}
+text = Path(source).read_text(encoding='utf-8')
+for key, value in values.items():
+    if key not in text:
+        raise SystemExit(f'marcador ausente: {key}')
+    text = text.replace(key, value)
+Path(target).write_text(text, encoding='utf-8')
+# O setup le a persona do ISO de ferramentas; nao vai para o disco do template.
+Path(os.path.dirname(target), 'persona.txt').write_text(
+    '\n'.join([
+        f'USER={os.environ["PERSONA_USER"]}',
+        f'FULLNAME={os.environ["PERSONA_FULLNAME"]}',
+        f'ORG={os.environ["PERSONA_ORG"]}',
+        f'HOSTNAME={os.environ["PERSONA_HOSTNAME"]}',
+        f'TIMEZONE={os.environ["PERSONA_TIMEZONE"]}',
+        f'LOCALE={os.environ["PERSONA_LOCALE"]}',
+        f'PASSWORD={os.environ["PERSONA_PASSWORD"]}',
+    ]) + '\n', encoding='utf-8')
+PYXML
+cp "$HERE/setup.ps1" "$HERE/Sysmon64.exe" "$HERE/sysmonconfig.xml" "$BUILD_DIR/tools/"
+[[ -f "$HERE/Autologon64.exe" ]] && cp "$HERE/Autologon64.exe" "$BUILD_DIR/tools/"
+chmod 600 "$BUILD_DIR/tools/persona.txt"
+"${MKISO[@]}" -quiet -J -R -V TOOLS -o "$TOOLS_ISO" "$BUILD_DIR/tools"
 
 # Um MAC real (nao 52:54:00) e um UUID fixo para o template. O CPU e o SMBIOS vem de CPU/CPU_FLAGS
 # e SMBIOS; o runner usa o mesmo perfil em QEMU_CPU_MODEL/QEMU_CPU_FLAGS/QEMU_SMBIOS.
@@ -104,7 +151,7 @@ UUID="$(cat /proc/sys/kernel/random/uuid)"
 
 ARGS=(
   -nodefaults
-  -name "deeplook-winbuild,process=deeplook-winbuild"
+  -name "winbuild,process=winbuild"
   -machine "q35,accel=kvm,smm=on,vmport=off"
   -cpu "$CPU_ARG"
   -smp "4,sockets=1,cores=4,threads=1"
@@ -121,7 +168,7 @@ ARGS=(
   -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE"
   -drive "if=pflash,format=raw,file=$VARS"
   -drive "file=$DISK,if=none,id=disk0,format=qcow2,cache=writeback,discard=unmap"
-  -device "ide-hd,drive=disk0,bus=ide.0,model=Samsung SSD 870 EVO 500GB,serial=4F2KJ53"
+  -device "ide-hd,drive=disk0,bus=ide.0,model=Samsung SSD 870 EVO 500GB,serial=S6PZNS0T912345"
   -drive "file=$WIN_ISO,if=none,id=cd0,media=cdrom,readonly=on"
   -device "ide-cd,drive=cd0,bus=ide.1"
   -drive "file=$TOOLS_ISO,if=none,id=cd1,media=cdrom,readonly=on"

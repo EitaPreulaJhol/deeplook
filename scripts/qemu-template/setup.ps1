@@ -1,20 +1,22 @@
-# DeepLook QEMU template setup.
+# Windows analysis template setup.
 #
 # Runs once, at the first logon of the unattended Windows install. It installs the
-# virtio-serial driver and the QEMU guest agent, installs Sysmon, disables the
-# noisy/undesired Windows behaviour and reboots. The build script waits for the
-# guest agent and for C:\deeplook-ready.txt after the reboot.
+# virtio-serial driver and the QEMU guest agent, installs Sysmon, moves the analysis
+# tooling out of the guest, configures the LSA autologon and removes the build traces
+# before the final shutdown.
 #
 # The two auxiliary ISOs must be attached:
-#   - DEEPLOOK  (this folder): Sysmon64.exe, sysmonconfig.xml, sysmon.bat
+#   - TOOLS     (this folder): Sysmon64.exe, sysmonconfig.xml, Autologon64.exe, persona.txt
 #   - virtio-win-*.iso:        vioserial/w10/amd64 and guest-agent/qemu-ga-x86_64.msi
 
 $ErrorActionPreference = 'Continue'
-Start-Transcript -Path 'C:\deeplook-setup.log' -Force | Out-Null
+$persona = @{}
+$log = Join-Path $env:WINDIR 'Temp\winsetup.log'
+Start-Transcript -Path $log -Force | Out-Null
 
 function Write-Step([string]$text) {
-  Write-Host ("[deeplook] " + $text)
-  Add-Content -Path 'C:\deeplook-setup.log' -Value ("[deeplook] " + $text)
+  Write-Host ("[setup] " + $text)
+  Add-Content -Path $log -Value ("[setup] " + $text)
 }
 
 function Find-Volume([string]$probe) {
@@ -23,6 +25,17 @@ function Find-Volume([string]$probe) {
     if (Test-Path -LiteralPath ($volume.DriveLetter + ':' + $probe)) { return $volume.DriveLetter }
   }
   return $null
+}
+
+function Read-Persona([string]$drive) {
+  $values = @{}
+  $file = $drive + ':\persona.txt'
+  if (-not (Test-Path -LiteralPath $file)) { return $values }
+  foreach ($line in (Get-Content -LiteralPath $file -ErrorAction SilentlyContinue)) {
+    $pair = $line -split '=', 2
+    if ($pair.Count -eq 2) { $values[$pair[0].Trim()] = $pair[1] }
+  }
+  return $values
 }
 
 Write-Step 'starting'
@@ -45,31 +58,52 @@ if ($virtio) {
   Write-Step 'ISO virtio-win nao encontrado (vioserial/qemu-ga nao instalados)'
 }
 
-# ---- Sysmon ---------------------------------------------------------------------------
+# ---- Entrada automatica sem senha em texto claro --------------------------------------
+# O Autologon guarda a senha no segredo LSA do Windows e remove o DefaultPassword.
+# Se a ferramenta nao existir, o setup segue: o build avisa no log e a senha continua
+# no Winlogon (situacao que o proximo build ainda precisa resolver).
+$tools = Find-Volume '\persona.txt'
+if ($tools) {
+  $persona = Read-Persona $tools
+  $autologon = $tools + ':\Autologon64.exe'
+  if ($persona['USER'] -and $persona['PASSWORD'] -and (Test-Path -LiteralPath $autologon)) {
+    $al = Start-Process -FilePath $autologon `
+      -ArgumentList @('/accepteula', $persona['USER'], $env:COMPUTERNAME, $persona['PASSWORD']) `
+      -Wait -PassThru -NoNewWindow
+    if ($al.ExitCode -eq 0) {
+      Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' `
+        -Name DefaultPassword -ErrorAction SilentlyContinue
+      Write-Step 'autologon configurado no segredo LSA'
+    } else {
+      Write-Step ('autologon falhou: ' + $al.ExitCode)
+    }
+  } else {
+    Write-Step 'Autologon64.exe ou persona.txt ausente; autologon em texto claro mantido'
+  }
+} else {
+  Write-Step 'persona.txt nao encontrado; autologon em texto claro mantido'
+}
+
+# ---- Sysmon, fora do caminho obvio ----------------------------------------------------
 $tools = Find-Volume '\Sysmon64.exe'
 if ($tools) {
   Write-Step ("ferramentas em " + $tools + ":")
-  $dir = 'C:\Tools\Sysmon'
+  $dir = 'C:\ProgramData\Microsoft\Windows\SystemData\WindowsMonitor'
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
-  Copy-Item -LiteralPath ($tools + ':\Sysmon64.exe') -Destination $dir -Force
-  Copy-Item -LiteralPath ($tools + ':\sysmonconfig.xml') -Destination $dir -Force
-  Copy-Item -LiteralPath ($tools + ':\sysmon.bat') -Destination $dir -Force
-  $checkDir = 'C:\Tools\DeepLook'
-  New-Item -ItemType Directory -Force -Path $checkDir | Out-Null
-  if (Test-Path -LiteralPath ($tools + ':\stealth-check.exe')) {
-    Copy-Item -LiteralPath ($tools + ':\stealth-check.exe') -Destination $checkDir -Force
-  }
-  $baselineDir = 'C:\Tools\DeepLook\Stealth'
-  New-Item -ItemType Directory -Force -Path $baselineDir | Out-Null
-  foreach ($tool in 'pafish64.exe', 'al-khaser_x64.exe') {
-    if (Test-Path -LiteralPath ($tools + ':\' + $tool)) {
-      Copy-Item -LiteralPath ($tools + ':\' + $tool) -Destination $baselineDir -Force
-    }
-  }
-  $task = 'DeepLook\Sysmon'
-  & schtasks.exe /create /tn $task /tr ('"' + $dir + '\sysmon.bat"') /sc onstart /delay 0000:30 /ru SYSTEM /rl HIGHEST /f 2>&1 | Out-Null
-  & schtasks.exe /run /tn $task 2>&1 | Out-Null
-  Write-Step 'tarefa do Sysmon criada e iniciada'
+  Copy-Item -LiteralPath ($tools + ':\Sysmon64.exe') -Destination (Join-Path $dir 'wmon.exe') -Force
+  Copy-Item -LiteralPath ($tools + ':\sysmonconfig.xml') -Destination (Join-Path $dir 'wmon.dat') -Force
+  $exe = Join-Path $dir 'wmon.exe'
+  $cfg = Join-Path $dir 'wmon.dat'
+  $s = Start-Process -FilePath $exe -ArgumentList @('-accepteula', '-i', ('"' + $cfg + '"')) -Wait -PassThru -NoNewWindow
+  Write-Step ('sysmon install: ' + $s.ExitCode)
+  $bin = '"' + $exe + '"'
+  & sc.exe config Sysmon64 binPath= $bin start= auto 2>&1 | Out-Null
+  & sc.exe config Sysmon64 DisplayName= 'Windows System Monitor' 2>&1 | Out-Null
+  & sc.exe start Sysmon64 2>&1 | Out-Null
+  $task = 'Microsoft\Windows\Monitoring\WindowsMonitor'
+  & schtasks.exe /delete /tn 'DeepLook\Sysmon' /f 2>&1 | Out-Null
+  & schtasks.exe /create /tn $task /tr 'sc.exe start Sysmon64' /sc onstart /delay 0000:30 /ru SYSTEM /rl HIGHEST /f 2>&1 | Out-Null
+  Write-Step 'servico de monitoramento instalado'
 } else {
   Write-Step 'ISO de ferramentas nao encontrado (Sysmon nao instalado)'
 }
@@ -96,18 +130,43 @@ Write-Step 'Windows Update desligado'
 # ---- Energia, fuso e rede --------------------------------------------------------------
 & powercfg.exe /hibernate off 2>&1 | Out-Null
 & powercfg.exe /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c 2>&1 | Out-Null
-& tzutil.exe /s 'Eastern Standard Time' 2>&1 | Out-Null
+if ($persona['TIMEZONE']) { & tzutil.exe /s $persona['TIMEZONE'] 2>&1 | Out-Null }
 try {
   Get-NetConnectionProfile -ErrorAction SilentlyContinue | Set-NetConnectionProfile -NetworkCategory Private -ErrorAction SilentlyContinue
 } catch {}
 
-# ---- Limpeza e sentinela ---------------------------------------------------------------
-Remove-Item -Path 'C:\Windows\Temp\*' -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item -Path 'C:\Users\analyst\AppData\Local\Temp\*' -Recurse -Force -ErrorAction SilentlyContinue
-$stamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
-Set-Content -Path 'C:\deeplook-ready.txt' -Value ('ready ' + $stamp) -Encoding ASCII
-Write-Step 'pronto; reiniciando'
+# ---- Limpeza dos rastros do build ------------------------------------------------------
 Stop-Transcript | Out-Null
+Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
+foreach ($path in @(
+  'C:\Windows\Panther',
+  'C:\Windows\Setup\Scripts',
+  'C:\Windows\System32\Sysprep\Panther',
+  'C:\Tools'
+)) {
+  Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue
+}
+Remove-Item -Path (Join-Path $env:WINDIR 'Temp\*') -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -Path (Join-Path $env:USERPROFILE 'AppData\Local\Temp\*') -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $env:APPDATA 'Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt') -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt') -Force -ErrorAction SilentlyContinue
+foreach ($prefix in @('SYSMON*', 'WMON*', 'QEMU-GA*', 'PAFISH*', 'AL-KHASER*', 'STEALTH*', 'SETUP*')) {
+  Get-ChildItem -LiteralPath (Join-Path $env:WINDIR 'Prefetch') -Filter $prefix -ErrorAction SilentlyContinue |
+    Remove-Item -Force -ErrorAction SilentlyContinue
+}
+foreach ($dir in @(
+  (Join-Path $env:APPDATA 'Microsoft\Windows\Recent'),
+  (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu')
+)) {
+  Get-ChildItem -LiteralPath $dir -Recurse -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match '(?i)(setup|sysmon|wmon|qemu|stealth|pafish|khaser)' } |
+    Remove-Item -Force -ErrorAction SilentlyContinue
+}
+& wevtutil.exe cl 'Microsoft-Windows-Sysmon/Operational' 2>&1 | Out-Null
+
+$stamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+Set-Content -Path (Join-Path $env:WINDIR 'Temp\winsetup.done') -Value ('ready ' + $stamp) -Encoding ASCII
+Write-Host '[setup] pronto; reiniciando'
 
 # Reinicia para o driver e o servico do agente subirem limpos. O build script espera o QGA.
-& shutdown.exe /r /t 10 /f /c 'DeepLook template setup' 2>&1 | Out-Null
+& shutdown.exe /r /t 10 /f /c 'Windows setup' 2>&1 | Out-Null

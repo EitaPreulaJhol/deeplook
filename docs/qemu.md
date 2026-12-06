@@ -42,8 +42,8 @@ The runner container runs as the Node image user (uid 1000), with `/dev/kvm` and
 group (default 104):
 
 ```yaml
-devices: ["/dev/kvm"]
-group_add: ["104"]
+devices: ['/dev/kvm']
+group_add: ['104']
 ```
 
 If `KVM_GID` is different on your host (`stat -c '%g' /dev/kvm`), set it in `.env`.
@@ -136,38 +136,38 @@ The template is a **shut-down qcow2** with:
 ```bash
 WIN_ISO=/path/to/en-us_windows_10_enterprise_ltsc_2021.iso \
 VIRTIO_ISO=/path/to/virtio-win-0.1.271.iso \
-BUILD_DIR=/tmp/deeplook-winbuild \
+BUILD_DIR=/tmp/winbuild \
 ./scripts/qemu-template/build-windows.sh
 ```
 
 Output:
 
 ```
-/tmp/deeplook-winbuild/out/windows.qcow2
-/tmp/deeplook-winbuild/out/OVMF_VARS.fd
+/tmp/winbuild/out/windows.qcow2
+/tmp/winbuild/out/OVMF_VARS.fd
 ```
 
 Copy both to `data/qemu/templates/` (`windows.qcow2` and `OVMF_VARS.fd`). The builder:
 
-- boots the Windows ISO with UEFI and an `autounattend.xml` (GPT/EFI, local `analyst` account,
+- boots the Windows ISO with UEFI and an `autounattend.xml` (GPT/EFI, local persona account,
   autologon, no OOBE);
 - installs the VirtIO serial driver and the QGA from the virtio-win ISO;
-- installs Sysmon from the tools ISO, creates the `DeepLook\Sysmon` scheduled task (runs at every
-  boot, waits for the Event Log, clears the log) and copies `sysmonconfig.xml`;
-- disables Windows Update, Defender real-time/sample submission and hibernation;
-- reboots and waits for `C:\deeplook-ready.txt` through QGA, then powers the VM off and converts the
-  disk to qcow2.
-
+- installs Sysmon under a generic path and display name, with no scheduled task or `.bat`;
+- moves the autologon password to the LSA secret, disables Windows Update, Defender
+  real-time/sample submission and hibernation, and removes the build logs, unattended leftovers,
+  tools, Prefetch entries and Sysmon log;
+- reboots and waits for `C:\Windows\Temp\winsetup.done` through QGA, deletes the sentinel, clears
+  the Sysmon log and powers the VM off before converting the disk to qcow2.
 
 Use the **same custom QEMU** as the runner when building the template; a template installed with the
 stock Debian QEMU keeps stale PnP keys even after the custom devices replace them. The recommended
 way is to run the builder inside the runner image:
 
 ```bash
-mkdir -p /tmp/deeplook-winbuild
+mkdir -p /tmp/winbuild
 docker run --rm --device /dev/kvm --group-add 104 \
   -v "$PWD/scripts:/scripts:ro" \
-  -v /tmp/deeplook-winbuild:/build \
+  -v /tmp/winbuild:/build \
   -v /path/to/windows.iso:/isos/windows.iso:ro \
   -v /path/to/virtio-win.iso:/isos/virtio.iso:ro \
   -e WIN_ISO=/isos/windows.iso -e VIRTIO_ISO=/isos/virtio.iso \
@@ -182,18 +182,20 @@ as the runner; override them with `-e CPU_FLAGS=...` / `-e SMBIOS=...` only if y
 hardware.
 
 The script keeps the VM running if QGA never answers, so you can open VNC at
-`127.0.0.1:5902` and inspect it. The logs are in `/tmp/deeplook-winbuild/`.
+`127.0.0.1:5902` and inspect it. The logs are in `/tmp/winbuild/`.
 
-The optional `stealth-check.exe` is compiled from `stealth-check.c` with MinGW-w64
-(`build-stealth-check.sh`); if MinGW is not available, the template is still built, only without the
-check tool. The builder files are in `scripts/qemu-template/`:
+The template is built with a generated password and a persona from `persona.env`; when the
+Autologon tool is available, the password is stored in the guest LSA secret and is not left in
+`Winlogon\DefaultPassword`. If the download fails, setup keeps the plaintext fallback and logs a
+warning. The builder files are in `scripts/qemu-template/`:
 
 | File | Purpose |
-|---|---|
-| `autounattend.xml` | Windows Setup: UEFI/GPT, product key, local account, autologon, first logon |
-| `setup.ps1` | installs VirtIO serial + QGA, Sysmon, disables updates/Defender, reboots |
-| `sysmon.bat` / `sysmonconfig.xml` | Sysmon on every boot (from `scripts/template-windows/`) |
-| `qga-wait.py` | waits for QGA and for the sentinel, then powers off |
+| ------------------ | ---------------------------------------------------------------------------------- |
+| `autounattend.xml` | Windows Setup: UEFI/GPT, product key, persona account, autologon, first logon      |
+| `persona.env`      | user, hostname, organization, locale and timezone of the guest                     |
+| `setup.ps1`        | installs QGA/Sysmon, configures LSA autologon, cleans the build traces and reboots |
+| `sysmonconfig.xml` | Sysmon configuration (the executable is installed under a generic path)            |
+| `qga-wait.py`      | waits for QGA and the sentinel, deletes the sentinel and clears the Sysmon log     |
 | `qmp-key.py` | presses a key so the Windows ISO boots from CD on the first boot |
 
 ### 3.2 Manual template
@@ -217,8 +219,8 @@ is more deterministic.
 
 ## 4. How provisioning works
 
-1. The API downloads the sample from MinIO and builds an ISO9660 with the sample, `SHA256.txt` and
-   `LEIA-ME.txt`.
+1. The API downloads the sample and builds an ISO9660 containing only the sample, with a generic
+   volume label. No hash file or README is placed in the guest.
 2. It uploads the ISO to the runner (`POST /nodes/<node>/storage/<storage>/upload`, streaming
    multipart).
 3. It asks for the next VMID (`/cluster/nextid`) and clones the template
@@ -290,7 +292,7 @@ container on a separate network and route the runner through it. Do not put the 
 ## 7. Environment variables
 
 | Variable | Description | Default |
-|---|---|---|
+| --------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------- |
 | `QEMU_RUNNER_URL` | Runner base URL as seen by the API | `http://qemu-runner:8006` |
 | `QEMU_RUNNER_USER` | Runner user (the API's ticket login) | `deeplook` |
 | `QEMU_RUNNER_PASSWORD` | Shared secret (API login and VNC ticket derivation) | — |
@@ -385,12 +387,10 @@ The rest is configuration:
 
 `scripts/qemu-template/stealth-check.c` is a small Windows x64 console tool (built with MinGW-w64)
 that prints CPUID, SMBIOS, ACPI tables, ACPI/PCI enum keys, MACs, BIOS/disk registry values and
-analysis services/processes. The template setup copies it to `C:\Tools\DeepLook`.
+analysis services/processes. It is not installed in the template: the host uploads it to a
+temporary guest path, runs it and deletes it.
 
 ```bash
-# inside the guest (console or QGA):
-C:\Tools\DeepLook\stealth-check.exe
-
 # from the host, with the environment running:
 python3 scripts/qemu-template/run-stealth-check.py \
   --socket data/qemu/vms/<vmid>/qga.sock
@@ -416,7 +416,7 @@ pci_enum_VEN_1AF4&DEV_1003...=present   # QGA VirtIO serial (required)
 Measured on the development host (Windows 10 LTSC 2021, QEMU 11.1.4):
 
 | Signal | Stock QEMU/template | Current build |
-|---|---|---|
+| ----------------------- | -------------------- | ------------------------------ |
 | CPUID hypervisor bit | `1` | `0` |
 | CPUID hypervisor vendor | `KVMKVMKVM` | empty |
 | ACPI OEM/table IDs | `BOCHS`/`BXPC` | `DELL`/`CBX3` |
@@ -460,10 +460,10 @@ Remaining known leaks:
   (the environment had just booted). These are expected in a headless QGA session and are useful
   reminders to run the interactive checks from the console.
 
-`al-khaser` 1.1.0 is downloaded by `download-tools.sh` and copied to
-`C:\Tools\DeepLook\Stealth`. In the headless session 0 it exited without writing output; run it from
-the interactive console (it has a console UI and a `log.txt`) for a complete baseline. It is not a
-pass/fail gate; compare before/after and look for new QEMU/KVM detections.
+`al-khaser` 1.1.0 is downloaded by `download-tools.sh` for a separate validation VM; it is not
+copied to the analysis template. Run it from the interactive console (it has a console UI and a
+`log.txt`) for a complete baseline. It is not a pass/fail gate; compare before/after and look for
+new QEMU/KVM detections.
 
 For a broader baseline, run [pafish](https://github.com/a0rtega/pafish) and
 [al-khaser](https://github.com/LordNoteworthy/al-khaser) inside the guest and compare before/after.
@@ -475,7 +475,7 @@ The custom build is GPLv2; distribute the source and patches with the image (or 
 ## 10. Troubleshooting
 
 | Symptom | Likely cause / fix |
-|---|---|
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sandbox/health` → `host-acessivel: false` | Runner not up, wrong `QEMU_RUNNER_URL`, or password mismatch |
 | `template` check false | `data/qemu/templates/windows.qcow2` missing or not readable by uid 1000 |
 | Runner logs `template ainda ausente` | Copy the template and `OVMF_VARS.fd` to `QEMU_DATA_DIR/templates` |

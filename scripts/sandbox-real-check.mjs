@@ -147,7 +147,8 @@ function runnerRequest(method, path, form) {
           if (res.statusCode >= 400) {
             const err = new Error(`RUNNER ${res.statusCode} em ${method} ${path}`);
             err.status = res.statusCode;
-            err.runnerMessage = `RUNNER ${res.statusCode}: ${json?.message ?? text.slice(0, 200)}`.trim();
+            err.runnerMessage =
+              `RUNNER ${res.statusCode}: ${json?.message ?? text.slice(0, 200)}`.trim();
             reject(err);
           } else resolve(json?.data ?? null);
         });
@@ -184,7 +185,9 @@ async function agentRun(vmid, command, timeoutMs = 120_000) {
   const pid = await runnerRawForm('POST', `/nodes/${RUNNER.node}/qemu/${vmid}/agent/exec`, params);
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const status = await runnerGet(`/nodes/${RUNNER.node}/qemu/${vmid}/agent/exec-status?pid=${pid.pid}`);
+    const status = await runnerGet(
+      `/nodes/${RUNNER.node}/qemu/${vmid}/agent/exec-status?pid=${pid.pid}`,
+    );
     if (status?.exited) return status;
     if (Date.now() > deadline) throw new Error('a execução na VM não terminou a tempo');
     await sleep(1000);
@@ -388,9 +391,9 @@ async function phase0() {
     missing.length ? `faltam: ${missing.join(', ')}` : needed.join(', '),
   );
 
-  const storage = await runnerGet(`/nodes/${RUNNER.node}/storage/${RUNNER.isoStorage}/status`).catch(
-    () => null,
-  );
+  const storage = await runnerGet(
+    `/nodes/${RUNNER.node}/storage/${RUNNER.isoStorage}/status`,
+  ).catch(() => null);
   check(
     '0.1 storage da ISO aceita iso',
     'O',
@@ -405,7 +408,8 @@ async function phase0() {
     (vm) =>
       vm.vmid !== RUNNER.template &&
       !vm.template &&
-      ((vm.tags ?? '').split(';').includes(RUNNER.tag) || (vm.name ?? '').startsWith(`${RUNNER.tag}-`)),
+      ((vm.tags ?? '').split(';').includes(RUNNER.tag) ||
+        (vm.name ?? '').startsWith(`${RUNNER.tag}-`)),
   );
   check(
     '0.5 nenhuma VM com a etiqueta do sandbox (além do template)',
@@ -419,9 +423,9 @@ async function phase0() {
       : '',
   );
   const isos = (
-    (await runnerGet(`/nodes/${RUNNER.node}/storage/${RUNNER.isoStorage}/content?content=iso`).catch(
-      () => [],
-    )) ?? []
+    (await runnerGet(
+      `/nodes/${RUNNER.node}/storage/${RUNNER.isoStorage}/content?content=iso`,
+    ).catch(() => [])) ?? []
   ).filter((i) => /\/deeplook-/.test(i.volid));
   check(
     '0.5 nenhuma ISO deeplook-* esquecida',
@@ -634,9 +638,8 @@ async function runEnvironment() {
   );
   if (!arts?.processes) return;
 
-  // 4.0 O Sysmon no ar antes da amostra: no template ele e instalado a cada boot por uma tarefa
-  // agendada (scripts/template-windows/sysmon.bat, 30 s depois do boot), e o que a amostra fizer
-  // antes disso nao fica no log. Ausente depois de tres coletas: o template nao tem o Sysmon.
+  // 4.0 O Sysmon no ar antes da amostra: no template ele sobe como servico no boot, e o que a
+  // amostra fizer antes disso nao fica no log. Ausente depois de tres coletas: sem Sysmon.
   const t3 = Date.now();
   const sysmonUp = await until(
     async () => {
@@ -803,7 +806,11 @@ async function runEnvironment() {
       '4.7 antivírus da VM não barrou a amostra',
       'D',
       !found.length,
-      info.realTime === true ? 'Defender ligado' : info.realTime === false ? 'Defender desligado' : 'Defender ausente',
+      info.realTime === true
+        ? 'Defender ligado'
+        : info.realTime === false
+          ? 'Defender desligado'
+          : 'Defender ausente',
       found.length
         ? found.join(' | ').slice(0, 400)
         : typeof info.signatures === 'string'
@@ -848,7 +855,9 @@ async function closeEnvironment() {
   );
   if (!reachedRunning && reservedVmid && reservedVmid !== RUNNER.template) {
     // Provisionamento com falha: a VM reservada nao pode ter ficado no RUNNER.
-    const leftover = await runnerGet(`/nodes/${RUNNER.node}/qemu/${reservedVmid}/status/current`).then(
+    const leftover = await runnerGet(
+      `/nodes/${RUNNER.node}/qemu/${reservedVmid}/status/current`,
+    ).then(
       () => true,
       () => false,
     );
@@ -866,9 +875,9 @@ async function closeEnvironment() {
     check('6.1 VM do teste destruída', 'O', Boolean(gone), `VM ${testVmid}`);
   }
   const isos =
-    (await runnerGet(`/nodes/${RUNNER.node}/storage/${RUNNER.isoStorage}/content?content=iso`).catch(
-      () => [],
-    )) ?? [];
+    (await runnerGet(
+      `/nodes/${RUNNER.node}/storage/${RUNNER.isoStorage}/content?content=iso`,
+    ).catch(() => [])) ?? [];
   check('6.1 ISO do ambiente removida', 'O', !isos.some((i) => i.volid.includes(sessionId)));
   const arts = (await dl('GET', `/sandbox/${sessionId}/artifacts`)).json;
   if (reachedRunning) {

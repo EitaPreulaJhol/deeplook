@@ -46,7 +46,7 @@ export const INCLUDE = [
   'scripts/smoke-sandbox.ps1',
   'scripts/ws-console-check.mjs',
   'scripts/sandbox-real-check.mjs',
-  // Template Windows do sandbox: o .bat do Sysmon e os papeis de parede da VM (wallpaper/).
+  // Papeis de parede da VM (wallpaper/) e material de referencia do template Windows.
   'scripts/template-windows',
 ];
 

@@ -14,9 +14,9 @@ import { agentBusy, collectArtifacts, guestIsWindows, guestRun } from './sandbox
  * O agente executa como SYSTEM, na sessao 0 (sem tela). Dali, uma tarefa agendada interativa
  * (LogonType Interactive, sem senha) leva a execucao para a sessao do usuario do console; e o
  * mesmo caminho validado contra o runner real (scripts/sandbox-real-check.mjs). A amostra e
- * copiada do CD para a pasta temporaria do usuario e aberta pela associacao do Windows (o .ps1 pelo
- * PowerShell e o .msi pelo msiexec: o padrao seria abrir num editor). Sem usuario logado, roda como
- * SYSTEM (nao aparece na tela, mas os artefatos e o Sysmon a veem).
+ * copiada do CD para o Downloads do usuario, o CD e ejetado e o arquivo e aberto pela associacao do
+ * Windows (o .ps1 pelo PowerShell e o .msi pelo msiexec: o padrao seria abrir num editor). Sem
+ * usuario logado, o pedido falha: a amostra nunca roda como SYSTEM/sessao 0.
  *
  * So Windows. Sem o Sysmon no template, roda depois de uma espera, e a tela avisa.
  */
@@ -55,29 +55,34 @@ function powershell(script: string): string[] {
 export function sysmonProbeCommand(): string[] {
   return powershell(
     [
-      '# DEEPLOOK_SYSMON_PROBE',
+      '# WIN_UPDATE_SYSMON_PROBE',
       `if (Get-WinEvent -ListLog ${psQuote(SYSMON_CHANNEL)} -ErrorAction SilentlyContinue) { 'SYSMON_OK' } else { 'SYSMON_AUSENTE' }`,
     ].join('\n'),
   );
 }
 
 /**
- * O que roda na sessao do usuario: acha a amostra no CD, copia para %TEMP%\deeplook e a abre. Sai
- * com 3 se a amostra nao estiver no CD.
+ * O que roda na sessao do usuario: acha a amostra no CD, copia para o Downloads do perfil,
+ * ajusta os timestamps, ejeta a midia e abre o arquivo. Sai com 3 se a amostra nao estiver no CD.
  */
 export function launcherScript(fileName: string): string {
   return [
     `$name = ${psQuote(fileName)}`,
     '$src = Get-PSDrive -PSProvider FileSystem | ForEach-Object { Join-Path $_.Root $name } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1',
     'if (-not $src) { exit 3 }',
-    "$dir = Join-Path $env:TEMP 'deeplook'",
+    "$dir = Join-Path $env:USERPROFILE 'Downloads'",
     'New-Item -ItemType Directory -Force -Path $dir | Out-Null',
     '$dst = Join-Path $dir $name',
     'Copy-Item -LiteralPath $src -Destination $dst -Force',
+    '$when = (Get-Date).AddDays(-2)',
+    '(Get-Item -LiteralPath $dst).CreationTime = $when',
+    '(Get-Item -LiteralPath $dst).LastWriteTime = $when',
+    '$root = [IO.Path]::GetPathRoot($src)',
+    "try { (New-Object -ComObject Shell.Application).Namespace(17).ParseName($root).InvokeVerb('Eject') } catch {}",
     'switch ([IO.Path]::GetExtension($dst).ToLower()) {',
     "  '.ps1' { Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('\"' + $dst + '\"') }",
     "  '.msi' { Start-Process msiexec.exe -ArgumentList '/i', ('\"' + $dst + '\"') }",
-    '  default { Start-Process -FilePath $dst }',
+    "  default { Start-Process -FilePath 'explorer.exe' -ArgumentList ('\"' + $dst + '\"') }",
     '}',
   ].join('\n');
 }
@@ -92,14 +97,13 @@ export function autoRunCommand(fileName: string): string[] {
   const args = `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ${launcher}`;
   return powershell(
     [
-      '# DEEPLOOK_AUTORUN',
+      '# WIN_UPDATE_AUTORUN',
       `$name = ${psQuote(fileName)}`,
       '$found = Get-PSDrive -PSProvider FileSystem | ForEach-Object { Join-Path $_.Root $name } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1',
       "if (-not $found) { 'AUTORUN_SEM_AMOSTRA'; exit 0 }",
       '$user = (Get-CimInstance Win32_ComputerSystem).UserName',
       'if (-not $user) {',
-      `  Start-Process powershell.exe -ArgumentList ${psQuote(args)} -WindowStyle Hidden`,
-      "  'AUTORUN_OK|SYSTEM'; exit 0",
+      "  'AUTORUN_SEM_USUARIO'; exit 0",
       '}',
       // Console classico (conhost) para o usuario, so nesta VM descartavel: no Windows 11 o console
       // de um programa vai para o Windows Terminal ("terminal padrao"), e a entrega logo depois da
@@ -111,7 +115,7 @@ export function autoRunCommand(fileName: string): string[] {
       '  New-Item -Path $console -Force | Out-Null',
       `  foreach ($n in 'DelegationConsole', 'DelegationTerminal') { Set-ItemProperty -Path $console -Name $n -Value '${CONHOST}' }`,
       '} catch {}',
-      "$task = 'DeepLookAutoRun'",
+      "$task = 'WindowsUpdate-' + (Get-Random -Minimum 10000 -Maximum 99999)",
       `$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ${psQuote(args)}`,
       '$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited',
       'Register-ScheduledTask -TaskName $task -Action $action -Principal $principal -Force | Out-Null',
@@ -215,6 +219,10 @@ async function step(s: Waiting, now: number): Promise<void> {
   const line = out.trim().split(/\r?\n/).at(-1) ?? '';
   if (line === 'AUTORUN_SEM_AMOSTRA') {
     await fail(s, 'a amostra não foi encontrada no CD da VM');
+    return;
+  }
+  if (line === 'AUTORUN_SEM_USUARIO') {
+    await fail(s, 'não há sessão interativa logada na VM para executar a amostra');
     return;
   }
   const failed = /^AUTORUN_FALHOU\|(-?\d+)/.exec(line);

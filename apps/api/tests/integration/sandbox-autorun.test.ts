@@ -120,12 +120,21 @@ async function main() {
   const launcher = /-EncodedCommand ([A-Za-z0-9+/=]+)/.exec(sent)?.[1] ?? '';
   const launcherText = Buffer.from(launcher, 'base64').toString('utf16le');
   ok(
-    'comando: tarefa interativa para o usuário do console; o lançador copia para o %TEMP% e abre',
+    'comando: tarefa interativa; o lançador copia para Downloads, ejeta o CD e abre',
     sent.includes('-LogonType Interactive') &&
       launcherText.includes("$name = 'fatura.exe'") &&
-      launcherText.includes('$env:TEMP') &&
-      launcherText.includes('Start-Process -FilePath $dst'),
+      launcherText.includes('$env:USERPROFILE') &&
+      launcherText.includes("Join-Path $env:USERPROFILE 'Downloads'") &&
+      launcherText.includes("Start-Process -FilePath 'explorer.exe'") &&
+      launcherText.includes('InvokeVerb'),
     { sent: sent.slice(0, 200), launcherText: launcherText.slice(0, 200) },
+  );
+  ok(
+    'sem o nome do laboratório no caminho, na tarefa ou no comando',
+    !launcherText.toLowerCase().includes('deeplook') &&
+      !sent.toLowerCase().includes('deeplook') &&
+      !sent.includes('DeepLookAutoRun'),
+    { sent: sent.slice(0, 300), launcherText: launcherText.slice(0, 300) },
   );
   ok(
     'console clássico para o usuário antes da tarefa (sem a entrega ao Windows Terminal)',

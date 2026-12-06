@@ -42,8 +42,8 @@ O container do runner roda com o usuário da imagem Node (uid 1000), com `/dev/k
 `KVM_GID` (padrão 104):
 
 ```yaml
-devices: ["/dev/kvm"]
-group_add: ["104"]
+devices: ['/dev/kvm']
+group_add: ['104']
 ```
 
 Se o `KVM_GID` do host for outro (`stat -c '%g' /dev/kvm`), ajuste no `.env`.
@@ -136,37 +136,38 @@ O template é um **qcow2 desligado** com:
 ```bash
 WIN_ISO=/caminho/en-us_windows_10_enterprise_ltsc_2021.iso \
 VIRTIO_ISO=/caminho/virtio-win-0.1.271.iso \
-BUILD_DIR=/tmp/deeplook-winbuild \
+BUILD_DIR=/tmp/winbuild \
 ./scripts/qemu-template/build-windows.sh
 ```
 
 Saída:
 
 ```
-/tmp/deeplook-winbuild/out/windows.qcow2
-/tmp/deeplook-winbuild/out/OVMF_VARS.fd
+/tmp/winbuild/out/windows.qcow2
+/tmp/winbuild/out/OVMF_VARS.fd
 ```
 
 Copie os dois para `data/qemu/templates/` (`windows.qcow2` e `OVMF_VARS.fd`). O construtor:
 
-- sobe o ISO do Windows com UEFI e um `autounattend.xml` (GPT/EFI, conta local `analyst`,
-  autologon, sem OOBE);
+- sobe o ISO do Windows com UEFI e um `autounattend.xml` (GPT/EFI, conta da persona, autologon,
+  sem OOBE);
 - instala o driver VirtIO serial e o QGA a partir do ISO virtio-win;
-- instala o Sysmon a partir do ISO de ferramentas, cria a tarefa `DeepLook\Sysmon` (roda a cada
-  boot, espera o Event Log, limpa o log) e copia o `sysmonconfig.xml`;
-- desliga Windows Update, tempo real/submissão do Defender e hibernação;
-- reinicia e espera `C:\deeplook-ready.txt` pelo QGA, desliga a VM e converte o disco para qcow2.
-
+- instala o Sysmon num caminho e nome de exibição genéricos, sem tarefa agendada nem `.bat`;
+- move a senha do autologon para o segredo LSA, desliga Windows Update, tempo real/submissão do
+  Defender e hibernação, e remove logs do build, sobras do unattend, ferramentas, entradas de
+  Prefetch e o log do Sysmon;
+- reinicia e espera `C:\Windows\Temp\winsetup.done` pelo QGA, apaga a sentinela, limpa o log do
+  Sysmon e desliga a VM antes de converter o disco para qcow2.
 
 Use o **mesmo QEMU customizado** do runner ao construir o template; um template instalado com o QEMU
 de estoque do Debian mantém chaves de PnP antigas mesmo depois que os dispositivos customizados as
 substituem. O caminho recomendado é rodar o construtor dentro da imagem do runner:
 
 ```bash
-mkdir -p /tmp/deeplook-winbuild
+mkdir -p /tmp/winbuild
 docker run --rm --device /dev/kvm --group-add 104 \
   -v "$PWD/scripts:/scripts:ro" \
-  -v /tmp/deeplook-winbuild:/build \
+  -v /tmp/winbuild:/build \
   -v /caminho/windows.iso:/isos/windows.iso:ro \
   -v /caminho/virtio-win.iso:/isos/virtio.iso:ro \
   -e WIN_ISO=/isos/windows.iso -e VIRTIO_ISO=/isos/virtio.iso \
@@ -180,18 +181,20 @@ O construtor usa o `/opt/qemu` da imagem (QEMU 11.1.4 + patches), `python3`, `ge
 do runner; sobrescreva com `-e CPU_FLAGS=...` / `-e SMBIOS=...` só se mudar o hardware alvo.
 
 O script deixa a VM ligada se o QGA não responder, para você abrir o VNC em `127.0.0.1:5902` e
-inspecionar. Os logs ficam em `/tmp/deeplook-winbuild/`.
+inspecionar. Os logs ficam em `/tmp/winbuild/`.
 
-O `stealth-check.exe` opcional é compilado de `stealth-check.c` com MinGW-w64
-(`build-stealth-check.sh`); sem MinGW o template ainda é construído, só sem a ferramenta. Arquivos do
-construtor em `scripts/qemu-template/`:
+O template é construído com uma senha gerada e uma persona de `persona.env`; quando o Autologon
+está disponível, a senha fica no segredo LSA do guest e não sobra em
+`Winlogon\DefaultPassword`. Se o download falhar, o setup mantém o fallback em texto claro e
+registra um aviso. Arquivos do construtor em `scripts/qemu-template/`:
 
 | Arquivo | Para que serve |
-|---|---|
-| `autounattend.xml` | Windows Setup: UEFI/GPT, chave, conta local, autologon, primeiro logon |
-| `setup.ps1` | instala VirtIO serial + QGA, Sysmon, desliga updates/Defender, reinicia |
-| `sysmon.bat` / `sysmonconfig.xml` | Sysmon a cada boot (de `scripts/template-windows/`) |
-| `qga-wait.py` | espera o QGA e a sentinela, depois desliga |
+| ------------------ | --------------------------------------------------------------------------- |
+| `autounattend.xml` | Windows Setup: UEFI/GPT, chave, conta da persona, autologon, primeiro logon |
+| `persona.env`      | usuário, hostname, organização, locale e fuso do guest                      |
+| `setup.ps1`        | instala QGA/Sysmon, configura o autologon LSA, limpa os rastros e reinicia  |
+| `sysmonconfig.xml` | configuração do Sysmon (o executável fica num caminho genérico)             |
+| `qga-wait.py`      | espera o QGA e a sentinela, apaga a sentinela e limpa o log do Sysmon       |
 | `qmp-key.py` | martela uma tecla para o ISO do Windows bootar do CD no primeiro boot |
 
 ### 3.2 Template manual
@@ -215,7 +218,8 @@ mais determinístico.
 
 ## 4. Como o provisionamento funciona
 
-1. A API baixa a amostra do MinIO e monta uma ISO9660 com a amostra, `SHA256.txt` e `LEIA-ME.txt`.
+1. A API baixa a amostra e monta uma ISO9660 só com ela, com label de volume genérico. Nenhum
+   arquivo de hash ou LEIA-ME vai para o guest.
 2. Envia a ISO ao runner (`POST /nodes/<node>/storage/<storage>/upload`, multipart em streaming).
 3. Pede o próximo VMID (`/cluster/nextid`) e clona o template
    (`POST /nodes/<node>/qemu/<template>/clone`). O runner cria um overlay qcow2 com o template como
@@ -283,7 +287,7 @@ por ele. Não coloque o runner na rede `deeplook` ou na rede do host só para da
 ## 7. Variáveis de ambiente
 
 | Variável | Descrição | Padrão |
-|---|---|---|
+| --------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------- |
 | `QEMU_RUNNER_URL` | URL do runner vista pela API | `http://qemu-runner:8006` |
 | `QEMU_RUNNER_USER` | Usuário do runner (login do ticket da API) | `deeplook` |
 | `QEMU_RUNNER_PASSWORD` | Segredo compartilhado (login da API e derivação do ticket VNC) | — |
@@ -377,13 +381,10 @@ O resto é configuração:
 
 `scripts/qemu-template/stealth-check.c` é uma ferramenta de console Windows x64 (compilada com
 MinGW-w64) que imprime CPUID, SMBIOS, tabelas ACPI, chaves de enum ACPI/PCI, MACs, valores de
-BIOS/disco no registro e serviços/processos de análise. O setup do template copia para
-`C:\Tools\DeepLook`.
+BIOS/disco no registro e serviços/processos de análise. Ela não fica instalada no template: o host
+envia para um caminho temporário, executa e apaga.
 
 ```bash
-# no guest (console ou QGA):
-C:\Tools\DeepLook\stealth-check.exe
-
 # no host, com o ambiente rodando:
 python3 scripts/qemu-template/run-stealth-check.py \
   --socket data/qemu/vms/<vmid>/qga.sock
@@ -409,7 +410,7 @@ pci_enum_VEN_1AF4&DEV_1003...=present   # VirtIO serial do QGA (necessário)
 Medido no host de desenvolvimento (Windows 10 LTSC 2021, QEMU 11.1.4):
 
 | Sinal | QEMU/template de estoque | Build atual |
-|---|---|---|
+| ----------------------------- | ------------------------ | ------------------------------------ |
 | Bit de hypervisor no CPUID | `1` | `0` |
 | Vendor de hypervisor no CPUID | `KVMKVMKVM` | vazio |
 | OEM/table IDs de ACPI | `BOCHS`/`BXPC` | `DELL`/`CBX3` |
@@ -452,10 +453,10 @@ O `pafish64.exe` v0.6 foi executado no guest (headless, `pafish64.exe < nul`), c
   desktop interativo); uptime do sistema (o ambiente tinha acabado de bootar). Isso é esperado numa
   sessão QGA headless e serve de lembrete para rodar os testes interativos pelo console.
 
-O `al-khaser` 1.1.0 é baixado pelo `download-tools.sh` e copiado para
-`C:\Tools\DeepLook\Stealth`. Na sessão 0 headless ele saiu sem escrever saída; rode pelo console
-interativo (tem UI de console e `log.txt`) para um baseline completo. Não é um gate de pass/fail;
-compare antes/depois e procure detecções novas de QEMU/KVM.
+O `al-khaser` 1.1.0 é baixado pelo `download-tools.sh` para uma VM de validação separada; ele não
+é copiado para o template de análise. Rode pelo console interativo (tem UI de console e `log.txt`)
+para um baseline completo. Não é um gate de pass/fail; compare antes/depois e procure detecções
+novas de QEMU/KVM.
 
 Para um baseline mais amplo, rode [pafish](https://github.com/a0rtega/pafish) e
 [al-khaser](https://github.com/LordNoteworthy/al-khaser) no guest e compare antes/depois. São
@@ -468,7 +469,7 @@ uma oferta por escrito).
 ## 10. Troubleshooting
 
 | Sintoma | Causa provável / correção |
-|---|---|
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `sandbox/health` → `host-acessivel: false` | Runner fora do ar, `QEMU_RUNNER_URL` errado ou senha diferente |
 | Checagem `template` falsa | `data/qemu/templates/windows.qcow2` ausente ou sem leitura para o uid 1000 |
 | Log do runner `template ainda ausente` | Copie o template e o `OVMF_VARS.fd` para `QEMU_DATA_DIR/templates` |

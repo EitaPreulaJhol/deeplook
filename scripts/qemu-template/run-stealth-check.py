@@ -5,12 +5,14 @@ Uso (com o ambiente rodando):
   python3 scripts/qemu-template/run-stealth-check.py \
     --socket data/qemu/vms/<vmid>/qga.sock
 
-O exe e copiado para C:\\Tools\\DeepLook durante o build do template. Para uma VM antiga sem ele,
-copie o arquivo com QGA `guest-file-open`/`guest-file-write` ou rode o build de novo.
+O executavel local (scripts/qemu-template/stealth-check.exe) e enviado por QGA para um
+diretorio temporario do guest, executado e apagado. Nada fica instalado no template; para
+uma VM antiga que ainda tenha o arquivo em C:\\Tools\\DeepLook, use --exe com o caminho.
 """
 import argparse
 import base64
 import json
+import os
 import socket
 import sys
 import time
@@ -40,20 +42,46 @@ def qga(path, command, arguments=None, timeout=30):
     return result.get("return", {})
 
 
+def upload(path, local, remote):
+    handle = qga(path, "guest-file-open", {"path": remote, "mode": "wb"})["handle"]
+    try:
+        with open(local, "rb") as source:
+            while True:
+                chunk = source.read(64 * 1024)
+                if not chunk:
+                    break
+                qga(
+                    path,
+                    "guest-file-write",
+                    {"handle": handle, "buf-b64": base64.b64encode(chunk).decode("ascii")},
+                )
+    finally:
+        qga(path, "guest-file-close", {"handle": handle})
+
+
 def main():
+    here = os.path.dirname(os.path.abspath(__file__))
     parser = argparse.ArgumentParser()
     parser.add_argument("--socket", required=True)
-    parser.add_argument("--exe", default=r"C:\Tools\DeepLook\stealth-check.exe")
+    parser.add_argument("--exe", default=os.path.join(here, "stealth-check.exe"))
     parser.add_argument("--timeout", type=int, default=180)
     args = parser.parse_args()
+
+    remote = args.exe
+    uploaded = os.path.isfile(args.exe)
+    if uploaded:
+        remote = r"C:\Windows\Temp\st-%d.exe" % int(time.time() * 1000)
+        print("enviando %s para %s" % (args.exe, remote), flush=True)
+        upload(args.socket, args.exe, remote)
 
     started = qga(
         args.socket,
         "guest-exec",
-        {"path": args.exe, "arg": [], "capture-output": True},
+        {"path": remote, "arg": [], "capture-output": True},
     )
     pid = started.get("pid")
     deadline = time.time() + args.timeout
+    code = 1
     while time.time() < deadline:
         status = qga(args.socket, "guest-exec-status", {"pid": pid}, timeout=30)
         if status.get("exited"):
@@ -62,10 +90,26 @@ def main():
             sys.stdout.write(out)
             if err:
                 sys.stderr.write(err)
-            return status.get("exitcode", 0)
+            code = status.get("exitcode", 0)
+            break
         time.sleep(0.5)
-    print("timeout esperando o stealth-check", file=sys.stderr)
-    return 1
+    else:
+        print("timeout esperando o stealth-check", file=sys.stderr)
+
+    if uploaded:
+        try:
+            qga(
+                args.socket,
+                "guest-exec",
+                {
+                    "path": "cmd.exe",
+                    "arg": ["/c", "del", "/f", "/q", remote],
+                    "capture-output": False,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001
+            print("aviso: nao apaguei %s: %s" % (remote, exc), file=sys.stderr)
+    return code
 
 
 if __name__ == "__main__":

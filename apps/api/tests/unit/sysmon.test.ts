@@ -97,7 +97,7 @@ test('um evento só (o ConvertTo-Json o devolve sem lista), nenhum, BOM e aviso 
 });
 
 test('sem Sysmon e saída que não é JSON: indisponível, com o motivo', () => {
-  const missing = parseSysmonRead('DEEPLOOK_SEM_SYSMON\r\n');
+  const missing = parseSysmonRead('SYSMON_SEM_DADOS\r\n');
   assert.ok(!missing.available && missing.reason.includes('Sysmon não instalado'));
   const broken = parseSysmonRead('Get-WinEvent : erro');
   assert.ok(!broken.available && broken.reason.includes('formato inesperado'));
