@@ -394,6 +394,7 @@ The patch/build set is:
 5. USB identities: the QEMU HID devices use Logitech vendor/product IDs and strings; the NEC xHCI
    controller becomes an Intel C612 `8086:8d31` with a Dell subsystem ID.
 
+
 The rest is configuration:
 
 - `QEMU_CPU_FLAGS=-hypervisor,kvm=off` hides the CPUID hypervisor bit and the `KVMKVMKVM` vendor
@@ -447,6 +448,7 @@ Measured on the development host (Windows 10 LTSC 2021, QEMU 11.1.4):
 | BGRT OEM/table/creator | `INTEL`/`EDK2`/empty | `DELL`/`CBX3`/`DELL` |
 | `QEMU0002` in DSDT/enum | present | absent |
 | SMBIOS BIOS/CPU/DIMM | `QEMU`/`pc-q35-...` | Dell A34 / Xeon E5-2667 v4 / Samsung DIMM |
+| Chipset | Q35/ICH9 | Q35/ICH9 (C612 attempt breaks Windows boot) |
 | CPU topology | 4 vCPU | 8 vCPU (matches the E5-2667 v4) |
 | VGA PCI ID | `1234:1111` | `1234:1111` (kept for display) |
 | VGA option ROM strings | `SeaBIOS ...` | `Dell Inc. ...` |
@@ -465,6 +467,9 @@ Remaining known leaks:
   header and installing the template from scratch with the changed ID. The option ROM is neutral,
   but the ID stays until a custom display device with a matching guest driver (or GPU passthrough)
   is available.
+- The **Q35/ICH9 chipset IDs** remain stock. Changing host bridge/LPC/SATA/SMBus to C612/X99 also
+  made Windows fail to boot/initialize the display. A C612 profile needs a compatible storage
+  driver (or NVMe/passthrough) and a full template install, not just a PCI ID patch.
 - **Timing/KVM exits are not solved.** `rdtsc` around a `cpuid` measures a median of about 2,300
   cycles in the guest, against ~18-21 cycles for a plain `rdtsc` (the host's native `cpuid` is
   ~104 cycles); `+invtsc`, `-pmu` and `kernel_irqchip=on` did not change the median. Pafish flags "RDTSC forcing a VM exit". CPUID is a

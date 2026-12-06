@@ -388,6 +388,7 @@ O conjunto de patches/build é:
 5. Identidades USB: os dispositivos HID do QEMU usam vendor/product e strings Logitech; o controlador
    NEC xHCI vira um Intel C612 `8086:8d31` com subsystem ID Dell.
 
+
 O resto é configuração:
 
 - `QEMU_CPU_FLAGS=-hypervisor,kvm=off` esconde o bit de hypervisor no CPUID e a folha de vendor
@@ -441,6 +442,7 @@ Medido no host de desenvolvimento (Windows 10 LTSC 2021, QEMU 11.1.4):
 | OEM/table/creator do BGRT | `INTEL`/`EDK2`/vazio | `DELL`/`CBX3`/`DELL` |
 | `QEMU0002` no DSDT/enum | presente | ausente |
 | SMBIOS BIOS/CPU/DIMM | `QEMU`/`pc-q35-...` | Dell A34 / Xeon E5-2667 v4 / DIMM Samsung |
+| Chipset | Q35/ICH9 | Q35/ICH9 (tentativa C612 quebra o boot do Windows) |
 | Topologia de CPU | 4 vCPU | 8 vCPU (combina com o E5-2667 v4) |
 | ID PCI da VGA | `1234:1111` | `1234:1111` (mantido para o display) |
 | Strings da option ROM da VGA | `SeaBIOS ...` | `Dell Inc. ...` |
@@ -458,6 +460,10 @@ Vazamentos conhecidos que ficam:
   inicializar o display, mesmo recompilando a option ROM com o header PCI correspondente e
   instalando o template do zero com o ID trocado. A option ROM é neutra, mas o ID fica até existir
   um dispositivo de display customizado com driver no guest (ou passthrough de GPU).
+- Os **IDs do chipset Q35/ICH9** continuam de estoque. Trocar host bridge/LPC/SATA/SMBus para
+  C612/X99 também fez o Windows falhar no boot/inicialização do display. Um perfil C612 precisa de
+  driver de storage compatível (ou NVMe/passthrough) e instalação nova do template, não só do patch
+  de IDs PCI.
 - **Timing/exits de KVM não estão resolvidos.** `rdtsc` em volta de um `cpuid` mede mediana de cerca
   de 2.300 ciclos no guest, contra ~18-21 ciclos de um `rdtsc` simples (o `cpuid` nativo do host é
   ~104 ciclos); `+invtsc`, `-pmu` e `kernel_irqchip=on` não mudaram a mediana. O Pafish marca "RDTSC forcing a VM exit". CPUID é um
