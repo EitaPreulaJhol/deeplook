@@ -83,10 +83,9 @@ meios de validar a aplicação com o Strix. Obrigado ❤️.
   o qemu-guest-agent para processos/Sysmon/autorun, VNC para o console e `filter-dump` para o pcap.
   A imagem compila **QEMU 11.1.4, SeaVGABIOS e OVMF/EDK2 do fonte** com um conjunto pequeno de
   patches de stealth (IDs de ACPI, remoção do `QEMU0002`, strings VBE neutras, PCDs Dell de firmware
-  e logo de boot preto) e roda com `-cpu host,-hypervisor,kvm=off`.
-  O runner fala o subconjunto da API do Proxmox que a API já usa, então console, artefatos e limpeza
-  não precisam de um segundo plano de controle. **Não há host Proxmox.** Ver o
-  [guia do QEMU](docs/qemu.pt-BR.md).
+  e logo de boot preto) e roda com `-cpu host,-hypervisor,kvm=off`. O runner fala o subconjunto da
+  API do Proxmox que a API já usa, então console, artefatos e limpeza não precisam de um segundo
+  plano de controle. **Não há host Proxmox.** Ver o [guia do QEMU](docs/qemu.pt-BR.md).
 - **netcap** e **suricata** (opcionais, perfil `netcap`): com o runner QEMU o pcap vem do próprio
   QEMU; o `suricata` lê esse pcap com as regras ET Open, sem rede. `netcap`/MikroTik ficam só para o
   fallback legado de Proxmox.
@@ -1718,10 +1717,10 @@ COOKIE_SECURE=true
 | `LLM_PROVIDER` | rascunho do relatório por IA: `anthropic`, `openai` (servidor compatível) ou vazio (desligado) | — |
 | `LLM_URL` / `LLM_API_KEY` / `LLM_MODEL` | servidor (obrigatório no `openai`), chave (obrigatória no `anthropic`) e modelo (padrão `claude-opus-5-5` no `anthropic`) | — |
 | `LLM_TIMEOUT_S` / `LLM_DAILY_LIMIT` | espera do modelo e rascunhos por analista em 24 h | `180` / `30` |
-| `COMPOSE_PROFILES` | `netcap` sobe os serviços `netcap` e `suricata` (captura de rede do sandbox) | — |
-| `MIKROTIK_URL` / `MIKROTIK_USER` / `MIKROTIK_PASSWORD` | API REST do RouterOS 7 do CHR, para o sniffer da captura de rede do sandbox; vazio desliga a captura | — |
+| `COMPOSE_PROFILES` | `netcap` sobe `netcap`/`suricata`; **só no caminho PVE legado** (o runner QEMU usa filter-dump e só precisa do `suricata`) | — |
+| `MIKROTIK_URL` / `MIKROTIK_USER` / `MIKROTIK_PASSWORD` | Caminho PVE legado: API REST do RouterOS 7 do CHR para o sniffer; vazio desliga (não usado pelo runner QEMU) | — |
 | `MIKROTIK_VERIFY_TLS` · `MIKROTIK_SNIFFER_INTERFACE` | `true` só se o certificado do CHR for confiável; interface em que o sniffer escuta (vazio: todas) | `false` · — |
-| `NETCAP_URL` / `NETCAP_TOKEN` / `NETCAP_STREAM_TARGET` | serviço netcap (perfil `netcap` do compose) e o `IP:porta` deste host como o CHR o vê | — |
+| `NETCAP_URL` / `NETCAP_TOKEN` / `NETCAP_STREAM_TARGET` | Caminho PVE legado: serviço netcap e o `IP:porta` deste host como o CHR o vê (não usado pelo runner QEMU) | — |
 | `NETCAP_TZSP_PORT` · `NETCAP_TZSP_BIND` · `NETCAP_TZSP_SOURCES` | porta UDP publicada no host, endereço do host onde ela é publicada (o voltado ao CHR) e os IPs de quem aceitar o TZSP (o do CHR; vazio aceita de todos) | `37008` · `0.0.0.0` · — |
 | `NETCAP_MAX_MB` / `NETCAP_TMPFS` | teto do pcap por ambiente e a pasta em memória do serviço | `200` / `1g` |
 | `SURICATA_URL` / `SURICATA_TOKEN` | Suricata sobre o pcap (ET Open); vazio: fica só o pcap | — |
@@ -1836,7 +1835,7 @@ deeplook/
 │  ├─ unpack/         # Detect It Easy e os desempacotadores (um plugin por arquivo em unpackers/)
 │  ├─ oletools/       # olevba, MacroRaptor, msodde, oleid e rtfobj; QR code (qr.py, zxing-cpp)
 │  ├─ capture/        # navegador isolado que captura a página de um link, e o egress
-│  ├─ qemu-runner/    # runner QEMU/KVM: overlays, QGA, VNC, screenshot, pcap do filter-dump
+│  ├─ qemu-runner/    # runner QEMU/KVM: build de QEMU/firmware, overlays, QGA, VNC, screenshot, pcap
 │  ├─ netcap/         # caminho PVE legado: recebe o TZSP do CHR e grava um pcap por ambiente
 │  ├─ suricata/       # Suricata sobre o pcap, com as regras ET Open
 │  └─ web/            # React + Vite + @carbon/react
@@ -1846,7 +1845,7 @@ deeplook/
 ├─ docs/              # guias (EN: *.md; pt-BR: *.pt-BR.md): implantacao, qemu, proxmox, template-windows
 ├─ scripts/           # pacote de implantação (package-deploy.mjs), restore.sh, smoke tests, testes de
 │                     # tela e visuais (ui-playwright/, ui-visual/), conferências do CI (check-*.mjs,
-│                     # trivy.mjs) e os arquivos do template Windows (template-windows/)
+│                     # trivy.mjs) e os arquivos do template Windows/QEMU (template-windows/, qemu-template/)
 ├─ trivy.yaml         # severidade, exceções justificadas e o que reprova o scan de imagens
 └─ data/              # volumes (git-ignored): pgdata/, minio/, clamav/, backups/, alerts/
 ```
@@ -1960,6 +1959,12 @@ arquivo é aberto em modo de acréscimo a cada linha, então o `logrotate` (com 
   rede. Uma amostra só roda dentro do [sandbox de análise](#sandbox-de-análise-qemukvm), uma VM
   descartável do QEMU numa rede isolada, quando um analista o abre. Manuseie arquivos baixados
   em ambiente isolado também.
+- O runner QEMU **não tem socket do Docker**, roda como usuário sem root, com raiz somente leitura,
+  apenas `/dev/kvm` e o volume `data/qemu`, seccomp do próprio QEMU e uma única rede interna
+  (`sandbox`) sem rota para o host. A API é o único cliente; o template nunca é escrito. Um escape
+  de QEMU/KVM ainda é risco de host: para produção, rode o runner num **host separado** (ou pelo
+  menos num host Docker separado) da API, do banco e do MinIO. Ver o
+  [guia do QEMU](docs/qemu.pt-BR.md#8-segurança).
 - Os objetos ficam em bucket **privado** no MinIO; o download só ocorre por
   endpoint autenticado da API.
 - **"Baixar amostra" entrega um ZIP com a senha `infected`** (cifra ZipCrypto, que o Explorer do
@@ -2171,10 +2176,29 @@ WIN_ISO=/caminho/windows.iso VIRTIO_ISO=/caminho/virtio-win.iso \
 # resultado: /tmp/deeplook-winbuild/out/windows.qcow2 e OVMF_VARS.fd
 ```
 
-Copie os dois para `data/qemu/templates/` (o runner monta `QEMU_DATA_DIR` ali), suba a pilha e valide
-com `GET /api/sandbox/health`. O script instala o QGA do ISO do VirtIO, configura autologon, instala
+Rode o construtor dentro da imagem `qemu-runner` (ver o [guia do QEMU](docs/qemu.pt-BR.md)) para o
+template ser instalado com o mesmo QEMU/firmware; copie os dois para `data/qemu/templates/` (o runner
+monta `QEMU_DATA_DIR` ali), suba a pilha e valide com `GET /api/sandbox/health`. O script instala o QGA do ISO do VirtIO, configura autologon, instala
 o Sysmon e desliga Windows Update/submissão de amostras do Defender. Detalhes e alternativas manuais
 em [`docs/qemu.pt-BR.md`](docs/qemu.pt-BR.md).
+
+### Estado atual do stealth e limites
+
+- A imagem do runner compila **QEMU 11.1.4, SeaVGABIOS 1.17.0 e OVMF/EDK2 stable-202508** do fonte.
+  O QEMU recebe OEM IDs de ACPI `DELL`/`CBX3` e não expõe `QEMU0002`; o SeaVGABIOS tem strings
+  VBE/debug neutras; o OVMF tem PCDs Dell, logo preto e BGRT `DELL`/`CBX3`/`DELL`.
+- `QEMU_CPU_FLAGS=-hypervisor,kvm=off` esconde o bit de hypervisor e a folha `KVMKVMKVM` no CPUID.
+  O perfil SMBIOS Dell completo combina com o Xeon E5-2667 v4 do host; o MAC usa OUI Dell.
+- **O ID PCI da VGA continua `1234:1111`.** Intel/Matrox/NVIDIA foram testados com o header PCI
+  da option ROM correspondente e até com instalação nova do Windows; o guest deixou de inicializar
+  o display. As strings da option ROM são neutras, mas o ID só muda com driver de display
+  customizado ou passthrough de GPU.
+- **Timing/exits de KVM ainda são detectáveis.** `rdtsc` em volta de `cpuid` mede ~2.300 ciclos no
+  guest (host nativo ~104; `rdtsc` simples ~18-21). `+invtsc`, `-pmu` e `kernel_irqchip=on` não
+  mudaram a mediana. Ver [o guia do QEMU](docs/qemu.pt-BR.md#102-baseline-do-pafish-windows-10-ltsc-2021).
+- **Baseline do Pafish:** QEMU, Bochs, VirtualBox, VMware, Sandboxie e Wine passam; RDTSC,
+  mouse/diálogo (headless) e uptime ficam tracejados. O `al-khaser` entra no construtor do template
+  e precisa ser rodado pelo console interativo para um baseline completo.
 
 ### Modo mock (desenvolvimento sem QEMU)
 
@@ -2226,16 +2250,16 @@ com o processo pai e a linha de comando (a amostra rodando, o PowerShell que ela
   impressa** e o **Markdown dos relatórios** trazem o resumo da última execução: quando, quem, a
   execução automática, o Sysmon, os processos da amostra e, sem repetir, DNS, conexões, arquivos e
   registro. Console e credenciais nunca entram.
-- **Tráfego de rede (opcional):** com o tráfego das VMs passando por um MikroTik CHR, o sniffer
-  dele manda os pacotes de cada VM (filtrados pelo MAC) ao serviço `netcap`, que grava um pcap por
-  ambiente. Ao encerrar, o pcap vai para o MinIO e o **Suricata** o lê com as regras **ET Open**
+- **Tráfego de rede:** com o runner QEMU, o `-object filter-dump` grava um pcap por ambiente desde
+  o boot. Ao encerrar, o pcap vai para o MinIO e o **Suricata** o lê com as regras **ET Open**
   (baixadas pela saída controlada, uma vez por dia). A seção "Tráfego de rede" mostra os alertas,
   as consultas DNS, os pedidos HTTP, as conexões TLS e o download do pcap (registrado na
   auditoria); os domínios e os IPs entram nos IOCs sugeridos, e um alerta soma na pontuação de
-  risco. Liga com `COMPOSE_PROFILES=netcap` e as variáveis `MIKROTIK_*`, `NETCAP_*` e `SURICATA_*`
-  ([guia do QEMU](docs/qemu.pt-BR.md)).
-  Sem elas, o sandbox segue igual. O pcap tem o tráfego da amostra, inclusive o que ela baixou: o
-  backup com os arquivos o leva junto.
+  risco. Ligue com `QEMU_CAPTURE=true` e `SANDBOX_CAPTURE_MODE=qemu` (ou `auto`); `SURICATA_URL`/
+  `SURICATA_TOKEN` ligam o IDS. O caminho legado de Proxmox usa o MikroTik CHR,
+  `COMPOSE_PROFILES=netcap` e as variáveis `MIKROTIK_*`/`NETCAP_*`; nada disso é necessário com o
+  runner QEMU. O pcap tem o tráfego da amostra, inclusive o que ela baixou: o backup com os
+  arquivos o leva junto.
 
 ### Regras Sigma no Sysmon
 
@@ -2394,10 +2418,10 @@ histórico da amostra registra a execução e quem a pediu.
 - Antes de abrir a amostra, o console do usuário vira o clássico (`conhost`) naquela VM descartável
   (o template não muda). No Windows 11, o console de um programa vai para o Windows Terminal, e a
   entrega logo depois da do lançador às vezes se perdia: a amostra ficava parada antes da primeira
-  instrução, e o Sysmon só mostrava o ruído do Windows (visto no teste contra o Proxmox real).
+  instrução, e o Sysmon só mostrava o ruído do Windows (visto num teste real com QEMU).
 - Os artefatos (prints, processos, Sysmon, captura) ficam na seção do ambiente depois que ele
   acaba, também com o arquivo expurgado pela retenção ou com o sandbox desligado.
-- Com a amostra ocupando a VM, o agente demora, e o Proxmox desiste em uns 10 s ("got timeout"). As
+- Com a amostra ocupando a VM, o agente demora, e o runner/QGA desiste em uns 10 s ("got timeout"). As
   leituras (processos, Sysmon, andamento) repetem dentro do prazo delas em vez de perder a coleta;
   o pedido que executa a amostra não repete (rodaria duas vezes), e a falha manda conferir no console.
 - A lista de processos de referência sai antes da amostra (uma coleta na hora, se ainda não houver
@@ -2410,11 +2434,14 @@ histórico da amostra registra a execução e quem a pediu.
   que venceu.
 - No boot a API marca provisionamentos interrompidos como falha e remove as VMs e ISOs órfãs **que
   ela criou**: cada instalação guarda no banco um identificador, que vai na etiqueta `dl-<id>` das
-  VMs (além da `SANDBOX_TAG`) e no nome das ISOs (`deeplook-<id>-*`). Duas instalações no mesmo
-  runner/host não apagam mais os ambientes uma da outra; o que é de outra (ou de antes da marca) fica
-  e aparece no log. Um backup restaurado em outro servidor leva o identificador junto.
-- `GET /api/sandbox/health` (admin) mostra o diagnóstico: host de VMs acessível, template,
-  storage com `content iso`, credenciais do console e limites configurados.
+  VMs (além da `SANDBOX_TAG`) e no nome das ISOs (`deeplook-<id>-*`). Com o runner QEMU a VM é um
+  diretório de overlay e um processo; o estado do runner (`data/qemu/state.json`) e os VMIDs ativos
+  são reconciliados com o banco. Duas instalações no mesmo runner/host não apagam mais os ambientes
+  uma da outra; o que é de outra (ou de antes da marca) fica e aparece no log. Um backup restaurado
+  em outro servidor leva o identificador junto.
+- `GET /api/sandbox/health` (admin) mostra o diagnóstico: runner acessível, template, storage da
+  ISO, credenciais do console e limites configurados. O template nunca é escrito; overlays e ISOs
+  são descartados ao final.
 
 ### Endpoints
 
@@ -2477,8 +2504,12 @@ cd ../web
 npm run test:unit                   # Vitest: lógica pura, hooks e componentes (jsdom)
 npm run test:coverage               # o mesmo, com o piso de cobertura do vitest.config.ts
 
+cd ../qemu-runner
+npm run test:unit                   # PNG/PPM e helpers puros; QEMU/KVM real é testado à mão
+npm run lint
+
 cd ../netcap
-npm test                            # decodificação do TZSP, gravação do pcap e as rotas do serviço
+npm test                            # caminho PVE legado: TZSP, gravação do pcap e rotas do serviço
 
 # da raiz do repositório
 node scripts/check-playwright-version.mjs   # pacote, imagem e testes na mesma versão do Playwright
