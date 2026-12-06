@@ -20,7 +20,7 @@
   },
   "devDependencies": {
     "@types/busboy": "^1.5.4",
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.11",
     "@types/ws": "^8.5.13",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
