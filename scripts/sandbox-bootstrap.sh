@@ -32,8 +32,9 @@ Opcoes:
   --tools-dir PATH      padrao: <build-dir>/tools
   --persona PATH        padrao: scripts/qemu-template/persona.env
   --force                refaz o disco/template do zero
+  --skip-build           instala o $OUT_DIR existente (sem rebuild)
   --no-enable            nao altera o .env
-  --no-validate          nao roda o teste completo do sandbox
+  --no-validate          nao roda a validacao runner/API (read-only)
   --no-start             nao sobe/valida a stack
   -h, --help             esta ajuda
 
@@ -75,6 +76,7 @@ FORCE=0
 ENABLE=1
 VALIDATE="${SANDBOX_VALIDATE:-1}"
 START=1
+SKIP_BUILD=0
 
 while (($#)); do
   case "$1" in
@@ -84,6 +86,7 @@ while (($#)); do
     --tools-dir) TOOLS_DIR="${2:-}"; shift 2 ;;
     --persona) PERSONA_FILE="${2:-}"; shift 2 ;;
     --force) FORCE=1; shift ;;
+    --skip-build) SKIP_BUILD=1; shift ;;
     --no-enable) ENABLE=0; shift ;;
     --no-validate) VALIDATE=0; shift ;;
     --no-start) START=0; shift ;;
@@ -146,17 +149,21 @@ export SANDBOX_FORCE="$FORCE"
 
 compose() { docker compose --profile sandbox-build "$@"; }
 
-log "construindo a imagem do runner (QEMU/OVMF customizados)"
-docker compose build qemu-runner
+if [[ "$SKIP_BUILD" -eq 1 ]]; then
+  log "usando o build existente em $OUT_DIR (--skip-build)"
+else
+  log "construindo a imagem do runner (QEMU/OVMF customizados)"
+  docker compose build qemu-runner
 
-log "baixando Sysmon/Autologon para $TOOLS_DIR"
-compose run --rm --no-deps -T --entrypoint /bin/bash sandbox-builder /scripts/download-tools.sh
+  log "baixando Sysmon/Autologon para $TOOLS_DIR"
+  compose run --rm --no-deps -T --entrypoint /bin/bash sandbox-builder /scripts/download-tools.sh
 
-log "construindo o template Windows (pode levar 20-40 min)"
-compose run --rm --no-deps -T \
-  -e "FORCE=$FORCE" \
-  -e "PERSONA_PASSWORD=$PASSWORD" \
-  sandbox-builder /scripts/build-windows.sh
+  log "construindo o template Windows (pode levar 20-40 min)"
+  compose run --rm --no-deps -T \
+    -e "FORCE=$FORCE" \
+    -e "PERSONA_PASSWORD=$PASSWORD" \
+    sandbox-builder /scripts/build-windows.sh
+fi
 
 [[ -s "$OUT_DIR/windows.qcow2" ]] || die "build nao gerou $OUT_DIR/windows.qcow2"
 [[ -s "$OUT_DIR/OVMF_VARS.fd" ]] || die "build nao gerou $OUT_DIR/OVMF_VARS.fd"
@@ -237,11 +244,13 @@ if [[ "$START" -eq 1 ]]; then
   done
   curl -fsS --max-time 3 "$URL" >/dev/null || die "API nao respondeu em $URL"
   if [[ "$VALIDATE" -eq 1 ]]; then
-    log "rodando a validacao completa do sandbox"
-    node "$ROOT/scripts/sandbox-real-check.mjs" || die \
+    log "validando o runner e a API pela rede interna (sandbox-real-check --read-only)"
+    docker compose run --rm --no-deps --entrypoint node \
+      -v "$ROOT:/repo:ro" -w /repo -e DEEPLOOK_BASE=http://api:3000 \
+      api /repo/scripts/sandbox-real-check.mjs --read-only || die \
       "template instalado, mas a validacao falhou; veja o backup .old-$STAMP"
   else
-    warn "validacao completa desativada (--no-validate/SANDBOX_VALIDATE=0)"
+    warn "validacao desativada (--no-validate/SANDBOX_VALIDATE=0)"
   fi
 fi
 
@@ -252,7 +261,7 @@ cat <<EOF
   vars:     $TEMPLATE_DIR/OVMF_VARS.fd
   persona:  $BUILD_DIR/persona.env
   backup:   $(if [[ -f "$TEMPLATE_DIR/windows.qcow2.old-$STAMP" ]]; then printf '%s' "$TEMPLATE_DIR/windows.qcow2.old-$STAMP"; else printf 'nenhum (primeiro template)'; fi)
-  validacao: $([[ "$VALIDATE" -eq 1 && "$START" -eq 1 ]] && printf 'completa' || printf 'nao executada')
+  validacao: $([[ "$VALIDATE" -eq 1 && "$START" -eq 1 ]] && printf 'runner/API (read-only)' || printf 'nao executada')
 
 Senha do build (se gerada): $BUILD_DIR/persona-password (modo 600).
 A senha nao e impressa neste terminal.

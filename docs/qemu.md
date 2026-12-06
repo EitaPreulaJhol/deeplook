@@ -84,9 +84,9 @@ export SANDBOX_VIRTIO_ISO=/path/to/virtio-win.iso
 The ISOs are provided by the user; the project does not download or redistribute Windows. The
 bootstrap needs `/dev/kvm`, downloads Sysmon/Autologon into `data/qemu/build/tools`, builds inside
 the runner image (20-40 min), keeps a `.old-*` backup of the previous template and runs
-`scripts/sandbox-real-check.mjs` after starting the stack. The check logs in with
-`ADMIN_EMAIL`/`ADMIN_PASSWORD`; change the admin password before the first run, or use
-`--no-validate`. Use `--no-enable` to leave `.env` untouched. The persona is read from
+`scripts/sandbox-real-check.mjs --read-only` inside the API network after starting the stack (the
+build itself validates the guest). The check logs in with `ADMIN_EMAIL`/`ADMIN_PASSWORD`; change the
+admin password before the first run, or use `--no-validate`. Use `--no-enable` to leave `.env` untouched. The persona is read from
 `scripts/qemu-template/persona.env`; the generated build password is stored in
 `data/qemu/build/persona-password` with mode `600`.
 
