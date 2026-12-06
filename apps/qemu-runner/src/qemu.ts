@@ -76,7 +76,7 @@ interface State {
   vms: Vm[];
 }
 
-const TICKET_PREFIX = 'PVEVNC:qemu:';
+const TICKET_PREFIX = 'SANDBOXVNC:qemu:';
 
 function vncPassword(): string {
   // O VNC do QEMU aceita ate 8 caracteres.
@@ -781,7 +781,7 @@ export class QemuRunner {
       { pid },
       config.agentTimeoutMs,
     );
-    // O QGA devolve out-data/err-data em Base64; a API do Proxmox entrega o texto ja decodificado
+    // O QGA devolve out-data/err-data em Base64; a API entrega o texto ja decodificado
     // e todo o codigo do DeepLook (processos, Sysmon, autorun, memdump) depende disso.
     const decode = (value: unknown): string | undefined =>
       typeof value === 'string' ? Buffer.from(value, 'base64').toString('utf8') : undefined;

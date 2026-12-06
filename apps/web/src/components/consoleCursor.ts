@@ -2,7 +2,7 @@
  * Cursor do console do sandbox (noVNC). O noVNC so mostra localmente o cursor que a VM manda
  * (pseudo-encoding de cursor do QEMU); quando ela nao manda nenhum, ou manda um transparente (o
  * Windows com o video VGA padrao desenha o cursor na propria imagem), ele poe `cursor: none` no
- * canvas e sobra so o cursor da imagem, que anda no ritmo dos quadros. Como no console do Proxmox,
+ * canvas e sobra so o cursor da imagem, que anda no ritmo dos quadros. Como no console do runner,
  * aqui o cursor do sistema fica visivel nesse caso; o da VM, quando visivel, continua valendo.
  */
 

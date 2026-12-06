@@ -33,7 +33,7 @@ const FILES_NOT_SENT: Record<string, string> = {
   'src/restore.ts': 'restauracao pela linha de comando (scripts/restore.sh)',
   'src/lib/restore.ts': 'restauracao pela linha de comando (scripts/restore.sh)',
   'src/lib/zip-file-reader.ts': 'leitor do ZIP do backup, so usado pela restauracao',
-  'src/lib/proxmox-mock.ts': 'simulador do Proxmox para testes e desenvolvimento',
+  'src/lib/sandbox-mock.ts': 'simulador do runner para testes e desenvolvimento',
 };
 
 const DATA = 'dado gravado ou calculado, nao resposta de erro (item 1.4 do plano)';
@@ -73,10 +73,7 @@ const NOT_SENT: [text: string, reason: string][] = [
   ['O certificado de quem assinou não veio no arquivo.', DATA],
   ['resposta inválida', DATA],
   // Artefatos do sandbox (print e processos): o motivo da falha fica no ambiente.
-  [
-    'sem permissão para usar o agente da VM no Proxmox (VM.GuestAgent.Unrestricted no PVE 9, VM.Monitor no 8)',
-    DATA,
-  ],
+  ['sem permissão para usar o agente da VM no runner', DATA],
   ['o qemu-guest-agent não respondeu na VM (instalado e rodando no template?)', DATA],
   // Dump de memoria do sandbox (plans/novas-analises, item 3): o motivo fica no dump.
   ['o processo já terminou', DATA],

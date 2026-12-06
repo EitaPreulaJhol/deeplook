@@ -2,12 +2,12 @@ import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 
 import { env } from '../env';
-import type { PveMethod } from './proxmox';
+import type { ControlMethod } from './sandbox-control';
 
 /**
- * Modo simulado do Proxmox (PROXMOX_MOCK=true).
+ * Modo simulado do runner (SANDBOX_MOCK=true).
  * Mantem um "cluster" em memoria para permitir desenvolver e testar todo o
- * fluxo do sandbox sem ter um PVE de verdade.
+ * fluxo do sandbox sem ter um runner de verdade.
  */
 
 interface MockVm {
@@ -68,7 +68,7 @@ export const mockSysmon = {
   extra: [] as { id: number; rec: number; time: string; data: Record<string, string> }[],
   clockAheadMs: 0,
 };
-/** As proximas `calls` chamadas ao agente dao "got timeout", como o PVE com a VM ocupada. */
+/** As proximas `calls` chamadas ao agente dao "got timeout", como o runner com a VM ocupada. */
 export const mockAgentBusy = {
   calls: 0,
   /** O pedido de execucao da amostra da "got timeout" (e conta quantas vezes veio). */
@@ -160,13 +160,13 @@ export const MOCK_SYSMON_EVENTS = [
   },
 ];
 
-/** MAC da placa de rede de uma VM simulada (BC:24:11 e o prefixo do Proxmox). */
+/** MAC da placa de rede de uma VM simulada (OUI Dell, a mesma do runner). */
 export function mockMac(vmid: number): string {
   const hex = vmid.toString(16).toUpperCase().padStart(6, '0');
-  return `BC:24:11:${hex.slice(0, 2)}:${hex.slice(2, 4)}:${hex.slice(4, 6)}`;
+  return `B8:2A:72:${hex.slice(0, 2)}:${hex.slice(2, 4)}:${hex.slice(4, 6)}`;
 }
 
-export function pveMockReset(): void {
+export function mockReset(): void {
   mockSysmon.broken = false;
   mockSysmon.extra = [];
   mockSysmon.clockAheadMs = 0;
@@ -196,22 +196,22 @@ function schedule(kind: string, vmid: number, ms: number, exitstatus = 'OK'): st
   return id;
 }
 
-export function pveMockUploadIso(filename: string, size: number): Promise<string> {
+export function mockUploadIso(filename: string, size: number): Promise<string> {
   isos.set(filename, size);
   return Promise.resolve(schedule('imgcopy', 0, UPLOAD_MS));
 }
 
 /** PNG 1x1 valido (usado no lugar do screenshot real no modo mock). */
-export function pveMockScreenshot(): Buffer {
+export function mockScreenshot(): Buffer {
   return Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
     'base64',
   );
 }
 
-export async function pveMock(
+export async function controlMock(
   path: string,
-  method: PveMethod,
+  method: ControlMethod,
   body?: Record<string, unknown>,
 ): Promise<unknown> {
   const clean = path.split('?')[0];
@@ -221,7 +221,7 @@ export async function pveMock(
   if (clean === '/cluster/nextid') return String(nextId);
 
   if (clean === '/access/ticket') {
-    return { ticket: 'PVE:mock:0::mock', CSRFPreventionToken: 'mock-csrf' };
+    return { ticket: 'SANDBOX:mock:0::mock', CSRFPreventionToken: 'mock-csrf' };
   }
 
   // ---- storage ----
@@ -292,12 +292,12 @@ export async function pveMock(
 
     if (rest === '/status/current') {
       // O template e criado sob demanda para o health check passar no modo mock.
-      if (!vms.has(vmid) && vmid === env.PROXMOX_TEMPLATE_VMID) {
+      if (!vms.has(vmid) && vmid === env.SANDBOX_TEMPLATE_VMID) {
         vms.set(vmid, {
           vmid,
           name: `${env.SANDBOX_TAG}-template`,
           status: 'stopped',
-          // Como no PVE: o template tem a flag e, de proposito, a etiqueta do sandbox (o clone a
+          // Como no runner: o template tem a flag e, de proposito, a etiqueta do sandbox (o clone a
           // herda); a protecao do template nao pode depender de nenhuma das duas faltar.
           tags: env.SANDBOX_TAG,
           config: { template: 1, tags: env.SANDBOX_TAG },
@@ -322,7 +322,7 @@ export async function pveMock(
     }
 
     if (rest === '/vncproxy' && method === 'POST') {
-      return { port: 5900 + (vmid % 100), ticket: `PVEVNC:mock:${vmid}`, user: 'mock' };
+      return { port: 5900 + (vmid % 100), ticket: `SANDBOXVNC:mock:${vmid}`, user: 'mock' };
     }
 
     if (rest === '/screenshot') return {};

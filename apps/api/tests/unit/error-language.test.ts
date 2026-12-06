@@ -90,20 +90,20 @@ test('gancho: traduz só erro em JSON de quem pediu inglês', async () => {
   await app.close();
 });
 
-test('mensagem do Proxmox: detalhe do PVE com ponto e a dica de permissão no fim', () => {
+test('mensagem do runner: detalhe com ponto e a dica no fim', () => {
   const pt =
-    'Proxmox respondeu HTTP 403 em POST /nodes/pve/qemu/9000/clone ' +
+    'Runner respondeu HTTP 403 em POST /nodes/control/qemu/9000/clone ' +
     '(Permission check failed (/vms/9000, VM.Clone)). Permissões: ' +
-    'Ler a task exige que ela seja sua ou Sys.Audit no node.';
+    'Confira o ID da task no runner.';
   assert.equal(
     translateMessage(pt),
-    'Proxmox answered HTTP 403 on POST /nodes/pve/qemu/9000/clone ' +
+    'Runner answered HTTP 403 on POST /nodes/control/qemu/9000/clone ' +
       '(Permission check failed (/vms/9000, VM.Clone)). Permissions: ' +
-      'Reading the task requires it to be yours or Sys.Audit on the node.',
+      'Check the task ID on the runner.',
   );
   assert.equal(
-    translateMessage('Proxmox respondeu HTTP 500 em GET /version.'),
-    'Proxmox answered HTTP 500 on GET /version.',
+    translateMessage('Runner respondeu HTTP 500 em GET /version.'),
+    'Runner answered HTTP 500 on GET /version.',
   );
 });
 

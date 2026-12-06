@@ -417,7 +417,7 @@ enum ReportStatus {
   PUBLISHED
 }
 
-/// VM isolada (clone do template no Proxmox) usada para analisar uma amostra.
+/// VM isolada (clone do template no runner QEMU) usada para analisar uma amostra.
 model SandboxSession {
   id        String @id @default(cuid())
   entryId   String
@@ -433,7 +433,7 @@ model SandboxSession {
   phase         String?
   /// Volume do ISO gerado com a amostra (para limpar depois).
   isoVolume     String?
-  /// UPID da task do Proxmox em andamento (clone/start/upload).
+  /// UPID da task do runner em andamento (clone/start/upload).
   upid          String?
   ip            String?
   lastError     String?
@@ -1910,7 +1910,7 @@ enum MemoryDumpStatus {
 
 /// Amostra por minuto das metricas do Monitoramento (plans/monitoramento, item 5): VMs ativas,
 /// fila por servico, concluidos e falhos no minuto, memoria e event loop da API, CPU e memoria do
-/// no do Proxmox. Fica 7 dias (lib/retention.ts).
+/// no do runner. Fica 7 dias (lib/retention.ts).
 model MonitorSample {
   at    DateTime
   key   String

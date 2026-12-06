@@ -70,7 +70,7 @@ function AutoRunStatus({ session }: { session: SandboxSession }) {
 }
 
 /**
- * Painel do ambiente isolado no Proxmox: abre o clone do template com a
+ * Painel do ambiente isolado no runner QEMU: abre o clone do template com a
  * amostra dentro (ISO read-only). O console noVNC roda numa janela dedicada
  * (com a toolbar de controle da VM), nao mais embutido na pagina.
  */

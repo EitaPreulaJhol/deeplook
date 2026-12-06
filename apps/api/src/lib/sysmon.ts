@@ -8,7 +8,7 @@
  * tudo desde o inicio ate 2000 eventos, e o ruido do Windows empurrava o comportamento tardio da
  * amostra para fora.
  *
- * O Sysmon e instalado no template por quem o prepara (docs/proxmox.pt-BR.md). Sem ele, ou num
+ * O Sysmon e instalado no template por quem o prepara (docs/qemu.pt-BR.md). Sem ele, ou num
  * guest Linux, ficam os prints e a lista de processos de sempre, com o motivo na tela. Como a lista
  * de processos, e o que o proprio guest diz: um malware com privilegio pode apagar o log.
  */

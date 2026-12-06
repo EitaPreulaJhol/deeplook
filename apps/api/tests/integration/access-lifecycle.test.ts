@@ -86,7 +86,7 @@ async function main() {
     ['REPORT_SUBMITTED', { toValue: 'SUSPICIOUS' }],
     ['REPORT_RETURNED', { detail: 'NOTA-DO-REVISOR' }],
     ['REPORT_APPROVED', {}],
-    ['SANDBOX_FAILED', { detail: 'ERRO-DO-PROXMOX' }],
+    ['SANDBOX_FAILED', { detail: 'ERRO-DO-RUNNER' }],
     ['REPORT_PUBLISHED', { toValue: 'MALICIOUS' }],
     ['STATUS_CHANGED', { fromValue: 'PENDING', toValue: 'COMPLETED' }],
   ] as const) {
@@ -116,7 +116,7 @@ async function main() {
     data: {
       entryId: ofCid.id,
       analystId: ids['ana@x.io'],
-      node: 'pve-1',
+      node: 'control-1',
       name: 'dl-x',
       ip: '10.99.0.7',
       status: 'RUNNING',

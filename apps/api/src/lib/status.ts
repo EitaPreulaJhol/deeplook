@@ -3,11 +3,10 @@ import { HeadBucketCommand } from '@aws-sdk/client-s3';
 import {
   databasePassword,
   env,
-  proxmoxMock,
   PUBLIC_DB_PASSWORDS,
   PUBLIC_S3_SECRETS,
-  qemuRunnerEnabled,
   sandboxEnabled,
+  sandboxMock,
 } from '../env';
 import type { ServiceKind } from '../generated/prisma/client';
 import { aiDraftDestination, aiDraftEnabled, aiDraftModel, aiDraftProvider } from './ai-draft';
@@ -28,10 +27,10 @@ import { networkCaptureEnabled, qemuCapture } from './network-capture';
 import { oletoolsEnabled } from './oletools';
 import { captureEnabled } from './page-capture';
 import { prisma } from './prisma';
-import { pveTemplateExists, pveVersion } from './proxmox';
 import { enabledServices, SERVICE_NAMES, type ServiceId } from './reputation';
 import { s3 } from './s3';
 import { countActive } from './sandbox';
+import { controlVersion, templateExists } from './sandbox-control';
 import { serviceDef, serviceEnabled } from './services';
 import { slaWhere } from './sla';
 import { STATUS_EN } from './status-en';
@@ -266,14 +265,10 @@ async function storageCheck(): Promise<StatusCheck> {
 }
 
 async function sandboxCheck(): Promise<StatusCheck> {
-  const names = {
-    name: qemuRunnerEnabled ? 'Ambiente isolado (QEMU)' : 'Ambiente isolado (Proxmox)',
-  };
-  const name = names.name;
   if (!sandboxEnabled) {
     return {
       id: 'sandbox',
-      name,
+      name: 'Ambiente isolado (QEMU)',
       level: 'off',
       summary: 'desligado (SANDBOX_ENABLED=false)',
       details: [],
@@ -282,43 +277,41 @@ async function sandboxCheck(): Promise<StatusCheck> {
   const { total } = await countActive();
   const usage = `${total} de ${env.SANDBOX_MAX_ACTIVE}`;
   const details = [
-    { label: 'Nó', value: env.PROXMOX_NODE },
+    { label: 'Nó', value: env.SANDBOX_NODE },
     { label: 'VMs ativas', value: usage },
   ];
-  if (proxmoxMock) details.push({ label: 'Modo', value: 'simulado (PROXMOX_MOCK)' });
+  if (sandboxMock) details.push({ label: 'Modo', value: 'simulado (SANDBOX_MOCK)' });
 
-  const version = await timed(() => pveVersion());
+  const version = await timed(() => controlVersion());
   if (version.error) {
     return {
       id: 'sandbox',
-      name,
+      name: 'Ambiente isolado (QEMU)',
       level: 'error',
-      summary: qemuRunnerEnabled
-        ? `Host de VMs inacessível: ${version.error}`
-        : `Proxmox inacessível: ${version.error}`,
+      summary: `Runner inacessível: ${version.error}`,
       latencyMs: version.ms,
       details,
     };
   }
   details.unshift({ label: 'Versão', value: String(version.value) });
-  const template = await timed(() => pveTemplateExists(env.PROXMOX_TEMPLATE_VMID));
+  const template = await timed(() => templateExists(env.SANDBOX_TEMPLATE_VMID));
   if (template.error || !template.value) {
-    details.push({ label: 'Template', value: `VMID ${env.PROXMOX_TEMPLATE_VMID} não encontrado` });
+    details.push({ label: 'Template', value: `VMID ${env.SANDBOX_TEMPLATE_VMID} não encontrado` });
     return {
       id: 'sandbox',
-      name,
+      name: 'Ambiente isolado (QEMU)',
       level: 'error',
       summary: 'template das VMs não encontrado',
       latencyMs: version.ms,
       details,
     };
   }
-  details.push({ label: 'Template', value: `VMID ${env.PROXMOX_TEMPLATE_VMID}` });
+  details.push({ label: 'Template', value: `VMID ${env.SANDBOX_TEMPLATE_VMID}` });
   const full = total >= env.SANDBOX_MAX_ACTIVE;
   const slow = version.ms > SLOW_MS;
   return {
     id: 'sandbox',
-    name,
+    name: 'Ambiente isolado (QEMU)',
     level: full || slow ? 'warn' : 'ok',
     summary: full
       ? `limite de VMs atingido (${usage})`
@@ -1320,7 +1313,7 @@ let statusCache: { at: number; value: ReturnType<typeof systemStatus> } | null =
 /**
  * `systemStatus` com cache curto e uma consulta so em andamento (item 3.2): um monitor que
  * pergunta de segundos em segundos, ou varios ao mesmo tempo, nao vira uma enxurrada de
- * consultas ao banco, ao MinIO, ao ClamAV, ao LDAP e ao Proxmox. `checkedAt` mostra a idade.
+ * consultas ao banco, ao MinIO, ao ClamAV, ao LDAP e ao runner. `checkedAt` mostra a idade.
  * Falha nao e guardada.
  */
 export function cachedSystemStatus(): ReturnType<typeof systemStatus> {

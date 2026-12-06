@@ -34,7 +34,7 @@ function wsUrl(path: string): string {
 
 /**
  * Console noVNC embutido. O navegador fala com o nosso proxy
- * (`/api/sandbox/<id>/console/ws`), que repassa para o vncwebsocket do PVE
+ * (`/api/sandbox/<id>/console/ws`), que repassa para o vncwebsocket do runner
  * com o ticket que fica somente no backend.
  */
 export const SandboxConsole = forwardRef<SandboxConsoleHandle, Props>(function SandboxConsole(
@@ -89,8 +89,8 @@ export const SandboxConsole = forwardRef<SandboxConsoleHandle, Props>(function S
         disconnectRef.current?.();
       });
 
-      // O vncwebsocket do PVE exige auth VNC: o noVNC pede a senha e nos a
-      // buscamos no backend (efemera). O ticket do Proxmox nunca vem ao navegador.
+      // O vncwebsocket do runner exige auth VNC: o noVNC pede a senha e nos a
+      // buscamos no backend (efemera). O ticket do runner nunca vem ao navegador.
       rfb.addEventListener('credentialsrequired', () => {
         void (async () => {
           try {
@@ -131,8 +131,8 @@ export const SandboxConsole = forwardRef<SandboxConsoleHandle, Props>(function S
 
   /**
    * Captura a tela do console. O noVNC desenha num <canvas> 2D; lemos os pixels
-   * direto no navegador — isso independe do Proxmox (que removeu o endpoint
-   * server-side de screenshot no PVE 9). Preferimos o buffer interno do noVNC
+   * direto no navegador — isso independe do endpoint de screenshot do runner
+   * (que pode nao existir). Preferimos o buffer interno do noVNC
    * (tamanho real do framebuffer), que segue valido mesmo com o painel oculto.
    */
   const captureScreen = async (): Promise<boolean> => {

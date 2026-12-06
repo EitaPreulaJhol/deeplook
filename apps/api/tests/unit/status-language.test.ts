@@ -124,7 +124,7 @@ test('o status em inglês: textos exatos, com trechos variáveis e um dentro do 
       { label: 'Agendamento', value: 'todo dia 1 às 03:30 (UTC); próximo: 2026-12-01 03:30 UTC' },
       { label: 'Varreduras em 24 h', value: '10 · 2 infectada(s) · 0 falha(s)' },
       { label: 'Capturas em 24 h', value: '4 · 1 falha(s)' },
-      { label: 'Endereço', value: 'Proxmox inacessível: conexão recusada' },
+      { label: 'Endereço', value: 'Runner inacessível: conexão recusada' },
     ],
   };
   const status = { overall: 'warn', checks: [check] };
@@ -136,6 +136,6 @@ test('o status em inglês: textos exatos, com trechos variáveis e um dentro do 
     { label: 'Schedule', value: 'day 1 of every month at 03:30 (UTC); next: 2026-12-01 03:30 UTC' },
     { label: 'Scans in 24 h', value: '10 · 2 infected · 0 failure(s)' },
     { label: 'Captures in 24 h', value: '4 · 1 failure(s)' },
-    { label: 'Address', value: 'Proxmox unreachable: connection refused' },
+    { label: 'Address', value: 'Runner unreachable: connection refused' },
   ]);
 });

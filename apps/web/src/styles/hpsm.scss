@@ -3621,7 +3621,7 @@ li .dl-link,
   margin-block-start: 0.3rem;
 }
 
-/* --- 15. Sandbox de analise (VM isolada no Proxmox) --------------------- */
+/* --- 15. Sandbox de analise (VM isolada no runner QEMU) ------------------ */
 
 /* Execucao automatica da amostra: a caixa antes de abrir e o estado com o ambiente no ar. */
 .dl-sandbox__autorun-box {

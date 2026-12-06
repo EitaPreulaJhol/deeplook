@@ -4,8 +4,8 @@ import { env, qemuRunnerEnabled, sandboxEnabled } from '../env';
 import { log, reason } from './log';
 import { syncSniffer } from './mikrotik';
 import { prisma } from './prisma';
-import { pve } from './proxmox';
 import { s3 } from './s3';
+import { control } from './sandbox-control';
 import { enqueueSuricata, suricataEnabled } from './suricata';
 
 /**
@@ -16,7 +16,7 @@ import { enqueueSuricata, suricataEnabled } from './suricata';
  *
  * Com o runner QEMU (big-bang), o pcap vem do proprio QEMU (`-object filter-dump`): nao ha
  * MikroTik nem netcap. O runner entrega o arquivo em /runner/vms/:vmid/pcap e a API faz o mesmo
- * caminho de MinIO + Suricata. O modo MikroTik continua para quem ainda usa PVE.
+ * caminho de MinIO + Suricata. O modo MikroTik/netcap continua opcional para captura via RouterOS.
  *
  * Nunca derruba o ambiente: falha aqui fica registrada na captura (com o motivo na tela) e a VM
  * segue.
@@ -39,7 +39,7 @@ export const networkCaptureEnabled = (): boolean => {
 
 const runnerBase = () => env.QEMU_RUNNER_URL.replace(/\/$/, '');
 
-/** Endpoint interno do runner (fora da API compativel com PVE), autenticado por token. */
+/** Endpoint interno do runner (fora da API de controle), autenticado por token. */
 async function runner(path: string, init: RequestInit = {}): Promise<Response> {
   try {
     return await fetch(`${runnerBase()}${path}`, {
@@ -120,7 +120,7 @@ export async function startCapture(sessionId: string, node: string, vmid: number
   if (!networkCaptureEnabled()) return;
   let mac: string | null = null;
   try {
-    mac = macOf(await pve<Record<string, unknown>>(`/nodes/${node}/qemu/${vmid}/config`));
+    mac = macOf(await control<Record<string, unknown>>(`/nodes/${node}/qemu/${vmid}/config`));
   } catch (err) {
     log.warn(`[captura] não leu a configuração da VM ${vmid}: ${reason(err)}`);
   }

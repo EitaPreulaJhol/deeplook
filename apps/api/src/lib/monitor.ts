@@ -14,9 +14,9 @@ import {
 } from './job-control';
 import { log, reason } from './log';
 import { prisma } from './prisma';
-import { pve, pveNode } from './proxmox';
 import { s3 } from './s3';
 import { ACTIVE_STATUSES, reconcileOrphans } from './sandbox';
+import { control, controlNode } from './sandbox-control';
 import { sigmaRetroState } from './sigma-store';
 import { analysisWorkerRestarts } from './static-analysis-thread';
 import { cachedSystemStatus } from './status';
@@ -346,7 +346,7 @@ export async function retryJobs(
 
 // ------------------------------------------------------------------------------ sandbox
 
-/** Promessa com prazo: o Proxmox lento nao segura a tela inteira. */
+/** Promessa com prazo: o runner lento nao segura a tela inteira. */
 function within<T>(promise: Promise<T>, ms = 5000): Promise<T> {
   return Promise.race([
     promise,
@@ -367,7 +367,7 @@ interface VmStats {
 async function vmStats(node: string, vmid: number): Promise<VmStats | null> {
   try {
     const s = await within(
-      pve<Record<string, unknown>>(`/nodes/${node}/qemu/${vmid}/status/current`),
+      control<Record<string, unknown>>(`/nodes/${node}/qemu/${vmid}/status/current`),
     );
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
     return {
@@ -385,7 +385,7 @@ async function vmStats(node: string, vmid: number): Promise<VmStats | null> {
 }
 
 export interface NodeStats {
-  /** false: sem a permissao Sys.Audit no no (opcional; docs/proxmox.md). */
+  /** false: sem a permissao Sys.Audit no no (opcional; docs/qemu.md). */
   available: boolean;
   reason: 'permission' | 'error' | null;
   cpu: number | null;
@@ -402,11 +402,11 @@ async function nodeStats(): Promise<NodeStats> {
   let value: NodeStats;
   try {
     const s = await within(
-      pve<{
+      control<{
         cpu?: number;
         memory?: { used?: number; total?: number };
         rootfs?: { used?: number; total?: number };
-      }>(`/nodes/${pveNode()}/status`),
+      }>(`/nodes/${controlNode()}/status`),
     );
     value = {
       available: true,
@@ -418,7 +418,7 @@ async function nodeStats(): Promise<NodeStats> {
       diskTotal: s?.rootfs?.total ?? null,
     };
   } catch (err) {
-    const status = (err as { pveStatus?: number | null }).pveStatus;
+    const status = (err as { controlStatus?: number | null }).controlStatus;
     value = {
       available: false,
       reason: status === 403 ? 'permission' : 'error',
@@ -469,7 +469,7 @@ async function sandboxSnapshot() {
   const [stats, node, orphan] = await Promise.all([
     Promise.all(
       sessions.map((s) =>
-        s.vmid && s.status === 'RUNNING' ? vmStats(s.node || pveNode(), s.vmid) : null,
+        s.vmid && s.status === 'RUNNING' ? vmStats(s.node || controlNode(), s.vmid) : null,
       ),
     ),
     nodeStats(),

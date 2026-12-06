@@ -12,8 +12,8 @@ const ok = (label: string, cond: boolean | undefined, detail: unknown = '') => {
 // entram; a amostra e separada do Windows; execucoes de amostras diferentes sao recusadas.
 async function main() {
   process.env.SANDBOX_ENABLED = 'true';
-  process.env.PROXMOX_MOCK = 'true';
-  process.env.PROXMOX_TEMPLATE_VMID = '100';
+  process.env.SANDBOX_MOCK = 'true';
+  process.env.SANDBOX_TEMPLATE_VMID = '100';
   const { hashPassword } = await import('../../src/lib/crypto');
   const { prisma } = await import('../../src/lib/prisma');
   const { buildApp } = await import('../../src/app');
@@ -49,7 +49,7 @@ async function main() {
       data: {
         entryId,
         analystId: ana.id,
-        node: 'pve',
+        node: 'control',
         vmid,
         name: `dl-${vmid}`,
         status: 'STOPPED',

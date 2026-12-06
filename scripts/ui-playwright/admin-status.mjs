@@ -41,7 +41,7 @@ expect('aviso geral de falha', (await page.locator('.hpsm-msg__text').allTextCon
 const levels = await page.locator('tbody tr td:nth-child(2)').allTextContents();
 expect('rótulos da situação', levels.map((t) => t.trim()).join('|') === 'OK|OK|Falha|Desligado|Alerta', levels.join('|'));
 const tone = (name) => row(name).locator('.hpsm-status').getAttribute('class');
-expect('cores: verde, vermelho, cinza, laranja', (await tone('API')).includes('green') && (await tone('MinIO')).includes('red') && (await tone('Proxmox')).includes('gray') && (await tone('Filas')).includes('orange'));
+expect('cores: verde, vermelho, cinza, laranja', (await tone('API')).includes('green') && (await tone('MinIO')).includes('red') && (await tone('QEMU')).includes('gray') && (await tone('Filas')).includes('orange'));
 expect('resumo e tempo', (await row('MinIO').locator('td').nth(2).textContent()) === 'conexão recusada' && (await row('MinIO').locator('td').nth(3).textContent()) === '217 ms');
 expect('sem tempo = "—"', (await row('Filas').locator('td').nth(3).textContent()) === '—');
 const details = (await row('Banco de dados').locator('td').nth(4).innerText()).replace(/\s+/g, ' ').trim();

@@ -4,10 +4,10 @@ import { crc32, deflateSync } from 'node:zlib';
 import WebSocket from 'ws';
 
 /**
- * Print da tela de uma VM pelo console VNC (revisao de novembro, 3.7). O PVE 9 tirou o endpoint
- * de screenshot (responde 501), e o botao "Capturar tela" passou a ler o canvas do noVNC no
+ * Print da tela de uma VM pelo console VNC (revisao de novembro, 3.7). O runner pode nao expor o
+ * endpoint de screenshot (responde 501), e o botao "Capturar tela" passou a ler o canvas do noVNC no
  * navegador. Para guardar prints sem ninguem com o console aberto, a API faz o mesmo que o noVNC:
- * abre o vncwebsocket do PVE, autentica com a senha do vncproxy, pede UM quadro inteiro da tela
+ * abre o vncwebsocket do runner, autentica com a senha do vncproxy, pede UM quadro inteiro da tela
  * (codificacao Raw) e fecha. Nao envia teclado nem mouse.
  *
  * So o necessario do RFB 3.8: versao, seguranca None ou VNC (DES), ClientInit compartilhado (quem
@@ -117,7 +117,7 @@ class Reader {
 }
 
 /**
- * Um quadro da tela pelo console VNC, como PNG. `url` e `headers` sao os do vncwebsocket do PVE
+ * Um quadro da tela pelo console VNC, como PNG. `url` e `headers` sao os do vncwebsocket do runner
  * (ou de um servidor de teste); `password`, a do vncproxy.
  */
 export async function vncSnapshot(

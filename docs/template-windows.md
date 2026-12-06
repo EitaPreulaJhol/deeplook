@@ -1,14 +1,14 @@
 # 🧰 Software for the sandbox Windows template
 
-> The default sandbox now uses QEMU/KVM. For the QEMU template (QGA, Sysmon and unattended
-> Windows install), see [`qemu.md`](qemu.md) and `scripts/qemu-template/`. This list still applies
-> to the guest contents; the Proxmox-specific steps are legacy.
+> The sandbox uses QEMU/KVM. The unattended builder, QGA, Sysmon and the final template are in
+> [`qemu.md`](qemu.md) and `scripts/qemu-template/`. This page covers the software to install in the
+> guest before building the template.
 
 
 > 🇧🇷 [Leia em português](template-windows.pt-BR.md)
 
-Suggestions for what to install on the VM that becomes the isolated environment template (step 2.1
-of the [Proxmox guide](proxmox.md)). The template plays three roles at once:
+Suggestions for what to install on the VM that becomes the isolated environment template (see
+[`qemu.md`](qemu.md) section 3). The template plays three roles at once:
 
 - **look like an ordinary victim's machine**, so the sample does what it really would (a lot of
   malware gives up when it doesn't find Office, a browser or a runtime, or when the machine looks
@@ -27,8 +27,8 @@ template.
 
 | Software | What for | Official download |
 |---|---|---|
-| VirtIO drivers and QEMU Guest Agent | paravirtualized disk and network; the agent is how DeepLook reads the processes, runs the sample and collects files | [Windows VirtIO Drivers](https://pve.proxmox.com/wiki/Windows_VirtIO_Drivers) · [Qemu-guest-agent](https://pve.proxmox.com/wiki/Qemu-guest-agent) |
-| Sysmon (with `sysmon.bat`) | process tree, network, files, registry and DNS in the environment artifacts | [Sysmon](https://learn.microsoft.com/sysinternals/downloads/sysmon) · setup in the [Proxmox guide](proxmox.md), step 2.1 |
+| VirtIO drivers and QEMU Guest Agent | paravirtualized serial and network; the agent is how DeepLook reads the processes, runs the sample and collects files | [virtio-win](https://github.com/virtio-win/virtio-win-pkg-scripts) · [QEMU Guest Agent](https://www.qemu.org/docs/master/interop/qemu-guest-agent.html) |
+| Sysmon (with `sysmon.bat`) | process tree, network, files, registry and DNS in the environment artifacts | [Sysmon](https://learn.microsoft.com/sysinternals/downloads/sysmon) · installed by `scripts/qemu-template/setup.ps1` |
 | Autologon | signs in to a regular user by itself: the automatic run happens in that session and shows on the console | [Autologon](https://learn.microsoft.com/sysinternals/downloads/autologon) |
 
 ## 2. So the sample runs
@@ -63,8 +63,8 @@ YARA) already runs on the DeepLook server; this is what only execution shows.
 | Regshot | snapshots the registry before and after and lists what changed | [Regshot](https://sourceforge.net/projects/regshot/) |
 | x64dbg | debugger, to follow the sample step by step | [x64dbg](https://x64dbg.com/) |
 
-Network capture happens outside, on the MikroTik and Suricata (section 9 of the Proxmox guide): no
-Wireshark is needed on the VM.
+Network capture happens outside, through QEMU's `filter-dump` and Suricata (section 6 of the
+[QEMU guide](qemu.md)): no Wireshark is needed on the VM.
 
 > **Keep these tools closed at boot.** A lot of malware looks for processes such as `procmon`,
 > `procexp`, `x64dbg` and `regshot` and stops when it finds them. Installed and closed, they don't
@@ -85,15 +85,13 @@ checks:
   `malware`, `analysis`, `test` or a tool's name.
 - **Plausible hardware**: 2 or more cores, 4 GB or more of memory, a 60 GB or larger disk and a
   common resolution (the wallpaper in `scripts/template-windows/wallpaper` comes in the usual
-  sizes). Replace QEMU's SMBIOS with a real manufacturer's through an `args:` line in the template's
-  configuration file, covering the BIOS (type 0) and the system (type 1), which is where samples look
-  for "QEMU", "SeaBIOS" or "Proxmox". As root on the PVE host, edit
-  `/etc/pve/qemu-server/<template>.conf` and add the line, for example:
+  sizes). The runner supplies a consistent Dell SMBIOS profile through `QEMU_SMBIOS` (types
+  0/1/2/3/4/17), covering the BIOS and the system, which is where samples look for "QEMU",
+  "SeaBIOS" or a virtual machine. Set it in `.env` before building the template:
   ```
-  args: -smbios type=0,vendor='Dell Inc.',version=2.18.0,date=03/15/2024 -smbios type=1,manufacturer='Dell Inc.',product='OptiPlex 7090',serial=4F2KJ53
+  QEMU_SMBIOS=type=0,vendor=Dell Inc.,version=2.18.0,date=03/15/2024;type=1,manufacturer=Dell Inc.,product=Precision 5810,serial=4F2KJ53
   ```
-  The linked clones inherit it.
-  The `smbios1` option (Options › SMBIOS settings) does not need root, but only covers type 1.
+  The runner passes it to every clone. See [`qemu.md`](qemu.md) section 9 for the full profile.
 
 ## 5. Windows settings
 
@@ -122,8 +120,9 @@ checks:
 
 1. Close every observation tool and check that none of them starts at boot (Task Manager ›
    Startup).
-2. Reboot once and check `sysmon.log` (step 2.1 of the Proxmox guide) and the automatic sign-in.
-3. Shut the VM down, create the snapshot and convert it into a template (steps 3 and 4 of the
-   Proxmox guide).
+2. Reboot once and check `sysmon.log` (the task installed by `setup.ps1`) and the automatic sign-in.
+3. Shut the VM down and build the final template with `scripts/qemu-template/build-windows.sh`
+   (section 3.1 of the [QEMU guide](qemu.md)). Copy the resulting `windows.qcow2` and
+   `OVMF_VARS.fd` to `data/qemu/templates/`.
 4. Open an environment through DeepLook and run `node scripts/sandbox-real-check.mjs`: it checks
    the console, agent, processes, Sysmon and the automatic run on a real clone.

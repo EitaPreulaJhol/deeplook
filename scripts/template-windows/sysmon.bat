@@ -1,6 +1,6 @@
 @echo off
 rem ---------------------------------------------------------------------------------------------
-rem DeepLook: Sysmon on every sandbox session (docs/proxmox.md, section 2.1).
+rem DeepLook: Sysmon on every sandbox session (installed by scripts/qemu-template/setup.ps1).
 rem
 rem Lives in the template, in the same folder as Sysmon64.exe and sysmonconfig.xml, and runs as
 rem SYSTEM on every boot through a scheduled task:

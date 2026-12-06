@@ -33,8 +33,8 @@ report.
 - Handling of submitted files, links and e-mails, and the isolated analysis services (capture,
   capa, Ghidra, unpacking, oletools, network capture): anything that escapes isolation, reaches the
   internal network or the host, or runs code outside the intended container.
-- The Proxmox sandbox integration and the VM console: reaching other VMs or the hypervisor through
-  DeepLook, or leaking Proxmox credentials.
+- The QEMU sandbox integration and the VM console: reaching other VMs or the hypervisor through
+  DeepLook, or leaking runner credentials.
 - Backups, the audit hash chain and stored secrets.
 
 Out of scope: vulnerabilities in third-party images and libraries that DeepLook doesn't make
@@ -82,8 +82,8 @@ ou um ZIP com a senha `infected` (a convenção que o próprio DeepLook usa), e 
 - O tratamento de arquivos, links e e-mails enviados e os serviços de análise isolados (captura,
   capa, Ghidra, desempacotamento, oletools, captura de rede): qualquer coisa que escape do
   isolamento, alcance a rede interna ou o host, ou execute código fora do contêiner previsto.
-- A integração com o sandbox no Proxmox e o console da VM: alcançar outras VMs ou o hipervisor pelo
-  DeepLook, ou vazar as credenciais do Proxmox.
+- A integração com o sandbox no runner QEMU e o console da VM: alcançar outras VMs ou o hipervisor
+  pelo DeepLook, ou vazar as credenciais do runner.
 - Backups, a cadeia de hash da auditoria e os segredos armazenados.
 
 Fora do escopo: falhas em imagens e bibliotecas de terceiros que o DeepLook não torna exploráveis

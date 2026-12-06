@@ -1,6 +1,6 @@
 # Stock Debian QEMU image (no custom patches). Kept as a fallback/reference; the default
 # Dockerfile builds QEMU 11.1.4 with the ACPI/QEMU0002 patches.
-# Runner QEMU do DeepLook: QEMU/KVM atras do subconjunto da API do Proxmox que o sandbox usa.
+# Runner QEMU do DeepLook: QEMU/KVM atras da API de controle que o sandbox usa.
 # O disco/template e o estado ficam no volume /var/lib/deeplook; a raiz pode ser somente leitura.
 FROM node:24-bookworm-slim AS build
 WORKDIR /app

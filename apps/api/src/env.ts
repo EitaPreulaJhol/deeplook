@@ -89,7 +89,7 @@ const EnvSchema = z
     S3_BUCKET: z.string().default('deeplook-samples'),
     S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('true'),
 
-    // ---- Sandbox (runner QEMU/KVM; Proxmox VE vira fallback legado) ----
+    // ---- Sandbox (runner QEMU/KVM) ----
     SANDBOX_ENABLED: z.enum(['true', 'false']).default('false'),
     /**
      * Retencao: apaga o arquivo das amostras concluidas ha mais de N dias
@@ -334,9 +334,8 @@ const EnvSchema = z
     REPORT_REVIEW_REQUIRED: z.enum(['true', 'false']).default('false'),
     SANDBOX_CONSOLE_ENABLED: z.enum(['true', 'false']).default('true'),
     /**
-     * Runner QEMU (big-bang): quando QEMU_RUNNER_URL esta preenchido, a API fala com ele no
-     * subconjunto da API do Proxmox. As variaveis PROXMOX_* continuam existindo como fallback
-     * para quem ainda tem um PVE; o .env.example usa o runner.
+     * Runner QEMU: quando QEMU_RUNNER_URL esta preenchido, a API fala com ele pela API de controle
+     * do runner. E o unico caminho de sandbox.
      */
     QEMU_RUNNER_URL: z.string().default(''),
     QEMU_RUNNER_USER: z.string().default('deeplook'),
@@ -347,14 +346,14 @@ const EnvSchema = z
     QEMU_ISO_STORAGE: z.string().default('local'),
     /** auto: runner se QEMU_RUNNER_URL, senao MikroTik; off desliga a captura. */
     SANDBOX_CAPTURE_MODE: z.enum(['auto', 'qemu', 'mikrotik', 'off']).default('auto'),
-    PROXMOX_MOCK: z.enum(['true', 'false']).default('false'),
-    PROXMOX_API_URL: z.string().default(''),
-    PROXMOX_NODE: z.string().default('pve'),
-    PROXMOX_USER: z.string().default(''),
-    PROXMOX_PASSWORD: z.string().default(''),
-    PROXMOX_TEMPLATE_VMID: z.coerce.number().default(0),
-    PROXMOX_ISO_STORAGE: z.string().default('local'),
-    PROXMOX_VERIFY_TLS: z.enum(['true', 'false']).default('false'),
+    SANDBOX_MOCK: z.enum(['true', 'false']).default('false'),
+    SANDBOX_CONTROL_URL: z.string().default(''),
+    SANDBOX_NODE: z.string().default('qemu'),
+    SANDBOX_USER: z.string().default(''),
+    SANDBOX_PASSWORD: z.string().default(''),
+    SANDBOX_TEMPLATE_VMID: z.coerce.number().default(0),
+    SANDBOX_ISO_STORAGE: z.string().default('local'),
+    SANDBOX_VERIFY_TLS: z.enum(['true', 'false']).default('false'),
     SANDBOX_TAG: z.string().default('deeplook-sandbox'),
     SANDBOX_TTL_MINUTES: z.coerce.number().min(5).max(1440).default(60),
     SANDBOX_MAX_ACTIVE: z.coerce.number().min(1).default(4),
@@ -404,47 +403,28 @@ const EnvSchema = z
   })
   .superRefine((value, ctx) => {
     // Sem sandbox ligado (ou em modo mock) nao exigimos nada do host de VMs.
-    if (value.SANDBOX_ENABLED !== 'true' || value.PROXMOX_MOCK === 'true') return;
+    if (value.SANDBOX_ENABLED !== 'true' || value.SANDBOX_MOCK === 'true') return;
 
-    if (value.QEMU_RUNNER_URL) {
-      if (!value.QEMU_RUNNER_PASSWORD) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['QEMU_RUNNER_PASSWORD'],
-          message:
-            'QEMU_RUNNER_PASSWORD e obrigatoria quando SANDBOX_ENABLED=true com QEMU_RUNNER_URL',
-        });
-      }
-      if (!value.QEMU_TEMPLATE_VMID) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['QEMU_TEMPLATE_VMID'],
-          message:
-            'QEMU_TEMPLATE_VMID e obrigatorio quando SANDBOX_ENABLED=true com QEMU_RUNNER_URL',
-        });
-      }
-      return;
-    }
-
-    const required: [string, string][] = [
-      ['PROXMOX_API_URL', value.PROXMOX_API_URL],
-      ['PROXMOX_USER', value.PROXMOX_USER],
-      ['PROXMOX_PASSWORD', value.PROXMOX_PASSWORD],
-    ];
-    for (const [name, val] of required) {
-      if (!val) {
-        ctx.addIssue({
-          code: 'custom',
-          path: [name],
-          message: `${name} e obrigatoria quando SANDBOX_ENABLED=true sem PROXMOX_MOCK`,
-        });
-      }
-    }
-    if (!value.PROXMOX_TEMPLATE_VMID) {
+    if (!value.QEMU_RUNNER_URL) {
       ctx.addIssue({
         code: 'custom',
-        path: ['PROXMOX_TEMPLATE_VMID'],
-        message: 'PROXMOX_TEMPLATE_VMID e obrigatorio quando SANDBOX_ENABLED=true sem PROXMOX_MOCK',
+        path: ['QEMU_RUNNER_URL'],
+        message: 'QEMU_RUNNER_URL e obrigatoria quando SANDBOX_ENABLED=true',
+      });
+      return;
+    }
+    if (!value.QEMU_RUNNER_PASSWORD) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['QEMU_RUNNER_PASSWORD'],
+        message: 'QEMU_RUNNER_PASSWORD e obrigatoria quando SANDBOX_ENABLED=true',
+      });
+    }
+    if (!value.QEMU_TEMPLATE_VMID) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['QEMU_TEMPLATE_VMID'],
+        message: 'QEMU_TEMPLATE_VMID e obrigatorio quando SANDBOX_ENABLED=true',
       });
     }
   });
@@ -468,27 +448,26 @@ if (!parsed.success) {
 
 const parsedEnv = parsed.data;
 /**
- * Endereco efetivo do host de VMs. O runner QEMU fala o subconjunto da API do Proxmox que o
- * sandbox usa; assim o resto do codigo (console, QGA, screenshot, tasks) nao precisa saber qual
- * dos dois esta atras. As variaveis QEMU_* tem precedencia quando preenchidas.
+ * Endereco efetivo do runner. O resto do codigo (console, QGA, screenshot, tasks) fala com um
+ * unico cliente de controle; as variaveis QEMU_* sao a configuracao publica.
  */
 const qemuRunner = Boolean(parsedEnv.QEMU_RUNNER_URL);
 export const env = {
   ...parsedEnv,
   ...(qemuRunner
     ? {
-        PROXMOX_API_URL: parsedEnv.QEMU_RUNNER_URL,
-        PROXMOX_NODE: parsedEnv.QEMU_NODE || 'qemu',
-        PROXMOX_USER: parsedEnv.QEMU_RUNNER_USER || 'deeplook',
-        PROXMOX_PASSWORD: parsedEnv.QEMU_RUNNER_PASSWORD,
-        PROXMOX_TEMPLATE_VMID: parsedEnv.QEMU_TEMPLATE_VMID,
-        PROXMOX_ISO_STORAGE: parsedEnv.QEMU_ISO_STORAGE || 'local',
+        SANDBOX_CONTROL_URL: parsedEnv.QEMU_RUNNER_URL,
+        SANDBOX_NODE: parsedEnv.QEMU_NODE || 'qemu',
+        SANDBOX_USER: parsedEnv.QEMU_RUNNER_USER || 'deeplook',
+        SANDBOX_PASSWORD: parsedEnv.QEMU_RUNNER_PASSWORD,
+        SANDBOX_TEMPLATE_VMID: parsedEnv.QEMU_TEMPLATE_VMID,
+        SANDBOX_ISO_STORAGE: parsedEnv.QEMU_ISO_STORAGE || 'local',
         QEMU_RUNNER_TOKEN: parsedEnv.QEMU_RUNNER_TOKEN || parsedEnv.QEMU_RUNNER_PASSWORD,
       }
     : {}),
 };
 export const isProd = env.NODE_ENV === 'production';
-/** Ha um runner QEMU atras da API de controle (em vez de um Proxmox VE). */
+/** Ha um runner QEMU configurado atras da API de controle. */
 export const qemuRunnerEnabled = qemuRunner;
 
 /** Valores do compose e do .env.example: publicos, nao servem como segredo (item 97). */
@@ -577,5 +556,5 @@ if (refused.length && isProd && env.ALLOW_INSECURE_DEFAULTS !== 'true') {
 /** Sandbox ligado? (precisa ser explicito: SANDBOX_ENABLED=true) */
 export const sandboxEnabled = env.SANDBOX_ENABLED === 'true';
 
-/** Modo simulado: nao fala com o Proxmox real (desenvolvimento/testes). */
-export const proxmoxMock = env.PROXMOX_MOCK === 'true';
+/** Modo simulado: nao fala com o runner real (desenvolvimento/testes). */
+export const sandboxMock = env.SANDBOX_MOCK === 'true';

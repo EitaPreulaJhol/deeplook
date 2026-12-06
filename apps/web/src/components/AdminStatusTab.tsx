@@ -31,7 +31,7 @@ const LEVELS: Record<StatusLevel, { tone: StatusTone; label: string }> = localiz
 
 /**
  * Aba "Status do sistema" da Administracao (System Status do HPSM): API,
- * banco, armazenamento, Proxmox e filas, com a situacao de cada um. Atualiza
+ * banco, armazenamento, ambiente isolado e filas, com a situacao de cada um. Atualiza
  * sozinha a cada 30 s.
  */
 export function AdminStatusTab() {

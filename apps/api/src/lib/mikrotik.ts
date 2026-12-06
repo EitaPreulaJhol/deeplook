@@ -7,7 +7,7 @@ import { env } from '../env';
  * Sniffer do MikroTik CHR pela API REST do RouterOS 7 (plano pos-revisao, item 5.4). O DeepLook
  * controla o `/tool/sniffer`: a lista de MACs (`filter-mac-address`) e o envio por TZSP
  * (`streaming-server`) para o servico netcap. Mexe so no sniffer; o usuario do RouterOS precisa
- * so das politicas `read`, `write`, `rest-api` e `sniff` (docs/proxmox.pt-BR.md).
+ * so das politicas `read`, `write`, `rest-api` e `sniff` (docs/qemu.pt-BR.md).
  *
  * O sniffer e um so no roteador: cada mudanca para, reconfigura e liga de novo, com a lista inteira
  * dos ambientes que estao capturando. As chamadas sao serializadas (uma de cada vez).

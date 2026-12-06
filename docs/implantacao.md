@@ -73,7 +73,7 @@ Each step says **what to do**, **how to check it** and, when one already exists,
     UNPACK_TOKEN OLETOOLS_TOKEN MINIO_ROOT_PASSWORD; do
     echo "$v=$(openssl rand -hex 32)"; done
   ```
-  With the network capture (`netcap` profile, [proxmox.md](proxmox.md) section 9), add
+  With the optional network capture (`netcap` profile, QEMU guide section 6), add
   `NETCAP_TOKEN` and `SURICATA_TOKEN` to the list. `S3_SECRET_KEY` must be **equal** to `MINIO_ROOT_PASSWORD`. Also set `ADMIN_EMAIL` and your own
   `ADMIN_PASSWORD`: the published default passwords are refused in production.
   The same goes for the database and MinIO passwords: with the value from compose or `.env.example`,
@@ -143,29 +143,18 @@ owner of the page sees that IP, and your ISP may receive an abuse complaint.
   `sudo tcpdump -ni <home interface> port 53` during a capture and, if it leaks, point `egress` to a VPN
   DNS (`dns:` in compose).
 
-## 4. Sandbox (Proxmox): off in the pilot
+## 4. Sandbox (QEMU/KVM): off in the pilot
 
-- [ ] **`SANDBOX_ENABLED=false`**, unless the analysis VMs are on a **VLAN with no route to
-  your LAN** and with controlled outbound access. Details in [docs/proxmox.md](proxmox.md); what
-  to install on the VM template, in [docs/template-windows.md](template-windows.md).
-- [ ] **If you are going to enable the sandbox**, prepare the dedicated user in PVE **before**
-  starting the API. Replace `<template>`, `<bridge>`, `<iso-storage>` and `<disk-storage>` with the
-  values from `qm config <template>` (`net0`; `sata0`/`scsi0`/`efidisk0`/`tpmstate0`):
-  ```bash
-  # the clone uses a new VMID: VM.Allocate goes on /vms (propagate), not on /vms/<template>
-  pveum acl modify /vms --users deeplook@pve --roles PVEVMAdmin --propagate 1
-  pveum acl modify /sdn/zones/localnetwork/<bridge> --users deeplook@pve --roles PVESDNUser
-  pveum acl modify /storage/<iso-storage> --users deeplook@pve --roles PVEDatastoreAdmin
-  pveum acl modify /storage/<disk-storage> --users deeplook@pve --roles PVEDatastoreAdmin
-  ```
-- [ ] **Check** what the PVE account sees (the list must contain `VM.Allocate` on `/vms`) and the
-  integration through `GET /api/sandbox/health` (admin), before opening the first environment:
-  ```bash
-  pvesh get /access/permissions --output-format json | grep -A20 '"/vms"'
-  ```
-  Without `VM.Allocate` on `/vms`, the clone fails with `403 Permission check failed` **without a
-  path** in the body (PVE's `or` check does not detail the privilege); the rest is in
-  [docs/proxmox.md](proxmox.md).
+- [ ] **`SANDBOX_ENABLED=false`**, unless the analysis VMs are on a **VLAN with no route to your
+  LAN** and with controlled outbound access. Details in [docs/qemu.md](qemu.md); what to install on
+  the VM template, in [docs/template-windows.md](template-windows.md).
+- [ ] **If you are going to enable the sandbox**, build the runner and the Windows template first
+  ([docs/qemu.md](qemu.md) sections 2 and 3), then set `QEMU_RUNNER_URL`, `QEMU_RUNNER_PASSWORD`,
+  `QEMU_TEMPLATE_VMID` and `QEMU_ISO_STORAGE` in `.env`. There is no host user or hypervisor
+  permission list to prepare: the runner owns QEMU and the template.
+- [ ] **Check** the integration through `GET /api/sandbox/health` (admin) and the runner logs
+  (`docker compose logs qemu-runner`), before opening the first environment. If the clone fails,
+  the health screen shows which step is missing (host, template or ISO storage).
 
 ## 5. Backup outside the disk, scheduled and restored once
 

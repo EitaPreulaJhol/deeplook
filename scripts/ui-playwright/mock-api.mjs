@@ -220,7 +220,7 @@ events.e4.push({
   id: 'e4-fail',
   entryId: 'e4',
   type: 'SANDBOX_FAILED',
-  detail: 'Template 9000 nao encontrado no Proxmox',
+  detail: 'Template 9000 nao encontrado no runner',
   createdAt: now,
   actor: null,
 });
@@ -316,7 +316,7 @@ export function runningSandbox(entryId, minutes) {
     id: `sb-${entryId}`,
     entryId,
     analystId: 'u1',
-    node: 'pve',
+    node: 'qemu',
     vmid: 9101,
     name: `deeplook-${entryId}`,
     status: 'RUNNING',

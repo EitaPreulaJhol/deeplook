@@ -49,27 +49,27 @@ async function slowService() {
   };
 }
 
-// Monitoramento (plans/monitoramento) contra o Proxmox simulado e um servico de analise falso: a
+// Monitoramento (plans/monitoramento) contra o runner simulado e um servico de analise falso: a
 // foto, a pausa da fila, cancelar o pendente e o em andamento (a conexao com o servico fecha),
 // refazer, encerrar ambientes de outro analista, o historico e a auditoria.
 async function main() {
   process.env.SANDBOX_ENABLED = 'true';
-  process.env.PROXMOX_MOCK = 'true';
-  process.env.PROXMOX_TEMPLATE_VMID = '100';
+  process.env.SANDBOX_MOCK = 'true';
+  process.env.SANDBOX_TEMPLATE_VMID = '100';
   const { env } = await import('../../src/env');
   const { hashPassword } = await import('../../src/lib/crypto');
   const { prisma } = await import('../../src/lib/prisma');
   const { ensureBucket, s3 } = await import('../../src/lib/s3');
   const { PutObjectCommand } = await import('@aws-sdk/client-s3');
-  const { pve } = await import('../../src/lib/proxmox');
-  const { pveMockReset } = await import('../../src/lib/proxmox-mock');
+  const { control } = await import('../../src/lib/sandbox-control');
+  const { mockReset } = await import('../../src/lib/sandbox-mock');
   const { ghidraIdle, ghidraTiming, startGhidraQueue, stopGhidraQueue } =
     await import('../../src/lib/ghidra');
   const { CANCELLED_REASON, QUEUE_IDS, isQueuePaused, resetQueueControlForTests } =
     await import('../../src/lib/job-control');
   const { sampleMetrics } = await import('../../src/lib/monitor');
   await ensureBucket(3, 500);
-  pveMockReset();
+  mockReset();
   resetQueueControlForTests();
   const { buildApp } = await import('../../src/app');
   const app = await buildApp();
@@ -259,13 +259,16 @@ async function main() {
   await fake.close();
 
   // ---- 6. Encerrar o ambiente de outro analista: a VM some, a dona e avisada, a ficha registra.
-  await pve('/nodes/pve/qemu/100/clone', { method: 'POST', body: { newid: 9100, name: 'dl-mon' } });
-  await pve('/nodes/pve/qemu/9100/status/start', { method: 'POST' });
+  await control('/nodes/control/qemu/100/clone', {
+    method: 'POST',
+    body: { newid: 9100, name: 'dl-mon' },
+  });
+  await control('/nodes/control/qemu/9100/status/start', { method: 'POST' });
   const session = await prisma.sandboxSession.create({
     data: {
       entryId: e1.id,
       analystId: ana.id,
-      node: 'pve',
+      node: 'control',
       vmid: 9100,
       name: 'dl-mon',
       status: 'RUNNING',
@@ -288,7 +291,7 @@ async function main() {
   const stop = (
     await call('POST', '/api/admin/monitor/sandbox/stop', cAdm, {
       ids: [session.id],
-      reason: 'manutenção do Proxmox',
+      reason: 'manutenção do runner',
     })
   ).json();
   const after = await prisma.sandboxSession.findUniqueOrThrow({ where: { id: session.id } });
@@ -302,7 +305,7 @@ async function main() {
     'encerrar: ambiente parado, dona avisada com o motivo, ficha com o evento',
     stop.stopped === 1 &&
       after.status === 'STOPPED' &&
-      note?.detail === 'manutenção do Proxmox' &&
+      note?.detail === 'manutenção do runner' &&
       note.actorId === adm.id &&
       event?.detail === 'administracao',
     { stop, status: after.status, note, event },

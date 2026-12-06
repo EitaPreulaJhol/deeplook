@@ -32,11 +32,9 @@ export const INCLUDE = [
   'LICENSE', // a MIT pede o aviso junto de cada copia distribuida
   'README.md',
   'README.pt-BR.md',
-  // Guias de implantacao e do Proxmox (os outros documentos sao de desenvolvimento).
+  // Guias de implantacao e do sandbox QEMU (os outros documentos sao de desenvolvimento).
   'docs/implantacao.md',
   'docs/implantacao.pt-BR.md',
-  'docs/proxmox.md',
-  'docs/proxmox.pt-BR.md',
   'docs/template-windows.md',
   'docs/template-windows.pt-BR.md',
   // Contextos de build de todos os servicos do compose.

@@ -7,15 +7,15 @@ const ok = (label: string, cond: boolean | undefined, detail: unknown = '') => {
   console.log(`${cond ? 'ok  ' : 'FALHA'} ${label}${cond ? '' : ' ' + JSON.stringify(detail)}`);
 };
 
-// Dump de memoria dos processos da amostra (plans/novas-analises, item 3): o Proxmox simulado faz o
+// Dump de memoria dos processos da amostra (plans/novas-analises, item 3): o runner simulado faz o
 // papel da VM (o MiniDump e a leitura em pedacos), e o servico extract de verdade le o minidump
 // sintetico. Confere: os processos vem da arvore do Sysmon e so os vivos; o dump chega inteiro
 // (SHA-256) no MinIO; sai da VM; a analise acha o PE injetado e o shellcode; o PE vira amostra
 // filha; o download fica na auditoria; e o agendamento depois da execucao automatica.
 async function main() {
   process.env.SANDBOX_ENABLED = 'true';
-  process.env.PROXMOX_MOCK = 'true';
-  process.env.PROXMOX_TEMPLATE_VMID = '100';
+  process.env.SANDBOX_MOCK = 'true';
+  process.env.SANDBOX_TEMPLATE_VMID = '100';
   const { join } = await import('node:path');
   const { gunzipSync } = await import('node:zlib');
   const { GetObjectCommand } = await import('@aws-sdk/client-s3');
@@ -23,14 +23,14 @@ async function main() {
   const { hashPassword } = await import('../../src/lib/crypto');
   const { prisma } = await import('../../src/lib/prisma');
   const { ensureBucket, s3 } = await import('../../src/lib/s3');
-  const { pve } = await import('../../src/lib/proxmox');
-  const { mockMemory, pveMockReset } = await import('../../src/lib/proxmox-mock');
+  const { control } = await import('../../src/lib/sandbox-control');
+  const { mockMemory, mockReset } = await import('../../src/lib/sandbox-mock');
   const { collectArtifacts } = await import('../../src/lib/sandbox-artifacts');
   const { captureMemory, memdumpIdle, memdumpTick, memdumpTiming } =
     await import('../../src/lib/sandbox-memdump');
   const { syntheticMinidump } = await import('./minidump-fixture');
   await ensureBucket(3, 500);
-  pveMockReset();
+  mockReset();
   env.EXTRACT_URL = 'http://localhost:53900';
   env.EXTRACT_TOKEN = '0123456789abcdef01';
   env.EMULATE_URL = '';
@@ -64,16 +64,16 @@ async function main() {
   const entry = await prisma.entry.create({
     data: { type: 'FILE', title: 'fatura.exe', originalFilename: 'fatura.exe', ownerId: ana.id },
   });
-  await pve('/nodes/pve/qemu/100/clone', {
+  await control('/nodes/control/qemu/100/clone', {
     method: 'POST',
     body: { newid: 9000, name: 'dl-sandbox' },
   });
-  await pve('/nodes/pve/qemu/9000/status/start', { method: 'POST' });
+  await control('/nodes/control/qemu/9000/status/start', { method: 'POST' });
   const session = await prisma.sandboxSession.create({
     data: {
       entryId: entry.id,
       analystId: ana.id,
-      node: 'pve',
+      node: 'control',
       vmid: 9000,
       name: 'dl-sandbox',
       status: 'RUNNING',

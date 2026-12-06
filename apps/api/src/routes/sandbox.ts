@@ -5,7 +5,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import WebSocket from 'ws';
 import { z } from 'zod';
 
-import { env, proxmoxMock, qemuRunnerEnabled, sandboxEnabled } from '../env';
+import { env, sandboxEnabled, sandboxMock } from '../env';
 import type { Prisma } from '../generated/prisma/client';
 import { audit } from '../lib/audit';
 import { isAnalyst, loadUser, requireUser } from '../lib/auth';
@@ -15,20 +15,6 @@ import { recordEvent } from '../lib/events';
 import { attachMockVnc } from '../lib/mock-vnc';
 import { networkCaptureEnabled } from '../lib/network-capture';
 import { prisma } from '../lib/prisma';
-import {
-  createVncProxy,
-  pve,
-  pveAuth,
-  pveConsoleWsUrl,
-  pveNode,
-  pveOrigin,
-  pveRaw,
-  pveStorageSupportsIso,
-  pveTemplateExists,
-  pveVerifyTls,
-  pveVersion,
-  waitTask,
-} from '../lib/proxmox';
 import { s3 } from '../lib/s3';
 import {
   createSession,
@@ -41,6 +27,20 @@ import {
 } from '../lib/sandbox';
 import { type GuestProcess, newProcesses } from '../lib/sandbox-artifacts';
 import { compareSessions } from '../lib/sandbox-compare';
+import {
+  consoleWsUrl,
+  control,
+  controlAuth,
+  controlNode,
+  controlOrigin,
+  controlRaw,
+  controlVersion,
+  createVncProxy,
+  storageSupportsIso,
+  templateExists,
+  verifyControlTls,
+  waitTask,
+} from '../lib/sandbox-control';
 import { captureMemory, memdumpEnabled } from '../lib/sandbox-memdump';
 import { activeSigmaCount, sigmaManifest } from '../lib/sigma-rules';
 import { reevaluateSigma, sigmaHitsView } from '../lib/sigma-store';
@@ -75,7 +75,7 @@ function notEnabled(reply: FastifyReply) {
     .send({ error: 'O sandbox não está habilitado neste servidor (SANDBOX_ENABLED).' });
 }
 
-/** Teto do que o navegador manda antes de o console do Proxmox abrir (o noVNC manda quase nada). */
+/** Teto do que o navegador manda antes de o console do runner abrir (o noVNC manda quase nada). */
 const PENDING_MAX_BYTES = 1024 * 1024;
 
 function rawSize(data: WebSocket.RawData): number {
@@ -112,14 +112,14 @@ async function loadOwned(
   return session;
 }
 
-/** Estado atual da VM no Proxmox (best effort: nunca derruba a resposta). */
+/** Estado atual da VM no runner (best effort: nunca derruba a resposta). */
 async function liveVmStatus(session: {
   vmid: number | null;
   node: string;
 }): Promise<string | null> {
   if (!session.vmid) return null;
   try {
-    const data = await pve<{ status?: string }>(
+    const data = await control<{ status?: string }>(
       `/nodes/${session.node}/qemu/${session.vmid}/status/current`,
     );
     return data?.status ?? null;
@@ -201,47 +201,41 @@ export async function sandboxRoutes(app: FastifyInstance) {
     );
     add(
       'modo-mock',
-      proxmoxMock,
-      proxmoxMock
-        ? 'PROXMOX_MOCK=true (nao fala com host real)'
-        : qemuRunnerEnabled
-          ? 'usando o runner QEMU'
-          : 'usando o PVE real',
+      sandboxMock,
+      sandboxMock ? 'SANDBOX_MOCK=true (nao fala com host real)' : 'usando o runner QEMU',
     );
 
     if (sandboxEnabled) {
-      if (proxmoxMock) {
+      if (sandboxMock) {
         add('host-acessivel', true, 'simulado em memoria');
       } else {
         try {
-          add('host-acessivel', true, await pveVersion());
+          add('host-acessivel', true, await controlVersion());
         } catch (err) {
           add('host-acessivel', false, msg(err));
         }
       }
 
       try {
-        const ok = await pveTemplateExists(env.PROXMOX_TEMPLATE_VMID);
-        add('template', ok, `vmid ${env.PROXMOX_TEMPLATE_VMID} no node ${pveNode()}`);
+        const ok = await templateExists(env.SANDBOX_TEMPLATE_VMID);
+        add('template', ok, `vmid ${env.SANDBOX_TEMPLATE_VMID} no node ${controlNode()}`);
       } catch (err) {
         add('template', false, msg(err));
       }
 
       try {
-        const ok = await pveStorageSupportsIso(env.PROXMOX_ISO_STORAGE);
-        add('storage-iso', ok, `storage ${env.PROXMOX_ISO_STORAGE} aceita content iso`);
+        const ok = await storageSupportsIso(env.SANDBOX_ISO_STORAGE);
+        add('storage-iso', ok, `storage ${env.SANDBOX_ISO_STORAGE} aceita content iso`);
       } catch (err) {
         add('storage-iso', false, msg(err));
       }
 
       add(
         'usuario-console',
-        proxmoxMock || (Boolean(env.PROXMOX_USER) && Boolean(env.PROXMOX_PASSWORD)),
-        proxmoxMock
+        sandboxMock || (Boolean(env.SANDBOX_USER) && Boolean(env.SANDBOX_PASSWORD)),
+        sandboxMock
           ? 'modo mock: nao precisa de usuario do host'
-          : qemuRunnerEnabled
-            ? 'console exige a senha do runner (QEMU_RUNNER_PASSWORD)'
-            : 'console exige usuario/senha do PVE (API token nao serve)',
+          : 'console exige a senha do runner (QEMU_RUNNER_PASSWORD)',
       );
     }
 
@@ -251,10 +245,10 @@ export async function sandboxRoutes(app: FastifyInstance) {
 
     return reply.send({
       enabled: sandboxEnabled,
-      mock: proxmoxMock,
-      node: pveNode(),
-      templateVmid: env.PROXMOX_TEMPLATE_VMID,
-      isoStorage: env.PROXMOX_ISO_STORAGE,
+      mock: sandboxMock,
+      node: controlNode(),
+      templateVmid: env.SANDBOX_TEMPLATE_VMID,
+      isoStorage: env.SANDBOX_ISO_STORAGE,
       ttlMinutes: env.SANDBOX_TTL_MINUTES,
       maxActive: env.SANDBOX_MAX_ACTIVE,
       maxPerUser: env.SANDBOX_MAX_PER_USER,
@@ -436,7 +430,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
     }
 
     try {
-      const upid = await pve<string>(
+      const upid = await control<string>(
         `/nodes/${session.node}/qemu/${session.vmid}/status/${action === 'on' ? 'start' : 'shutdown'}`,
         { method: 'POST' },
       );
@@ -477,7 +471,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
     if (!session) return;
     if (!session.vmid) return reply.code(409).send({ error: 'A VM ainda não foi criada.' });
 
-    const shot = await pveRaw(`/nodes/${session.node}/qemu/${session.vmid}/screenshot`, {
+    const shot = await controlRaw(`/nodes/${session.node}/qemu/${session.vmid}/screenshot`, {
       method: 'POST',
     });
     if (shot.status >= 400) {
@@ -970,7 +964,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
   });
 
   // ---- Senha VNC do console (o noVNC busca aqui no handshake) ----
-  // O PVE exige auth VNC (vncproxy -> vncwebsocket). O ticket continua so no
+  // O runner exige auth VNC (vncproxy -> vncwebsocket). O ticket continua so no
   // backend; ao navegador entregamos apenas a senha efemera do console.
   app.get('/api/sandbox/:id/console/credentials', async (req, reply) => {
     const user = await requireUser(req, reply);
@@ -988,8 +982,8 @@ export async function sandboxRoutes(app: FastifyInstance) {
     return reply.send({ password: entry.password });
   });
 
-  // ---- WebSocket do console: proxy autenticado para o vncwebsocket do PVE ----
-  // O navegador nunca ve o ticket do Proxmox: ele fica so no backend.
+  // ---- WebSocket do console: proxy autenticado para o vncwebsocket do runner ----
+  // O navegador nunca ve o ticket do runner: ele fica so no backend.
   app.get('/api/sandbox/:id/console/ws', { websocket: true }, (socket, req) => {
     const fail = (code: number, reason: string) => {
       try {
@@ -1016,18 +1010,18 @@ export async function sandboxRoutes(app: FastifyInstance) {
 
       let upstream: WebSocket;
       try {
-        if (proxmoxMock && !env.SANDBOX_MOCK_VNC_URL) {
+        if (sandboxMock && !env.SANDBOX_MOCK_VNC_URL) {
           // Sem um VNC de teste no modo mock: responde o RFB por aqui mesmo.
           return attachMockVnc(socket);
         }
-        if (proxmoxMock) {
+        if (sandboxMock) {
           upstream = new WebSocket(env.SANDBOX_MOCK_VNC_URL, ['binary'], {
             perMessageDeflate: false,
             handshakeTimeout: 15_000,
           });
         } else {
           const proxy = await createVncProxy(session.vmid);
-          const auth = await pveAuth();
+          const auth = await controlAuth();
           // Guarda a senha para o noVNC buscar em /console/credentials e
           // completar a auth VNC (o ticket permanece so no backend).
           consoleAuth.set(session.id, {
@@ -1035,15 +1029,15 @@ export async function sandboxRoutes(app: FastifyInstance) {
             expiresAt: Date.now() + 10 * 60_000,
           });
           upstream = new WebSocket(
-            pveConsoleWsUrl(session.vmid, proxy.port, proxy.ticket),
+            consoleWsUrl(session.vmid, proxy.port, proxy.ticket),
             ['binary'],
             {
               headers: {
                 Cookie: auth.cookie,
                 CSRFPreventionToken: auth.csrf,
-                Origin: pveOrigin(),
+                Origin: controlOrigin(),
               },
-              rejectUnauthorized: pveVerifyTls(),
+              rejectUnauthorized: verifyControlTls(),
               perMessageDeflate: false,
               handshakeTimeout: 15_000,
             },
@@ -1098,7 +1092,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
         fail(code, reason);
       };
 
-      // Ping periodico para manter o tunel (browser -> nginx -> API -> PVE) vivo. No mesmo
+      // Ping periodico para manter o tunel (browser -> nginx -> API -> runner) vivo. No mesmo
       // tique, confere se quem abriu o console ainda pode: sem isto, sair, expirar a sessao ou
       // perder o papel nao fechava um console ja aberto.
       ping = setInterval(() => {

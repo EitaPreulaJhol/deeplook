@@ -1,10 +1,10 @@
 import type { RawData, WebSocket } from 'ws';
 
 /**
- * VNC minimo usado apenas no modo mock (PROXMOX_MOCK=true sem
+ * VNC minimo usado apenas no modo mock (SANDBOX_MOCK=true sem
  * SANDBOX_MOCK_VNC_URL): responde o handshake RFB 3.8 e manda uma tela escura,
  * para o noVNC conectar de verdade e validar todo o tunel do console
- * (browser -> nginx -> API -> backend do console) sem um PVE.
+ * (browser -> nginx -> API -> backend do console) sem um runner.
  */
 export function attachMockVnc(socket: WebSocket): void {
   const WIDTH = 640;

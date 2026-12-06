@@ -13,7 +13,7 @@ import { agentBusy, collectArtifacts, guestIsWindows, guestRun } from './sandbox
  *
  * O agente executa como SYSTEM, na sessao 0 (sem tela). Dali, uma tarefa agendada interativa
  * (LogonType Interactive, sem senha) leva a execucao para a sessao do usuario do console; e o
- * mesmo caminho validado contra o Proxmox real (scripts/sandbox-real-check.mjs). A amostra e
+ * mesmo caminho validado contra o runner real (scripts/sandbox-real-check.mjs). A amostra e
  * copiada do CD para a pasta temporaria do usuario e aberta pela associacao do Windows (o .ps1 pelo
  * PowerShell e o .msi pelo msiexec: o padrao seria abrir num editor). Sem usuario logado, roda como
  * SYSTEM (nao aparece na tela, mas os artefatos e o Sysmon a veem).
@@ -51,7 +51,7 @@ function powershell(script: string): string[] {
   ];
 }
 
-/** O canal do Sysmon existe? (o marcador identifica o comando no Proxmox simulado). */
+/** O canal do Sysmon existe? (o marcador identifica o comando no runner simulado). */
 export function sysmonProbeCommand(): string[] {
   return powershell(
     [
@@ -179,7 +179,7 @@ async function step(s: Waiting, now: number): Promise<void> {
 
   // A lista de processos de referencia sai antes da amostra: "processos que surgiram" compara com
   // a primeira lista, e uma primeira lista tirada depois da amostra (a coleta periodica so roda a
-  // cada SANDBOX_ARTIFACT_INTERVAL_S) a escondia inteira (visto no teste contra o Proxmox real).
+  // cada SANDBOX_ARTIFACT_INTERVAL_S) a escondia inteira (visto no teste contra o runner real).
   const baseline = await prisma.sandboxArtifact.count({
     where: { sessionId: s.id, kind: 'PROCESSES' },
   });

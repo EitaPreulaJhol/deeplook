@@ -473,7 +473,7 @@ const CSV_HEADER = {
 
 /**
  * Etapas da revisao de relatorio: nota do revisor e veredito de rascunho, que a rota de
- * relatorios so mostra a analistas. A falha do sandbox traz erro do Proxmox, e a regra de
+ * relatorios so mostra a analistas. A falha do sandbox traz erro do runner, e a regra de
  * triagem, o nome que os analistas deram a ela.
  */
 const ANALYST_ONLY_EVENTS = [

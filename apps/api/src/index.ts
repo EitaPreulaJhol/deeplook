@@ -162,7 +162,7 @@ async function main() {
   // em segundo plano (o runner/host fora do ar nao segura o login).
   if (sandboxEnabled) {
     app.log.info(
-      `[sandbox] habilitado (node ${env.PROXMOX_NODE}, template ${env.PROXMOX_TEMPLATE_VMID}, ttl ${env.SANDBOX_TTL_MINUTES}min${env.PROXMOX_MOCK === 'true' ? ', MOCK' : ''}); limpeza inicial em andamento`,
+      `[sandbox] habilitado (node ${env.SANDBOX_NODE}, template ${env.SANDBOX_TEMPLATE_VMID}, ttl ${env.SANDBOX_TTL_MINUTES}min${env.SANDBOX_MOCK === 'true' ? ', MOCK' : ''}); limpeza inicial em andamento`,
     );
     void initSandbox(app.log);
     // Regras Sigma (plans/novas-analises, item 1): avalia o que ficou pendente (ou tudo, se as

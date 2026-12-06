@@ -7,7 +7,7 @@ interface Task {
 }
 
 /**
- * Tasks no formato do Proxmox (UPID). As operacoes do runner sao sincronas: quando a resposta sai,
+ * Tasks no formato UPID. As operacoes do runner sao sincronas: quando a resposta sai,
  * a task ja terminou. A API do DeepLook continua fazendo o polling normal de /tasks/{upid}/status.
  */
 export class Tasks {

@@ -132,11 +132,11 @@ await page.screenshot({ path: `${OUT}/monitor-sandbox.png`, fullPage: false });
 
 // Encerrar um: pede o motivo e manda o id.
 await sessionRow.locator('button:has-text("Encerrar")').click();
-await page.locator('[role=dialog] input, [role=alertdialog] input').fill('manutenção do Proxmox');
+await page.locator('[role=dialog] input, [role=alertdialog] input').fill('manutenção do runner');
 await page.locator('[role=dialog] button:has-text("Encerrar"), [role=alertdialog] button:has-text("Encerrar")').last().click();
 await settle();
 const stop1 = requests('sandbox/stop')[0];
-expect('encerrar um: id e motivo', stop1?.body.ids?.join() === 'sb1' && stop1.body.reason === 'manutenção do Proxmox', JSON.stringify(stop1));
+expect('encerrar um: id e motivo', stop1?.body.ids?.join() === 'sb1' && stop1.body.reason === 'manutenção do runner', JSON.stringify(stop1));
 expect('aviso de sucesso', (await page.locator('.hpsm-msg__text').allTextContents()).some((t) => t.includes('1 ambiente(s) encerrado(s).')));
 
 // Encerrar todos: numero errado nao manda nada.

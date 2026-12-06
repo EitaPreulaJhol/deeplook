@@ -7,7 +7,7 @@ import { log, reason } from './log';
 import type { QemuRunner } from './qemu';
 
 /**
- * WebSocket do console no mesmo caminho do PVE: a API do DeepLook continua fazendo
+ * WebSocket do console no mesmo caminho da API de controle: a API do DeepLook continua fazendo
  * /vncproxy -> /vncwebsocket. O noVNC fala RFB direto com o QEMU; aqui so transportamos os bytes.
  * O QEMU escuta o VNC num socket Unix dentro da pasta da VM; nada fica exposto em TCP.
  */

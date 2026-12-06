@@ -6,22 +6,22 @@ const ok = (label: string, cond: boolean | undefined, detail: unknown = '') => {
   console.log(`${cond ? 'ok  ' : 'FALHA'} ${label}${cond ? '' : ' ' + JSON.stringify(detail)}`);
 };
 
-// Execucao automatica da amostra no ambiente isolado, contra o Proxmox simulado: o pedido ao
+// Execucao automatica da amostra no ambiente isolado, contra o runner simulado: o pedido ao
 // abrir, a espera pelo agente e pelo Sysmon, a execucao na sessao do usuario (uma vez so), o
 // historico, o agente que nunca responde e a API que reinicia no meio.
 async function main() {
   process.env.SANDBOX_ENABLED = 'true';
-  process.env.PROXMOX_MOCK = 'true';
-  process.env.PROXMOX_TEMPLATE_VMID = '100';
+  process.env.SANDBOX_MOCK = 'true';
+  process.env.SANDBOX_TEMPLATE_VMID = '100';
   const { hashPassword } = await import('../../src/lib/crypto');
   const { prisma } = await import('../../src/lib/prisma');
-  const { pve } = await import('../../src/lib/proxmox');
-  const { mockAgentBusy, mockAutoRuns, pveMockReset } = await import('../../src/lib/proxmox-mock');
+  const { control } = await import('../../src/lib/sandbox-control');
+  const { mockAgentBusy, mockAutoRuns, mockReset } = await import('../../src/lib/sandbox-mock');
   const { autoRunTick, autoRunTiming, CONHOST, startAutoRun } =
     await import('../../src/lib/sandbox-autorun');
   const { buildApp } = await import('../../src/app');
   const { initSandbox } = await import('../../src/lib/sandbox');
-  pveMockReset();
+  mockReset();
   // A rota so abre ambiente depois da limpeza inicial do sandbox.
   await initSandbox({ info: () => undefined, warn: () => undefined, error: () => undefined });
   const app = await buildApp();
@@ -56,7 +56,7 @@ async function main() {
       data: {
         entryId,
         analystId: ana.id,
-        node: 'pve',
+        node: 'control',
         vmid,
         name: `vm-${vmid}`,
         status: 'RUNNING',
@@ -66,7 +66,7 @@ async function main() {
       },
     });
   for (const newid of [9000, 9998]) {
-    await pve('/nodes/pve/qemu/100/clone', { method: 'POST', body: { newid, name: 'x' } });
+    await control('/nodes/control/qemu/100/clone', { method: 'POST', body: { newid, name: 'x' } });
   }
 
   // ---- 1. O pedido ao abrir o ambiente.

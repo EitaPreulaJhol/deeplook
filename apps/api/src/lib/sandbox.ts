@@ -16,9 +16,9 @@ import { recordEvent } from './events';
 import { log, reason } from './log';
 import { reconcileCaptures, startCapture, stopCapture } from './network-capture';
 import { prisma } from './prisma';
-import { ProxmoxError, pve, pveNode, pveUploadIso, waitTask } from './proxmox';
 import { s3 } from './s3';
 import { collectArtifacts, startArtifactCollector } from './sandbox-artifacts';
+import { control, controlNode, SandboxControlError, uploadIso, waitTask } from './sandbox-control';
 
 const execFileAsync = promisify(execFile);
 
@@ -26,9 +26,9 @@ const execFileAsync = promisify(execFile);
 const ISO_PREFIX = 'deeplook-';
 
 /**
- * Identidade desta instancia do DeepLook no Proxmox: guardada no proprio banco (o .env pode ser o
+ * Identidade desta instancia do DeepLook no runner: guardada no proprio banco (o .env pode ser o
  * mesmo em duas instalacoes), vai numa etiqueta das VMs e no nome das ISOs que ela cria. A limpeza
- * so apaga o que tem a marca dela: duas instancias no mesmo Proxmox, com a mesma SANDBOX_TAG,
+ * so apaga o que tem a marca dela: duas instancias no mesmo runner, com a mesma SANDBOX_TAG,
  * apagavam uma as VMs desligadas e as ISOs da outra a cada subida da API (visto no teste real: a
  * ISO de um ambiente ligado de outra instancia sumiu).
  */
@@ -54,7 +54,7 @@ export async function sandboxInstance(): Promise<string> {
   return value;
 }
 
-/** Etiqueta das VMs desta instancia (o PVE aceita letras minusculas, digitos e hifen). */
+/** Etiqueta das VMs desta instancia (o runner aceita letras minusculas, digitos e hifen). */
 const instanceTag = (id: string) => `dl-${id}`;
 /** Prefixo das ISOs desta instancia. */
 const instanceIsoPrefix = (id: string) => `${ISO_PREFIX}${id}-`;
@@ -73,7 +73,7 @@ export function isActive(status: SandboxSession['status']): boolean {
   return ACTIVE_STATUSES.includes(status);
 }
 
-/** Nome da VM no Proxmox (precisa ser "DNS-like": letras, digitos e hifen). */
+/** Nome da VM no runner (precisa ser "DNS-like": letras, digitos e hifen). */
 function vmName(entry: Entry): string {
   const stamp = (entry.sha256 ?? entry.id)
     .replace(/[^a-z0-9]/gi, '')
@@ -86,7 +86,7 @@ function vmName(entry: Entry): string {
 /** Nome do arquivo ISO no storage (unico por sessao, com a marca desta instancia). */
 function isoTarget(sessionId: string, id: string): { filename: string; volume: string } {
   const filename = `${instanceIsoPrefix(id)}${sessionId}.iso`;
-  return { filename, volume: `${env.PROXMOX_ISO_STORAGE}:iso/${filename}` };
+  return { filename, volume: `${env.SANDBOX_ISO_STORAGE}:iso/${filename}` };
 }
 
 /** Nome seguro para o arquivo dentro do ISO (mantem a extensao). */
@@ -226,7 +226,7 @@ export async function createSession(
     data: {
       entryId: entry.id,
       analystId,
-      node: pveNode(),
+      node: controlNode(),
       name: vmName(entry),
       status: 'REQUESTED',
       phase: 'na-fila',
@@ -361,23 +361,27 @@ async function buildSampleIso(
 
 /** Clona o template; se o linked clone nao for possivel, refaz como copia cheia. */
 async function cloneTemplate(vmid: number, name: string): Promise<void> {
-  const path = `/nodes/${pveNode()}/qemu/${env.PROXMOX_TEMPLATE_VMID}/clone`;
+  const path = `/nodes/${controlNode()}/qemu/${env.SANDBOX_TEMPLATE_VMID}/clone`;
   const base = { newid: vmid, name };
 
   try {
-    const upid = await pve<string>(path, { method: 'POST', body: { ...base, full: false } });
+    const upid = await control<string>(path, { method: 'POST', body: { ...base, full: false } });
     await waitTask(upid);
     return;
   } catch (err) {
-    // Permissao nao melhora com copia cheia: devolve o erro do PVE como veio
+    // Permissao nao melhora com copia cheia: devolve o erro do runner como veio
     // (senao a falta de VM.Allocate em /vms vira so um clone completo falhando).
-    if (err instanceof ProxmoxError && (err.pveStatus === 401 || err.pveStatus === 403)) throw err;
+    if (
+      err instanceof SandboxControlError &&
+      (err.controlStatus === 401 || err.controlStatus === 403)
+    )
+      throw err;
     // Sem snapshot no template o linked clone falha: limpa e tenta copia cheia.
-    await pve(`/nodes/${pveNode()}/qemu/${vmid}`, {
+    await control(`/nodes/${controlNode()}/qemu/${vmid}`, {
       method: 'DELETE',
       body: { purge: true },
     }).catch(() => undefined);
-    const upid = await pve<string>(path, { method: 'POST', body: { ...base, full: true } });
+    const upid = await control<string>(path, { method: 'POST', body: { ...base, full: true } });
     await waitTask(upid);
   }
 }
@@ -407,10 +411,10 @@ export async function provision(sessionId: string): Promise<void> {
     const iso = await buildSampleIso(session, entry);
     tempDir = iso.dir;
 
-    // 2. Sobe a ISO para o storage do PVE.
+    // 2. Sobe a ISO para o storage do runner.
     await setPhase(sessionId, 'enviando-iso');
     const { filename, volume } = isoTarget(sessionId, await sandboxInstance());
-    const uploadUpid = await pveUploadIso(filename, createReadStream(iso.path), iso.size);
+    const uploadUpid = await uploadIso(filename, createReadStream(iso.path), iso.size);
     await prisma.sandboxSession.update({
       where: { id: sessionId },
       data: { upid: uploadUpid, isoVolume: volume },
@@ -419,16 +423,16 @@ export async function provision(sessionId: string): Promise<void> {
 
     // 3. Clona o template.
     await setPhase(sessionId, 'clonando');
-    const nextId = Number(await pve<string>('/cluster/nextid'));
+    const nextId = Number(await control<string>('/cluster/nextid'));
     await prisma.sandboxSession.update({
       where: { id: sessionId },
-      data: { vmid: nextId, node: pveNode() },
+      data: { vmid: nextId, node: controlNode() },
     });
     await cloneTemplate(nextId, session.name);
 
     // 4. Configura a VM (nome, etiqueta e a ISO como CD-ROM somente leitura).
     await setPhase(sessionId, 'configurando');
-    await pve(`/nodes/${pveNode()}/qemu/${nextId}/config`, {
+    await control(`/nodes/${controlNode()}/qemu/${nextId}/config`, {
       method: 'PUT',
       body: {
         name: session.name,
@@ -436,7 +440,7 @@ export async function provision(sessionId: string): Promise<void> {
         // A etiqueta de sempre e a desta instancia (a limpeza so apaga o que tem a dela).
         tags: `${env.SANDBOX_TAG};${instanceTag(await sandboxInstance())}`,
         // media=cdrom ja cria um CD-ROM somente leitura no QEMU. O barramento IDE
-        // (ide2) NAO aceita o sub-campo ro=1 (so o SCSI aceita); manda-lo faz o PVE
+        // (ide2) NAO aceita o sub-campo ro=1 (so o SCSI aceita); manda-lo faz o runner
         // responder "ide2.ro: property is not defined in schema".
         ide2: `${volume},media=cdrom`,
       },
@@ -444,11 +448,11 @@ export async function provision(sessionId: string): Promise<void> {
 
     // 4b. Captura de rede (plano pos-revisao, 5.4): antes de ligar, para pegar o trafego desde o
     // boot. Nunca derruba o ambiente; sem o MikroTik configurado, nao faz nada.
-    if (!session.captureOff) await startCapture(sessionId, pveNode(), nextId);
+    if (!session.captureOff) await startCapture(sessionId, controlNode(), nextId);
 
     // 5. Liga a VM.
     await setPhase(sessionId, 'iniciando');
-    const startUpid = await pve<string>(`/nodes/${pveNode()}/qemu/${nextId}/status/start`, {
+    const startUpid = await control<string>(`/nodes/${controlNode()}/qemu/${nextId}/status/start`, {
       method: 'POST',
     });
     await waitTask(startUpid);
@@ -467,7 +471,7 @@ export async function provision(sessionId: string): Promise<void> {
 
 async function currentStatus(node: string, vmid: number): Promise<string | null> {
   try {
-    const data = await pve<{ status?: string }>(`/nodes/${node}/qemu/${vmid}/status/current`);
+    const data = await control<{ status?: string }>(`/nodes/${node}/qemu/${vmid}/status/current`);
     return data?.status ?? null;
   } catch {
     return null;
@@ -491,8 +495,8 @@ function baseName(volid: string): string {
 
 async function deleteIso(volume: string): Promise<void> {
   try {
-    await pve(
-      `/nodes/${pveNode()}/storage/${env.PROXMOX_ISO_STORAGE}/content/${encodeURIComponent(volume)}`,
+    await control(
+      `/nodes/${controlNode()}/storage/${env.SANDBOX_ISO_STORAGE}/content/${encodeURIComponent(volume)}`,
       { method: 'DELETE' },
     );
   } catch {
@@ -515,7 +519,7 @@ export async function dispose(
     .update({ where: { id: sessionId }, data: { status: 'STOPPING', phase: 'encerrando' } })
     .catch(() => undefined);
 
-  const node = session.node || pveNode();
+  const node = session.node || controlNode();
   const vmid = session.vmid;
 
   if (vmid && session.status === 'RUNNING') {
@@ -526,7 +530,7 @@ export async function dispose(
   if (vmid) {
     // 1. Desligamento gracioso (o guest agent/ACPI cuida disso), com timeout.
     try {
-      await pve(`/nodes/${node}/qemu/${vmid}/status/shutdown`, {
+      await control(`/nodes/${node}/qemu/${vmid}/status/shutdown`, {
         method: 'POST',
         body: { timeout: 20 },
       });
@@ -538,7 +542,7 @@ export async function dispose(
     // 2. Se ainda estiver ligada, derruba.
     if ((await currentStatus(node, vmid)) === 'running') {
       try {
-        const upid = await pve<string>(`/nodes/${node}/qemu/${vmid}/status/stop`, {
+        const upid = await control<string>(`/nodes/${node}/qemu/${vmid}/status/stop`, {
           method: 'POST',
         });
         await waitTask(upid, 60_000);
@@ -553,7 +557,7 @@ export async function dispose(
 
     // 4. Destroi a VM e os discos do clone.
     try {
-      const upid = await pve<string>(`/nodes/${node}/qemu/${vmid}`, {
+      const upid = await control<string>(`/nodes/${node}/qemu/${vmid}`, {
         method: 'DELETE',
         body: { purge: true, 'destroy-unreferenced-disks': true },
       });
@@ -674,16 +678,16 @@ export async function reconcileOrphans({ dryRun = false } = {}): Promise<{
   let vms = 0;
   let isos = 0;
   // Com a etiqueta do sandbox mas sem a marca desta instancia: de outra instalacao no mesmo
-  // Proxmox, ou anterior a marca. Ficam, e so vao para o log.
+  // runner, ou anterior a marca. Ficam, e so vao para o log.
   let foreign = 0;
 
   try {
-    const list = await pve<{ vmid: number; name?: string; tags?: string; template?: number }[]>(
-      `/nodes/${pveNode()}/qemu`,
+    const list = await control<{ vmid: number; name?: string; tags?: string; template?: number }[]>(
+      `/nodes/${controlNode()}/qemu`,
     );
     for (const vm of list ?? []) {
       // O template (e qualquer outro template do node) nunca e orfao: o clone herda a etiqueta.
-      if (vm.vmid === env.PROXMOX_TEMPLATE_VMID || vm.template) continue;
+      if (vm.vmid === env.SANDBOX_TEMPLATE_VMID || vm.template) continue;
       const tags = (vm.tags ?? '').split(';');
       const sandbox =
         tags.includes(env.SANDBOX_TAG) || (vm.name ?? '').startsWith(`${env.SANDBOX_TAG}-`);
@@ -697,7 +701,7 @@ export async function reconcileOrphans({ dryRun = false } = {}): Promise<{
         continue;
       }
       try {
-        await pve(`/nodes/${pveNode()}/qemu/${vm.vmid}`, {
+        await control(`/nodes/${controlNode()}/qemu/${vm.vmid}`, {
           method: 'DELETE',
           body: { purge: true },
         });
@@ -711,8 +715,8 @@ export async function reconcileOrphans({ dryRun = false } = {}): Promise<{
   }
 
   try {
-    const list = await pve<{ volid: string }[]>(
-      `/nodes/${pveNode()}/storage/${env.PROXMOX_ISO_STORAGE}/content?content=iso`,
+    const list = await control<{ volid: string }[]>(
+      `/nodes/${controlNode()}/storage/${env.SANDBOX_ISO_STORAGE}/content?content=iso`,
     );
     for (const item of list ?? []) {
       const name = baseName(item.volid);
@@ -742,7 +746,7 @@ export async function reconcileOrphans({ dryRun = false } = {}): Promise<{
 
 /**
  * Inicializacao do sandbox, que roda DEPOIS de a API comecar a escutar: com o
- * Proxmox fora do ar, cada chamada espera o tempo-limite, e o login nao pode
+ * runner fora do ar, cada chamada espera o tempo-limite, e o login nao pode
  * ficar parado por isso. Ate a limpeza inicial terminar, nenhuma sessao nova e
  * criada (senao a VM recem-criada pareceria orfa e seria apagada).
  */

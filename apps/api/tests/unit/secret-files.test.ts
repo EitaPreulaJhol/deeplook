@@ -47,7 +47,7 @@ test('arquivo que não existe ou vazio: erro claro, com o nome', () => {
       err instanceof SecretFileError && /SESSION_SECRET_FILE.*ENOENT/.test(err.message),
   );
   assert.throws(
-    () => loadSecretFiles({ PROXMOX_PASSWORD_FILE: file('vazio', '\n') }),
+    () => loadSecretFiles({ QEMU_RUNNER_PASSWORD_FILE: file('vazio', '\n') }),
     (err: unknown) => err instanceof SecretFileError && /vazio/.test(err.message),
   );
 });

@@ -43,7 +43,7 @@ o chama quando o `detect` diz não e, se ele reconhecer, passa `detections=` ao 
 Sem rede, sem root, sem capacidades, raiz somente leitura e `/tmp` em memória **sem execução**. Um
 desempacotador que precise **executar a amostra** (os dinâmicos, como a maioria dos de Themida,
 VMProtect e afins) não cabe aqui: precisa de um Windows descartável, e o lugar é o sandbox do
-Proxmox. Ferramentas novas (um binário, um pacote Python) entram pelo `Dockerfile`, com a versão
+runner QEMU. Ferramentas novas (um binário, um pacote Python) entram pelo `Dockerfile`, com a versão
 fixada e conferida por hash, como as que já estão lá.
 
 Um desempacotador novo pede também um executável de teste em

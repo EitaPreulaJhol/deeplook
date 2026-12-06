@@ -1,4 +1,4 @@
-# Papéis de parede das VMs (Proxmox)
+# Papéis de parede das VMs (sandbox)
 
 Fundo no azul da topbar do site com a lupa do favicon e o nome **DeepLook**,
 em duas versões: **desktop** (marca centralizada) e **tela de bloqueio** (fundo
@@ -64,7 +64,7 @@ Para incluir outro tamanho, acrescente `LARGURAxALTURA` ao array `SIZES` do
 
 ## Aplicar nas VMs
 
-Aplique no **template** do Proxmox (assim os clones do sandbox já nascem com
+Aplique no **template** do runner QEMU (assim os clones do sandbox já nascem com
 ele) ou direto no guest.
 
 ### Desktop

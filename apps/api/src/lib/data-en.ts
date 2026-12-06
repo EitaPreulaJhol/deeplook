@@ -989,8 +989,8 @@ export const DATA_EN: readonly (readonly [pt: string, en: string])[] = [
 
   // ---- Artefatos do ambiente (sandbox-artifacts.ts, sysmon.ts): por que o agente nao trouxe nada ----
   [
-    'sem permissão para usar o agente da VM no Proxmox (VM.GuestAgent.Unrestricted no PVE 9, VM.Monitor no 8)',
-    'no permission to use the VM agent on Proxmox (VM.GuestAgent.Unrestricted on PVE 9, VM.Monitor on 8)',
+    'sem permissão para usar o agente da VM no runner',
+    'no permission to use the VM agent on the runner',
   ],
   [
     'o qemu-guest-agent não respondeu na VM (instalado e rodando no template?)',

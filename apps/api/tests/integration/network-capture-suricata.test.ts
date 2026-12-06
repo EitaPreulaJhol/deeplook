@@ -14,7 +14,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // Captura de rede pelo MikroTik e Suricata (plano pos-revisao, item 5.4), ponta a ponta e sem o
 // CHR: um servidor que imita a API REST do RouterOS, o netcap de verdade (processo filho), os
-// quadros mandados por TZSP como o sniffer faria, o Proxmox simulado e o Suricata de verdade (o
+// quadros mandados por TZSP como o sniffer faria, o runner simulado e o Suricata de verdade (o
 // container do servico, so com a regra de teste do DeepLook).
 
 /** RouterOS falso: o estado do sniffer e cada chamada recebida. */
@@ -73,7 +73,7 @@ function fakeRouterOs(user: string, password: string) {
 
 async function main() {
   const tmp = mkdtempSync(join(process.env.TEST_TMP!, 'netcap-'));
-  // genisoimage falso (a imagem da API traz o de verdade): a ISO nao importa no Proxmox simulado.
+  // genisoimage falso (a imagem da API traz o de verdade): a ISO nao importa no runner simulado.
   const bin = join(tmp, 'bin');
   mkdirSync(bin);
   writeFileSync(
@@ -107,8 +107,8 @@ async function main() {
   );
 
   process.env.SANDBOX_ENABLED = 'true';
-  process.env.PROXMOX_MOCK = 'true';
-  process.env.PROXMOX_TEMPLATE_VMID = '100';
+  process.env.SANDBOX_MOCK = 'true';
+  process.env.SANDBOX_TEMPLATE_VMID = '100';
   process.env.MIKROTIK_URL = `http://127.0.0.1:${routerPort}`;
   process.env.MIKROTIK_USER = 'deeplook';
   process.env.MIKROTIK_PASSWORD = 'senha-do-routeros';
@@ -122,7 +122,7 @@ async function main() {
   const { hashPassword } = await import('../../src/lib/crypto');
   const { prisma } = await import('../../src/lib/prisma');
   const { ensureBucket, s3 } = await import('../../src/lib/s3');
-  const { mockMac, pveMockReset } = await import('../../src/lib/proxmox-mock');
+  const { mockMac, mockReset } = await import('../../src/lib/sandbox-mock');
   const { createSession, dispose } = await import('../../src/lib/sandbox');
   const { captureKeysOf, captureTiming, reconcileCaptures, startCapture } =
     await import('../../src/lib/network-capture');
@@ -134,7 +134,7 @@ async function main() {
   const { dnsQueryFrame, httpFrames } = await import('../../../netcap/tests/packets.mjs');
   const { buildApp } = await import('../../src/app');
   await ensureBucket(3, 500);
-  pveMockReset();
+  mockReset();
   captureTiming.drainMs = 300;
   suricataTiming.serviceWaitMs = 120_000;
   suricataTiming.retryEveryMs = 1000;
@@ -367,20 +367,23 @@ async function main() {
 
   // ---- 7. RouterOS recusando: a captura falha com o motivo, a VM segue.
   router.state.refuse = true;
-  const { pve } = await import('../../src/lib/proxmox');
-  await pve('/nodes/pve/qemu/100/clone', { method: 'POST', body: { newid: 9500, name: 'x' } });
+  const { control } = await import('../../src/lib/sandbox-control');
+  await control('/nodes/control/qemu/100/clone', {
+    method: 'POST',
+    body: { newid: 9500, name: 'x' },
+  });
   const refused = await prisma.sandboxSession.create({
     data: {
       entryId: entry.id,
       analystId: ana.id,
-      node: 'pve',
+      node: 'control',
       vmid: 9500,
       name: 'x',
       status: 'RUNNING',
       expiresAt: new Date(Date.now() + 3600_000),
     },
   });
-  await startCapture(refused.id, 'pve', 9500);
+  await startCapture(refused.id, 'control', 9500);
   const failed = (await get(`/api/sandbox/${refused.id}/artifacts`, 'en')).json().network;
   ok(
     'RouterOS recusou: captura com falha e o motivo (traduzido)',

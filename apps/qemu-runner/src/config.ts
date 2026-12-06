@@ -2,8 +2,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * Configuracao do runner. As variaveis QEMU_* sao do runner; as PVE_* existem porque a API do
- * DeepLook fala o subconjunto da API do Proxmox que este servico implementa.
+ * Configuracao do runner. As variaveis QEMU_* sao do runner e a API do DeepLook usa a mesma
+ * API de controle que este servico implementa.
  */
 
 function text(name: string, fallback = ''): string {
@@ -52,7 +52,7 @@ export const config = {
 
   user: text('QEMU_RUNNER_USER', 'deeplook'),
   password: text('QEMU_RUNNER_PASSWORD', ''),
-  /** Token dos endpoints internos de captura (fora da API compativel com PVE). */
+  /** Token dos endpoints internos de captura (fora da API de controle). */
   token: text('QEMU_RUNNER_TOKEN', text('QEMU_RUNNER_PASSWORD', '')),
 
   qemuBin: text('QEMU_BIN', 'qemu-system-x86_64'),
@@ -97,7 +97,7 @@ export const config = {
 
 if (!config.password) {
   // Sem senha, qualquer container na rede do sandbox controlaria as VMs. Falhar cedo e melhor.
-  throw new Error('QEMU_RUNNER_PASSWORD e obrigatoria (a API usa a mesma em PROXMOX_PASSWORD)');
+  throw new Error('QEMU_RUNNER_PASSWORD e obrigatoria (a API usa a mesma em QEMU_RUNNER_PASSWORD)');
 }
 
 if (config.templatePath && !existsSync(config.templatePath)) {

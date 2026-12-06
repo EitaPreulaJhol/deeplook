@@ -3,10 +3,9 @@
 > 🇺🇸 [Read in English](qemu.md)
 
 Este é o sandbox padrão: a API fala com o container **qemu-runner**, que controla **QEMU/KVM**
-direto. **Não há host Proxmox.** O runner expõe o subconjunto da API do Proxmox que o DeepLook já
-usa (ticket, clone, config, tasks, VNC, screenshot, guest agent), então console, artefatos, Sysmon,
-execução automática, dump de memória e limpeza continuam funcionando sem um segundo plano de
-controle.
+direto. O runner expõe uma pequena API de controle (ticket, clone, config, tasks, VNC, screenshot,
+guest agent) usada pelo DeepLook, então console, artefatos, Sysmon, execução automática, dump de
+memória e limpeza continuam funcionando sem um segundo plano de controle.
 
 ```
 web -> api -> qemu-runner (rede interna "sandbox") -> um processo QEMU por ambiente
@@ -111,8 +110,8 @@ SANDBOX_MAX_ACTIVE=4
 SANDBOX_MAX_PER_USER=2
 ```
 
-`QEMU_RUNNER_URL` é o que troca a API do caminho legado de Proxmox para o runner. Vazio, a API volta
-para `PROXMOX_*` (seção 9).
+`QEMU_RUNNER_URL` é o endpoint de controle do runner. Ele precisa estar preenchido com o sandbox
+habilitado.
 
 O runner **não publica porta**; vive só na rede interna `sandbox`. A API é o único cliente.
 
@@ -195,11 +194,11 @@ construtor em `scripts/qemu-template/`:
 | `qga-wait.py` | espera o QGA e a sentinela, depois desliga |
 | `qmp-key.py` | martela uma tecla para o ISO do Windows bootar do CD no primeiro boot |
 
-### 3.2 Template manual (ou migrando um template do Proxmox)
+### 3.2 Template manual
 
-Se você já tem um template no Proxmox:
+Se você já tem um template qcow2/raw de outro hypervisor:
 
-1. Exporte o disco (`qm disk export <vmid> ...`) ou copie o qcow2/raw.
+1. Exporte ou copie o disco qcow2/raw do outro hypervisor.
 2. Converta: `qemu-img convert -O qcow2 disco.raw windows.qcow2`.
 3. Boote uma vez no runner (ou com a mesma linha de comando do QEMU) e garanta que o controlador de
    disco e a placa de rede batem com o padrão do runner: **AHCI/SATA** (`ide-hd`) e **e1000e**. Um
@@ -285,11 +284,11 @@ por ele. Não coloque o runner na rede `deeplook` ou na rede do host só para da
 
 | Variável | Descrição | Padrão |
 |---|---|---|
-| `QEMU_RUNNER_URL` | URL do runner vista pela API; vazio = fallback Proxmox | `http://qemu-runner:8006` |
+| `QEMU_RUNNER_URL` | URL do runner vista pela API | `http://qemu-runner:8006` |
 | `QEMU_RUNNER_USER` | Usuário do runner (login do ticket da API) | `deeplook` |
 | `QEMU_RUNNER_PASSWORD` | Segredo compartilhado (login da API e derivação do ticket VNC) | — |
 | `QEMU_RUNNER_TOKEN` | Token dos endpoints internos `/runner/*`; vazio = senha | — |
-| `QEMU_NODE` | Nome lógico do nó na API compatível | `qemu` |
+| `QEMU_NODE` | Nome lógico do nó na API de controle | `qemu` |
 | `QEMU_TEMPLATE_VMID` | VMID lógico do template | `1000` |
 | `QEMU_TEMPLATE_PATH` | qcow2 do template dentro do runner | `/var/lib/deeplook/templates/windows.qcow2` |
 | `QEMU_TEMPLATE_VARS` | NVRAM OVMF do template dentro do runner | `/var/lib/deeplook/templates/OVMF_VARS.fd` |
@@ -312,8 +311,7 @@ por ele. Não coloque o runner na rede `deeplook` ou na rede do host só para da
 | `SANDBOX_TTL_MINUTES` | Tempo de vida de um ambiente | `60` |
 | `SANDBOX_MAX_ACTIVE` / `SANDBOX_MAX_PER_USER` | Limites de ambientes ativos | `4` / `2` |
 
-O runner lê só as variáveis `QEMU_*`; a API lê as de controle e mapeia `QEMU_RUNNER_*` para os nomes
-`PROXMOX_*` internamente (o protocolo compatível).
+O runner lê só as variáveis `QEMU_*`; a API lê as de controle e usa o cliente interno do runner.
 
 ---
 
@@ -349,27 +347,7 @@ Além disso:
 
 ---
 
-## 9. Fallback Proxmox (legado)
-
-O caminho PVE continua no código, mas não é mais o padrão. Para usá-lo:
-
-```dotenv
-QEMU_RUNNER_URL=
-PROXMOX_API_URL=https://192.168.0.10:8006
-PROXMOX_NODE=pve
-PROXMOX_USER=deeplook@pve
-PROXMOX_PASSWORD=...
-PROXMOX_TEMPLATE_VMID=9000
-PROXMOX_ISO_STORAGE=local
-PROXMOX_VERIFY_TLS=false
-```
-
-O guia antigo continua em [`docs/proxmox.pt-BR.md`](proxmox.pt-BR.md). O serviço do runner pode ser
-removido do compose ou ficar ocioso; a API só o usa quando `QEMU_RUNNER_URL` está preenchido.
-
----
-
-## 10. Stealth (build atual)
+## 9. Stealth (build atual)
 
 A imagem do runner compila **QEMU 11.1.4, SeaVGABIOS 1.17.0 e OVMF (EDK2 stable-202508) do fonte**.
 O conjunto de patches/build é:
@@ -395,7 +373,7 @@ O resto é configuração:
   mantém chaves de PnP antigas (`ACPI\QEMU0002`, `PCI\VEN_1234...`) mesmo depois de os dispositivos
   sumirem; o Windows só as remove numa instalação nova ou com limpeza via `pnputil`.
 
-### 10.1 Stealth check
+### 9.1 Stealth check
 
 `scripts/qemu-template/stealth-check.c` é uma ferramenta de console Windows x64 (compilada com
 MinGW-w64) que imprime CPUID, SMBIOS, tabelas ACPI, chaves de enum ACPI/PCI, MACs, valores de
@@ -461,7 +439,7 @@ Vazamentos conhecidos que ficam:
 - Template construído antes da troca para o QEMU customizado: reconstrua (recomendado) ou remova as
   chaves antigas com `pnputil`/registro.
 
-### 10.2 Baseline do Pafish (Windows 10 LTSC 2021)
+### 9.2 Baseline do Pafish (Windows 10 LTSC 2021)
 
 O `pafish64.exe` v0.6 foi executado no guest (headless, `pafish64.exe < nul`), com o resultado em
 `pafish-out.txt`/`pafish.log`. Resumo:
@@ -487,7 +465,7 @@ A imagem Debian de QEMU de estoque fica como `apps/qemu-runner/Dockerfile.dist` 
 referência/fallback. O build customizado é GPLv2; distribua o source e os patches junto da imagem (ou
 uma oferta por escrito).
 
-## 11. Troubleshooting
+## 10. Troubleshooting
 
 | Sintoma | Causa provável / correção |
 |---|---|

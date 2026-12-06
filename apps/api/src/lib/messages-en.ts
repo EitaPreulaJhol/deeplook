@@ -800,51 +800,44 @@ export const MESSAGES_EN: readonly (readonly [pt: string, en: string])[] = [
   ['GitHub respondeu {0} ao baixar o pacote', 'GitHub answered {0} when downloading the pack'],
   ['o pacote passou do limite de tamanho', 'the pack went over the size limit'],
   ['o pacote veio sem regras', 'the pack came without rules'],
-  // Proxmox: a rota do sandbox repassa a mensagem num 502.
+  // Runner: a rota do sandbox repassa a mensagem num 502.
   [
-    'Falha ao autenticar no Proxmox (HTTP {0}). Confira PROXMOX_USER e PROXMOX_PASSWORD.',
-    'Failed to authenticate with Proxmox (HTTP {0}). Check PROXMOX_USER and PROXMOX_PASSWORD.',
+    'Falha ao autenticar no runner (HTTP {0}). Confira QEMU_RUNNER_USER e QEMU_RUNNER_PASSWORD.',
+    'Failed to authenticate with the runner (HTTP {0}). Check QEMU_RUNNER_USER and QEMU_RUNNER_PASSWORD.',
   ],
   // Vale o primeiro padrao que casar: o da dica vem antes do da mensagem base, que termina em
   // ponto e casaria tambem com a dica inteira dentro do ultimo trecho.
   ['{0} Permissões: {1}', '{0} Permissions: {1}'],
-  ['Proxmox respondeu HTTP {0} em {1} {2}{3}.', 'Proxmox answered HTTP {0} on {1} {2}{3}.'],
+  ['Runner respondeu HTTP {0} em {1} {2}{3}.', 'Runner answered HTTP {0} on {1} {2}{3}.'],
   [
-    'O clone precisa de VM.Clone no template (o VMID do path) e de VM.Allocate em /vms, porque o clone usa um VMID novo; os discos do template tambem exigem Datastore.AllocateSpace no storage de cada um.',
-    'Cloning needs VM.Clone on the template (the VMID in the path) and VM.Allocate on /vms, because the clone uses a new VMID; the template disks also require Datastore.AllocateSpace on the storage of each one.',
+    'Confira o template, o VMID de destino e o espaco no storage do overlay.',
+    'Check the template, the target VMID and the free space on the overlay storage.',
   ],
   [
-    'O upload precisa de Datastore.AllocateTemplate no storage da ISO (PROXMOX_ISO_STORAGE).',
-    'The upload needs Datastore.AllocateTemplate on the ISO storage (PROXMOX_ISO_STORAGE).',
+    'Confira o storage da ISO (QEMU_ISO_STORAGE) e o tamanho do arquivo.',
+    'Check the ISO storage (QEMU_ISO_STORAGE) and the file size.',
   ],
   [
-    'Alterar a configuracao precisa de VM.Config.* (Options/Disk/CDROM) no VMID alvo.',
-    'Changing the configuration needs VM.Config.* (Options/Disk/CDROM) on the target VMID.',
+    'Confira as opcoes de hardware do template e o VMID alvo.',
+    'Check the template hardware options and the target VMID.',
   ],
+  ['Confira o estado da VM e o runner.', 'Check the VM state and the runner.'],
+  ['Confira o ID da task no runner.', 'Check the task ID on the runner.'],
   [
-    'Ler o estado da VM precisa de VM.Audit no VMID alvo.',
-    'Reading the VM state needs VM.Audit on the target VMID.',
+    "o template tem '{0}', que o runner nao aceita. Tire a opcao do template ou use outro template.",
+    "the template has '{0}', which the runner does not accept. Remove the option from the template or use another template.",
   ],
-  [
-    'Ligar/desligar precisa de VM.PowerMgmt no VMID alvo.',
-    'Starting/stopping needs VM.PowerMgmt on the target VMID.',
-  ],
-  [
-    'Ler a task exige que ela seja sua ou Sys.Audit no node.',
-    'Reading the task requires it to be yours or Sys.Audit on the node.',
-  ],
-  [
-    "o template tem '{0}', que no PVE só o root@pam clona. Para hostpci: crie um mapeamento de recurso (Datacenter > Resource Mappings), use-o no template e dê Mapping.Use ao usuário do DeepLook. Para outras opções só de root: tire do template ou use outro template.",
-    "the template has '{0}', which only root@pam can clone in PVE. For hostpci: create a resource mapping (Datacenter > Resource Mappings), use it in the template and give Mapping.Use to the DeepLook user. For other root-only options: remove them from the template or use another template.",
-  ],
-  ['Timeout ao falar com o Proxmox.', 'Timeout talking to Proxmox.'],
+  ['Timeout ao falar com o runner.', 'Timeout talking to the runner.'],
   ['o runner QEMU não respondeu ({0})', 'the QEMU runner did not respond ({0})'],
-  ['Proxmox nao retornou a task do upload do ISO.', 'Proxmox did not return the ISO upload task.'],
-  ['Task do Proxmox terminou com erro: {0}', 'Proxmox task ended with an error: {0}'],
-  ['Timeout aguardando a task do Proxmox.', 'Timeout waiting for the Proxmox task.'],
   [
-    'Proxmox nao retornou porta/ticket do console.',
-    'Proxmox did not return the console port/ticket.',
+    'Runner nao retornou a task do upload do ISO.',
+    'The runner did not return the ISO upload task.',
+  ],
+  ['Task do runner terminou com erro: {0}', 'Runner task ended with an error: {0}'],
+  ['Timeout aguardando a task do runner.', 'Timeout waiting for the runner task.'],
+  [
+    'Runner nao retornou porta/ticket do console.',
+    'The runner did not return the console port/ticket.',
   ],
   // Plano pos-revisao, item 2.1: download em ZIP com senha.
   [

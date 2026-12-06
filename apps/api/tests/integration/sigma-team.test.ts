@@ -24,22 +24,22 @@ tags: [attack.impact, attack.t1490]
 `;
 
 // Regras Sigma da equipe e o catalogo das vendorizadas (plans/caca-e-formatos, item 1), contra o
-// Proxmox simulado: validar, testar numa execucao sem gravar, criar (refaz sobre os eventos ja
+// runner simulado: validar, testar numa execucao sem gravar, criar (refaz sobre os eventos ja
 // guardados), a coleta seguinte sem contar duas vezes, editar, desligar e religar, desligar uma
 // vendorizada, excluir, a auditoria e as mensagens em ingles.
 async function main() {
   process.env.SANDBOX_ENABLED = 'true';
-  process.env.PROXMOX_MOCK = 'true';
-  process.env.PROXMOX_TEMPLATE_VMID = '100';
+  process.env.SANDBOX_MOCK = 'true';
+  process.env.SANDBOX_TEMPLATE_VMID = '100';
   const { hashPassword } = await import('../../src/lib/crypto');
   const { prisma } = await import('../../src/lib/prisma');
   const { ensureBucket } = await import('../../src/lib/s3');
-  const { pve } = await import('../../src/lib/proxmox');
-  const { mockSysmon, pveMockReset } = await import('../../src/lib/proxmox-mock');
+  const { control } = await import('../../src/lib/sandbox-control');
+  const { mockSysmon, mockReset } = await import('../../src/lib/sandbox-mock');
   const { collectArtifacts } = await import('../../src/lib/sandbox-artifacts');
   const { sigmaRetroIdle, startSigma } = await import('../../src/lib/sigma-store');
   await ensureBucket(3, 500);
-  pveMockReset();
+  mockReset();
 
   const { buildApp } = await import('../../src/app');
   const app = await buildApp();
@@ -68,16 +68,16 @@ async function main() {
   const entry = await prisma.entry.create({
     data: { type: 'FILE', title: 'fatura.exe', originalFilename: 'fatura.exe', ownerId: ana.id },
   });
-  await pve('/nodes/pve/qemu/100/clone', {
+  await control('/nodes/control/qemu/100/clone', {
     method: 'POST',
     body: { newid: 9000, name: 'dl-sandbox' },
   });
-  await pve('/nodes/pve/qemu/9000/status/start', { method: 'POST' });
+  await control('/nodes/control/qemu/9000/status/start', { method: 'POST' });
   const session = await prisma.sandboxSession.create({
     data: {
       entryId: entry.id,
       analystId: ana.id,
-      node: 'pve',
+      node: 'control',
       vmid: 9000,
       name: 'dl-sandbox',
       status: 'RUNNING',

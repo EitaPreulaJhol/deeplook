@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Teste do sandbox contra o Proxmox (e o MikroTik CHR) de verdade, na parte que nao precisa de mao
+// Teste do sandbox contra o runner QEMU (e o MikroTik CHR) de verdade, na parte que nao precisa de mao
 // na VM (plano pos-revisao, 5.5; o roteiro completo fica nos planos locais, fora do Git).
 //
 //   node scripts/sandbox-real-check.mjs               roteiro inteiro (abre e encerra um ambiente)
-//   node scripts/sandbox-real-check.mjs --read-only   so a fase 0: confere o PVE e o DeepLook, sem
+//   node scripts/sandbox-real-check.mjs --read-only   so a fase 0: confere o RUNNER e o DeepLook, sem
 //                                                     criar nada
 //   node scripts/sandbox-real-check.mjs --keep        nao manda a amostra de teste para a lixeira
 //   node scripts/sandbox-real-check.mjs --auto-run    a amostra roda pela execucao automatica do
@@ -16,10 +16,10 @@
 //
 // Le o .env da raiz (variaveis do ambiente valem mais). O DeepLook e usado pela propria API, como um
 // analista (DEEPLOOK_BASE, padrao http://localhost:WEB_PORT; CHECK_EMAIL e CHECK_PASSWORD, padrao o
-// ADMIN_EMAIL e o ADMIN_PASSWORD). O Proxmox e lido direto so para conferir por fora; a unica
+// ADMIN_EMAIL e o ADMIN_PASSWORD). O runner e lido direto so para conferir por fora; a unica
 // escrita nele e o agent/exec que roda a amostra na VM do teste.
 //
-// O TEMPLATE NUNCA E ALTERADO: qualquer escrita no PROXMOX_TEMPLATE_VMID (ou em VM que seja
+// O TEMPLATE NUNCA E ALTERADO: qualquer escrita no QEMU_TEMPLATE_VMID (ou em VM que seja
 // template) e recusada aqui, e o fim confere que a configuracao dele ficou identica (digest).
 // Nenhum segredo vai para a saida.
 import { spawnSync } from 'node:child_process';
@@ -60,14 +60,14 @@ function cfg(name, fallback = '') {
   return process.env[name] ?? dotenv[name] ?? fallback;
 }
 
-const PVE = {
-  url: cfg('PROXMOX_API_URL').replace(/\/+$/, ''),
-  node: cfg('PROXMOX_NODE', 'pve'),
-  user: cfg('PROXMOX_USER'),
-  password: cfg('PROXMOX_PASSWORD'),
-  template: Number(cfg('PROXMOX_TEMPLATE_VMID', '0')),
-  isoStorage: cfg('PROXMOX_ISO_STORAGE', 'local'),
-  verifyTls: cfg('PROXMOX_VERIFY_TLS', 'false') === 'true',
+const RUNNER = {
+  url: cfg('QEMU_RUNNER_URL').replace(/\/+$/, ''),
+  node: cfg('QEMU_NODE', 'qemu'),
+  user: cfg('QEMU_RUNNER_USER'),
+  password: cfg('QEMU_RUNNER_PASSWORD'),
+  template: Number(cfg('QEMU_TEMPLATE_VMID', '0')),
+  isoStorage: cfg('QEMU_ISO_STORAGE', 'local'),
+  verifyTls: false,
   tag: cfg('SANDBOX_TAG', 'deeplook-sandbox'),
 };
 const DL = {
@@ -103,7 +103,7 @@ async function until(fn, timeoutMs, everyMs = 3000) {
   }
 }
 
-// ------------------------------------------------------------------ Proxmox (leitura + guarda)
+// ------------------------------------------------------------------ runner (leitura + guarda)
 
 let ticket = null;
 let testVmid = null;
@@ -114,25 +114,25 @@ function guard(method, path) {
   if (path === '/access/ticket') return;
   const vm = /\/qemu\/(\d+)(\/[^?]*)?/.exec(path);
   const vmid = vm ? Number(vm[1]) : null;
-  if (vmid === PVE.template) throw new Error(`guarda: escrita no template (${method} ${path})`);
+  if (vmid === RUNNER.template) throw new Error(`guarda: escrita no template (${method} ${path})`);
   const allowed =
     vmid !== null && vmid === testVmid && /^\/agent\/exec$/.test(vm[2] ?? '') && method === 'POST';
-  if (!allowed) throw new Error(`guarda: escrita não prevista no PVE (${method} ${path})`);
+  if (!allowed) throw new Error(`guarda: escrita não prevista no RUNNER (${method} ${path})`);
 }
 
-function pveRequest(method, path, form) {
+function runnerRequest(method, path, form) {
   guard(method, path);
   return new Promise((resolve, reject) => {
-    const url = new URL(`${PVE.url}/api2/json${path}`);
+    const url = new URL(`${RUNNER.url}/api2/json${path}`);
     const body = form ? new URLSearchParams(form).toString() : undefined;
     const headers = { Accept: 'application/json' };
-    if (ticket) headers.Cookie = `PVEAuthCookie=${ticket.ticket}`;
+    if (ticket) headers.Cookie = `DeepLookAuthCookie=${ticket.ticket}`;
     if (ticket && method !== 'GET') headers.CSRFPreventionToken = ticket.csrf;
     if (body !== undefined) headers['Content-Type'] = 'application/x-www-form-urlencoded';
     const lib = url.protocol === 'https:' ? https : http;
     const req = lib.request(
       url,
-      { method, headers, rejectUnauthorized: PVE.verifyTls, timeout: 30_000 },
+      { method, headers, rejectUnauthorized: RUNNER.verifyTls, timeout: 30_000 },
       (res) => {
         const chunks = [];
         res.on('data', (c) => chunks.push(c));
@@ -145,31 +145,31 @@ function pveRequest(method, path, form) {
             /* corpo que nao e JSON */
           }
           if (res.statusCode >= 400) {
-            const err = new Error(`PVE ${res.statusCode} em ${method} ${path}`);
+            const err = new Error(`RUNNER ${res.statusCode} em ${method} ${path}`);
             err.status = res.statusCode;
-            err.pveMessage = `PVE ${res.statusCode}: ${json?.message ?? text.slice(0, 200)}`.trim();
+            err.runnerMessage = `RUNNER ${res.statusCode}: ${json?.message ?? text.slice(0, 200)}`.trim();
             reject(err);
           } else resolve(json?.data ?? null);
         });
       },
     );
-    req.on('timeout', () => req.destroy(new Error(`PVE sem resposta em ${method} ${path}`)));
+    req.on('timeout', () => req.destroy(new Error(`RUNNER sem resposta em ${method} ${path}`)));
     req.on('error', reject);
     req.end(body);
   });
 }
-const pveGet = (path) => pveRequest('GET', path);
+const runnerGet = (path) => runnerRequest('GET', path);
 
-async function pveLogin() {
-  const data = await pveRequest('POST', '/access/ticket', {
-    username: PVE.user,
-    password: PVE.password,
+async function runnerLogin() {
+  const data = await runnerRequest('POST', '/access/ticket', {
+    username: RUNNER.user,
+    password: RUNNER.password,
   });
   ticket = { ticket: data.ticket, csrf: data.CSRFPreventionToken };
 }
 
 async function templateState() {
-  const config = await pveGet(`/nodes/${PVE.node}/qemu/${PVE.template}/config`);
+  const config = await runnerGet(`/nodes/${RUNNER.node}/qemu/${RUNNER.template}/config`);
   return {
     digest: config?.digest ?? null,
     template: String(config?.template ?? '0') === '1',
@@ -178,13 +178,13 @@ async function templateState() {
 }
 
 async function agentRun(vmid, command, timeoutMs = 120_000) {
-  // O PVE recebe o comando como `command` repetido no formulario (um item por argumento).
+  // O RUNNER recebe o comando como `command` repetido no formulario (um item por argumento).
   const params = new URLSearchParams();
   for (const part of command) params.append('command', part);
-  const pid = await pveRawForm('POST', `/nodes/${PVE.node}/qemu/${vmid}/agent/exec`, params);
+  const pid = await runnerRawForm('POST', `/nodes/${RUNNER.node}/qemu/${vmid}/agent/exec`, params);
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const status = await pveGet(`/nodes/${PVE.node}/qemu/${vmid}/agent/exec-status?pid=${pid.pid}`);
+    const status = await runnerGet(`/nodes/${RUNNER.node}/qemu/${vmid}/agent/exec-status?pid=${pid.pid}`);
     if (status?.exited) return status;
     if (Date.now() > deadline) throw new Error('a execução na VM não terminou a tempo');
     await sleep(1000);
@@ -192,10 +192,10 @@ async function agentRun(vmid, command, timeoutMs = 120_000) {
 }
 
 /** POST com formulario ja montado (para repetir `command`). */
-function pveRawForm(method, path, params) {
+function runnerRawForm(method, path, params) {
   guard(method, path);
   return new Promise((resolve, reject) => {
-    const url = new URL(`${PVE.url}/api2/json${path}`);
+    const url = new URL(`${RUNNER.url}/api2/json${path}`);
     const body = params.toString();
     const req = (url.protocol === 'https:' ? https : http).request(
       url,
@@ -203,11 +203,11 @@ function pveRawForm(method, path, params) {
         method,
         headers: {
           Accept: 'application/json',
-          Cookie: `PVEAuthCookie=${ticket.ticket}`,
+          Cookie: `DeepLookAuthCookie=${ticket.ticket}`,
           CSRFPreventionToken: ticket.csrf,
           'Content-Type': 'application/x-www-form-urlencoded',
         },
-        rejectUnauthorized: PVE.verifyTls,
+        rejectUnauthorized: RUNNER.verifyTls,
         timeout: 30_000,
       },
       (res) => {
@@ -216,7 +216,7 @@ function pveRawForm(method, path, params) {
         res.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf8');
           if (res.statusCode >= 400)
-            reject(new Error(`PVE ${res.statusCode} em ${method} ${path}`));
+            reject(new Error(`RUNNER ${res.statusCode} em ${method} ${path}`));
           else resolve(JSON.parse(text).data);
         });
       },
@@ -331,21 +331,21 @@ let reservedVmid = null;
 let gotProcesses = false;
 
 async function phase0() {
-  if (!PVE.url || !PVE.user || !PVE.password || !PVE.template) {
+  if (!RUNNER.url || !RUNNER.user || !RUNNER.password || !RUNNER.template) {
     throw new Error(
-      'PROXMOX_API_URL, PROXMOX_USER, PROXMOX_PASSWORD e PROXMOX_TEMPLATE_VMID são necessários',
+      'QEMU_RUNNER_URL, QEMU_RUNNER_USER, QEMU_RUNNER_PASSWORD e QEMU_TEMPLATE_VMID são necessários',
     );
   }
-  await pveLogin();
-  const version = await pveGet('/version');
-  check('0.1 PVE acessível', 'O', Boolean(version?.version), `PVE ${version?.version}`);
+  await runnerLogin();
+  const version = await runnerGet('/version');
+  check('0.1 RUNNER acessível', 'O', Boolean(version?.version), `RUNNER ${version?.version}`);
 
   templateBefore = await templateState();
   check(
     '0.1 template existe e é template',
     'O',
     templateBefore.template,
-    `VM ${PVE.template}`,
+    `VM ${RUNNER.template}`,
     `tags: ${templateBefore.config?.tags ?? '(nenhuma)'}`,
   );
   const disks = Object.keys(templateBefore.config ?? {}).filter((k) =>
@@ -365,7 +365,7 @@ async function phase0() {
     `agent: ${templateBefore.config?.agent ?? '(ausente)'}`,
   );
 
-  const perms = (await pveGet('/access/permissions?path=/vms').catch(() => null)) ?? {};
+  const perms = (await runnerGet('/access/permissions?path=/vms').catch(() => null)) ?? {};
   const vms = perms['/vms'] ?? {};
   const agentPerm =
     Number(String(version?.version).split('.')[0]) >= 9
@@ -388,7 +388,7 @@ async function phase0() {
     missing.length ? `faltam: ${missing.join(', ')}` : needed.join(', '),
   );
 
-  const storage = await pveGet(`/nodes/${PVE.node}/storage/${PVE.isoStorage}/status`).catch(
+  const storage = await runnerGet(`/nodes/${RUNNER.node}/storage/${RUNNER.isoStorage}/status`).catch(
     () => null,
   );
   check(
@@ -397,15 +397,15 @@ async function phase0() {
     String(storage?.content ?? '')
       .split(',')
       .includes('iso'),
-    PVE.isoStorage,
+    RUNNER.isoStorage,
   );
 
-  const list = (await pveGet(`/nodes/${PVE.node}/qemu`)) ?? [];
+  const list = (await runnerGet(`/nodes/${RUNNER.node}/qemu`)) ?? [];
   const tagged = list.filter(
     (vm) =>
-      vm.vmid !== PVE.template &&
+      vm.vmid !== RUNNER.template &&
       !vm.template &&
-      ((vm.tags ?? '').split(';').includes(PVE.tag) || (vm.name ?? '').startsWith(`${PVE.tag}-`)),
+      ((vm.tags ?? '').split(';').includes(RUNNER.tag) || (vm.name ?? '').startsWith(`${RUNNER.tag}-`)),
   );
   check(
     '0.5 nenhuma VM com a etiqueta do sandbox (além do template)',
@@ -413,13 +413,13 @@ async function phase0() {
     tagged.length === 0,
     '',
     // A limpeza da subida so apaga as que tem a marca da instancia (etiqueta dl-<id>); as de outra
-    // instancia no mesmo Proxmox podem ser um ambiente dela em uso.
+    // instancia no mesmo runner podem ser um ambiente dela em uso.
     tagged.length
-      ? `já no Proxmox (de alguma instância): ${tagged.map((v) => `${v.vmid} ${v.name} [${v.tags ?? ''}]`).join('; ')}`
+      ? `já no runner (de alguma instância): ${tagged.map((v) => `${v.vmid} ${v.name} [${v.tags ?? ''}]`).join('; ')}`
       : '',
   );
   const isos = (
-    (await pveGet(`/nodes/${PVE.node}/storage/${PVE.isoStorage}/content?content=iso`).catch(
+    (await runnerGet(`/nodes/${RUNNER.node}/storage/${RUNNER.isoStorage}/content?content=iso`).catch(
       () => [],
     )) ?? []
   ).filter((i) => /\/deeplook-/.test(i.volid));
@@ -527,12 +527,12 @@ async function runEnvironment() {
   testVmid = running.vmid;
   reachedRunning = true;
 
-  const config = await pveGet(`/nodes/${PVE.node}/qemu/${testVmid}/config`);
+  const config = await runnerGet(`/nodes/${RUNNER.node}/qemu/${testVmid}/config`);
   const disk = Object.entries(config).find(([k]) => /^(scsi|virtio|sata)\d+$/.test(k));
   check(
     '1.3 linked clone',
     'D',
-    disk && String(disk[1]).includes(`base-${PVE.template}-`),
+    disk && String(disk[1]).includes(`base-${RUNNER.template}-`),
     String(disk?.[1] ?? '').split(',')[0],
   );
   check(
@@ -551,7 +551,7 @@ async function runEnvironment() {
   check(
     '1.x a VM do teste não é o template',
     'O',
-    testVmid !== PVE.template && String(config.template ?? '0') !== '1',
+    testVmid !== RUNNER.template && String(config.template ?? '0') !== '1',
     `VM ${testVmid}`,
   );
 
@@ -609,11 +609,11 @@ async function runEnvironment() {
   // Sem o agente ate o fim da espera: o print e o motivo vem do estado atual.
   const current = arts ?? (await dl('GET', `/sandbox/${sessionId}/artifacts`)).json;
   if (!arts) {
-    // O que o proprio PVE diz do agente (so leitura): a mensagem crua, sem o resumo do DeepLook.
+    // O que o proprio RUNNER diz do agente (so leitura): a mensagem crua, sem o resumo do DeepLook.
     for (const probe of ['agent/info', 'agent/get-osinfo']) {
-      const answer = await pveGet(`/nodes/${PVE.node}/qemu/${testVmid}/${probe}`).then(
+      const answer = await runnerGet(`/nodes/${RUNNER.node}/qemu/${testVmid}/${probe}`).then(
         (d) => `ok: ${JSON.stringify(d).slice(0, 160)}`,
-        (e) => String(e.pveMessage ?? e.message).slice(0, 240),
+        (e) => String(e.runnerMessage ?? e.message).slice(0, 240),
       );
       record(`3.0 diagnóstico ${probe}`, 'D', 'pulado', '', answer);
     }
@@ -649,7 +649,7 @@ async function runEnvironment() {
   if (sysmonUp) record('4.0 Sysmon no ar antes da amostra', 'D', 'ok', secs(Date.now() - t3));
   else skip('4.0 Sysmon no ar antes da amostra', 'D', 'o Sysmon não apareceu em três coletas');
 
-  // 3.2 / 4. Amostra rodando (pelo agent/exec do PVE, como SYSTEM).
+  // 3.2 / 4. Amostra rodando (pelo agent/exec do RUNNER, como SYSTEM).
   if (AUTO_RUN) {
     // O DeepLook roda a amostra sozinho (depois do agente e do Sysmon): o script so espera.
     const t4 = Date.now();
@@ -727,7 +727,7 @@ async function runEnvironment() {
   if (!sm) {
     check('4.1 Sysmon lido', 'O', false, '', 'nenhuma leitura do Sysmon (guest não é Windows?)');
   } else if (!sm.available && /não instalado/.test(sm.reason)) {
-    // O Sysmon e opcional (docs/proxmox.pt-BR.md, 2.1): sem ele, a fase 4 nao se aplica. Ainda assim
+    // O Sysmon e opcional (scripts/qemu-template/setup.ps1): sem ele, a fase 4 nao se aplica. Ainda assim
     // o comando rodou no Windows e achou a falta do canal, o que ja confere a leitura.
     skip('4.1 Sysmon lido', 'O', `${sm.reason} (opcional; a leitura rodou e detectou a falta)`);
   } else if (!sm.available) {
@@ -846,9 +846,9 @@ async function closeEnvironment() {
     secs(Date.now() - t),
     stopped?.status ?? 'não encerrou',
   );
-  if (!reachedRunning && reservedVmid && reservedVmid !== PVE.template) {
-    // Provisionamento com falha: a VM reservada nao pode ter ficado no PVE.
-    const leftover = await pveGet(`/nodes/${PVE.node}/qemu/${reservedVmid}/status/current`).then(
+  if (!reachedRunning && reservedVmid && reservedVmid !== RUNNER.template) {
+    // Provisionamento com falha: a VM reservada nao pode ter ficado no RUNNER.
+    const leftover = await runnerGet(`/nodes/${RUNNER.node}/qemu/${reservedVmid}/status/current`).then(
       () => true,
       () => false,
     );
@@ -857,7 +857,7 @@ async function closeEnvironment() {
   if (testVmid) {
     const gone = await until(
       () =>
-        pveGet(`/nodes/${PVE.node}/qemu/${testVmid}/status/current`).then(
+        runnerGet(`/nodes/${RUNNER.node}/qemu/${testVmid}/status/current`).then(
           () => null,
           (e) => (e.status ? true : null),
         ),
@@ -866,7 +866,7 @@ async function closeEnvironment() {
     check('6.1 VM do teste destruída', 'O', Boolean(gone), `VM ${testVmid}`);
   }
   const isos =
-    (await pveGet(`/nodes/${PVE.node}/storage/${PVE.isoStorage}/content?content=iso`).catch(
+    (await runnerGet(`/nodes/${RUNNER.node}/storage/${RUNNER.isoStorage}/content?content=iso`).catch(
       () => [],
     )) ?? [];
   check('6.1 ISO do ambiente removida', 'O', !isos.some((i) => i.volid.includes(sessionId)));
@@ -928,7 +928,7 @@ async function finish() {
       '9.9 template intacto (mesmo digest da configuração)',
       'O',
       now && now.template && now.digest === templateBefore.digest,
-      `VM ${PVE.template}`,
+      `VM ${RUNNER.template}`,
     );
   }
   if (entryId && !KEEP && role !== 'ADMIN') {

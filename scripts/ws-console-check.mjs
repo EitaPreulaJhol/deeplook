@@ -1,4 +1,4 @@
-// Verifica o console do sandbox de ponta a ponta: navegador -> nginx -> API -> runner QEMU (ou PVE).
+// Verifica o console do sandbox de ponta a ponta: navegador -> nginx -> API -> runner QEMU.
 // Faz o handshake RFB completo + auth VNC, buscando a senha do console em
 // /api/sandbox/<id>/console/credentials (igual ao noVNC no painel).
 // Uso: node scripts/ws-console-check.mjs <sessionId> <valor do dl_session | nome=valor>
@@ -106,7 +106,7 @@ ws.on('message', async (data) => {
   }
 
   if (step === 3) {
-    if (buf.readUInt32BE(0) !== 0) return fail('auth VNC recusada pelo PVE.');
+    if (buf.readUInt32BE(0) !== 0) return fail('auth VNC recusada pelo runner.');
     console.log('OK: auth VNC aceita (SecurityResult=0)');
     ws.send(Buffer.from([1]), { binary: true });
     step = 4;

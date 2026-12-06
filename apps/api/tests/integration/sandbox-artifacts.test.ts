@@ -4,26 +4,26 @@ const ok = (label: string, cond: boolean | undefined, detail: unknown = '') => {
   console.log(`${cond ? 'ok  ' : 'FALHA'} ${label}${cond ? '' : ' ' + JSON.stringify(detail)}`);
 };
 
-// Artefatos do sandbox (revisao de novembro, 3.7) contra o Proxmox simulado: prints periodicos da
+// Artefatos do sandbox (revisao de novembro, 3.7) contra o runner simulado: prints periodicos da
 // tela e a lista de processos pelo agente do guest, o que surgiu desde o inicio, o teto de prints,
 // o motivo quando o agente nao responde, a coleta final ao encerrar e a lixeira.
 async function main() {
   // O sandbox e o modo simulado sao lidos ao importar o env.
   process.env.SANDBOX_ENABLED = 'true';
-  process.env.PROXMOX_MOCK = 'true';
-  process.env.PROXMOX_TEMPLATE_VMID = '100';
+  process.env.SANDBOX_MOCK = 'true';
+  process.env.SANDBOX_TEMPLATE_VMID = '100';
   const { env } = await import('../../src/env');
   const { hashPassword } = await import('../../src/lib/crypto');
   const { prisma } = await import('../../src/lib/prisma');
   const { ensureBucket, s3 } = await import('../../src/lib/s3');
   const { HeadObjectCommand } = await import('@aws-sdk/client-s3');
-  const { pve } = await import('../../src/lib/proxmox');
-  const { mockAgentBusy, mockSysmon, pveMockReset } = await import('../../src/lib/proxmox-mock');
+  const { control } = await import('../../src/lib/sandbox-control');
+  const { mockAgentBusy, mockSysmon, mockReset } = await import('../../src/lib/sandbox-mock');
   const { artifactKeysOf, collectArtifacts, collectRunning } =
     await import('../../src/lib/sandbox-artifacts');
   const { dispose } = await import('../../src/lib/sandbox');
   await ensureBucket(3, 500);
-  pveMockReset();
+  mockReset();
 
   const { buildApp } = await import('../../src/app');
 
@@ -58,17 +58,17 @@ async function main() {
   const entry = await prisma.entry.create({
     data: { type: 'FILE', title: 'fatura.exe', originalFilename: 'fatura.exe', ownerId: ana.id },
   });
-  // A VM existe no Proxmox simulado (clonada do template e ligada).
-  await pve('/nodes/pve/qemu/100/clone', {
+  // A VM existe no runner simulado (clonada do template e ligada).
+  await control('/nodes/control/qemu/100/clone', {
     method: 'POST',
     body: { newid: 9000, name: 'dl-sandbox' },
   });
-  await pve('/nodes/pve/qemu/9000/status/start', { method: 'POST' });
+  await control('/nodes/control/qemu/9000/status/start', { method: 'POST' });
   const session = await prisma.sandboxSession.create({
     data: {
       entryId: entry.id,
       analystId: ana.id,
-      node: 'pve',
+      node: 'control',
       vmid: 9000,
       name: 'dl-sandbox',
       status: 'RUNNING',
@@ -121,7 +121,7 @@ async function main() {
       sm.dns[0].query === 'c2.evil.example',
     sm,
   );
-  // Agente ocupado (a amostra tomando a VM): o PVE da "got timeout" e a coleta repete, sem aviso.
+  // Agente ocupado (a amostra tomando a VM): o runner da "got timeout" e a coleta repete, sem aviso.
   mockAgentBusy.calls = 3;
   const busy = await collectArtifacts(session.id);
   const busyNote = (await prisma.sandboxSession.findUnique({ where: { id: session.id } }))
@@ -377,7 +377,7 @@ async function main() {
     data: {
       entryId: entry.id,
       analystId: ana.id,
-      node: 'pve',
+      node: 'control',
       vmid: 9097,
       name: 'dl-antiga',
       status: 'STOPPED',
@@ -414,12 +414,15 @@ async function main() {
   await prisma.sandboxSession.delete({ where: { id: legacySession.id } });
 
   // Windows sem o Sysmon no template (VM 9998): o motivo, e os processos de sempre.
-  await pve('/nodes/pve/qemu/100/clone', { method: 'POST', body: { newid: 9998, name: 'x' } });
+  await control('/nodes/control/qemu/100/clone', {
+    method: 'POST',
+    body: { newid: 9998, name: 'x' },
+  });
   const bare = await prisma.sandboxSession.create({
     data: {
       entryId: entry.id,
       analystId: ana.id,
-      node: 'pve',
+      node: 'control',
       vmid: 9998,
       name: 'x',
       status: 'RUNNING',
@@ -499,7 +502,7 @@ async function main() {
     data: {
       entryId: entry.id,
       analystId: ana.id,
-      node: 'pve',
+      node: 'control',
       vmid: 9999,
       name: 'x',
       status: 'RUNNING',
@@ -523,7 +526,7 @@ async function main() {
     data: {
       entryId: entry.id,
       analystId: ana.id,
-      node: 'pve',
+      node: 'control',
       vmid: 9999,
       name: 'y',
       status: 'RUNNING',

@@ -11,8 +11,8 @@ import { attachVnc } from './vnc';
 
 // Ticket estavel (derivado da senha) para o cache de ~100 min da API sobreviver a um restart do
 // runner. A senha ja e o segredo compartilhado; trocar a senha invalida o ticket antigo.
-const TICKET = `PVE:qemu:${createHmac('sha256', config.password).update('pve-ticket').digest('hex')}`;
-const CSRF = createHmac('sha256', config.password).update('pve-csrf').digest('hex');
+const TICKET = `SANDBOX:qemu:${createHmac('sha256', config.password).update('control-ticket').digest('hex')}`;
+const CSRF = createHmac('sha256', config.password).update('control-csrf').digest('hex');
 const MAX_FORM = 16 * 1024 * 1024;
 
 type Form = Record<string, string | string[]>;
@@ -48,7 +48,7 @@ function parseCookies(req: IncomingMessage): Record<string, string> {
 }
 
 function authorized(req: IncomingMessage): boolean {
-  if (parseCookies(req).PVEAuthCookie !== TICKET) return false;
+  if (parseCookies(req).DeepLookAuthCookie !== TICKET) return false;
   if (req.method === 'GET' || req.method === 'HEAD') return true;
   return req.headers.csrfpreventiontoken === CSRF;
 }

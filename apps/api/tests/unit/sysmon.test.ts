@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { MOCK_SYSMON_EVENTS } from '../../src/lib/proxmox-mock';
+import { MOCK_SYSMON_EVENTS } from '../../src/lib/sandbox-mock';
 import {
   parseSysmonRead,
   summarizeSysmon,

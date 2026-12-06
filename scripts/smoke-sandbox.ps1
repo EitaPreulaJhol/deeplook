@@ -1,5 +1,5 @@
 # Smoke test do sandbox de analise (VM isolada no runner QEMU).
-# Com PROXMOX_MOCK=true valida o fluxo inteiro sem precisar de QEMU nem PVE.
+# Com o runner QEMU no ar valida o fluxo inteiro (provisionar, console, descartar).
 $ErrorActionPreference = 'Continue'
 $base = 'http://localhost:8080/api'
 function StatusOf($e) { try { return [int]$e.Exception.Response.StatusCode } catch { return 'n/a' } }

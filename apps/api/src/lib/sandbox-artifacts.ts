@@ -1,20 +1,20 @@
 import { DeleteObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 
-import { env, proxmoxMock, sandboxEnabled } from '../env';
+import { env, sandboxEnabled, sandboxMock } from '../env';
 import type { Prisma } from '../generated/prisma/client';
 import { log, reason } from './log';
 import { prisma } from './prisma';
-import {
-  createVncProxy,
-  ProxmoxError,
-  pve,
-  pveAuth,
-  pveConsoleWsUrl,
-  pveOrigin,
-  pveRaw,
-  pveVerifyTls,
-} from './proxmox';
 import { s3 } from './s3';
+import {
+  consoleWsUrl,
+  control,
+  controlAuth,
+  controlOrigin,
+  controlRaw,
+  createVncProxy,
+  SandboxControlError,
+  verifyControlTls,
+} from './sandbox-control';
 import { evaluateSigma } from './sigma-store';
 import {
   parseSysmonRead,
@@ -34,13 +34,13 @@ import { vncSnapshot } from './vnc-snapshot';
  * processos, e uma ultima coleta ao encerrar. Ficam com a amostra depois que a VM e destruida:
  * o que apareceu na tela e que processo surgiu viram evidencia para o relatorio.
  *
- *  - Print: pelo endpoint de screenshot do PVE quando ele existe e, no PVE 9 (que o tirou), pelo
+ *  - Print: pelo endpoint de screenshot do runner quando ele existe e, sem ele, pelo
  *    proprio console VNC (lib/vnc-snapshot.ts), como o noVNC faz no navegador. Guardados no MinIO,
  *    no maximo SANDBOX_ARTIFACT_MAX_SHOTS por ambiente: o primeiro e os mais recentes.
  *  - Processos: pelo qemu-guest-agent (agent/exec), que o template ja exige. No Windows, o
  *    Get-CimInstance Win32_Process (com a linha de comando); no Linux, o ps. E o que o PROPRIO
- *    guest diz: malware pode esconder processo. Sem o agente, ou sem a permissao no PVE
- *    (VM.GuestAgent.Unrestricted no PVE 9, VM.Monitor no 8), fica so o print, e o motivo aparece
+ *    guest diz: malware pode esconder processo. Sem o agente, ou sem a permissao no runner,
+ *    fica so o print, e o motivo aparece
  *    na tela.
  *
  *  - Sysmon (plano pos-revisao, item 5.3): num guest Windows com o Sysmon no template, os eventos
@@ -52,7 +52,7 @@ export type GuestProcess = { pid: number; ppid: number | null; name: string; cmd
 const MAX_PROCESSES = 500;
 const EXEC_WAIT_MS = 45_000;
 /**
- * Pausa antes de repetir uma chamada ao agente que o PVE desistiu de esperar ("got timeout", uns
+ * Pausa antes de repetir uma chamada ao agente que o runner desistiu de esperar ("got timeout", uns
  * 10 s): com a amostra ocupando a VM, o agente demora, e uma coleta perdida e o que mais importa.
  */
 const AGENT_RETRY_MS = 3000;
@@ -150,13 +150,13 @@ export function newProcesses(first: GuestProcess[], later: GuestProcess[]): Gues
 
 /** Motivo legivel de uma falha do agente (sem agente, sem permissao). */
 function agentProblem(err: unknown): string {
-  const status = err instanceof ProxmoxError ? err.pveStatus : null;
+  const status = err instanceof SandboxControlError ? err.controlStatus : null;
   const text = reason(err);
   if (status === 403 || /permission/i.test(text)) {
-    return 'sem permissão para usar o agente da VM no Proxmox (VM.GuestAgent.Unrestricted no PVE 9, VM.Monitor no 8)';
+    return 'sem permissão para usar o agente da VM no runner';
   }
   // So o "agente nao esta rodando" vira o aviso generico; o resto (ex.: erro do guest-exec) mostra
-  // o detalhe do PVE, que e o que diz o que corrigir.
+  // o detalhe do runner, que e o que diz o que corrigir.
   if (/not running|no qemu guest agent/i.test(text)) {
     return 'o qemu-guest-agent não respondeu na VM (instalado e rodando no template?)';
   }
@@ -168,7 +168,7 @@ function agentProblem(err: unknown): string {
 
 const agentBase = (node: string, vmid: number) => `/nodes/${node}/qemu/${vmid}/agent`;
 
-/** O PVE desistiu de esperar o agente ("qga command ... failed - got timeout"): a VM esta ocupada. */
+/** O runner desistiu de esperar o agente ("qga command ... failed - got timeout"): a VM esta ocupada. */
 export function agentBusy(err: unknown): boolean {
   return /got timeout/i.test(reason(err));
 }
@@ -188,7 +188,7 @@ async function agentCall<T>(call: () => Promise<T>, deadline: number): Promise<T
 /** O guest e Windows? (pelo agente; lanca se ele nao responder). */
 export async function guestIsWindows(node: string, vmid: number): Promise<boolean> {
   const os = await agentCall(
-    () => pve<{ result?: { id?: string } }>(`${agentBase(node, vmid)}/get-osinfo`),
+    () => control<{ result?: { id?: string } }>(`${agentBase(node, vmid)}/get-osinfo`),
     Date.now() + EXEC_WAIT_MS,
   );
   return (os.result?.id ?? '').toLowerCase().includes('windows');
@@ -197,7 +197,7 @@ export async function guestIsWindows(node: string, vmid: number): Promise<boolea
 /**
  * Roda um comando no guest pelo agente e devolve a saida padrao. Com o agente ocupado ("got
  * timeout"), a consulta do andamento sempre repete; o pedido de execucao so com `retryStart`: o
- * agente pode ter recebido o comando mesmo sem o PVE ver a resposta, e repetir rodaria de novo
+ * agente pode ter recebido o comando mesmo sem o runner ver a resposta, e repetir rodaria de novo
  * (inofensivo numa listagem, nunca na execucao da amostra).
  */
 export async function guestRun(
@@ -209,12 +209,13 @@ export async function guestRun(
 ): Promise<string> {
   const base = agentBase(node, vmid);
   const deadline = Date.now() + waitMs;
-  const start = () => pve<{ pid: number }>(`${base}/exec`, { method: 'POST', body: { command } });
+  const start = () =>
+    control<{ pid: number }>(`${base}/exec`, { method: 'POST', body: { command } });
   const started = retryStart ? await agentCall(start, deadline) : await start();
   for (;;) {
     const status = await agentCall(
       () =>
-        pve<{ exited?: number | boolean; 'out-data'?: string; exitcode?: number }>(
+        control<{ exited?: number | boolean; 'out-data'?: string; exitcode?: number }>(
           `${base}/exec-status?pid=${started.pid}`,
         ),
       deadline,
@@ -358,26 +359,26 @@ async function readSysmon(
   return status.available;
 }
 
-/** O endpoint de screenshot do PVE existe? (o PVE 9 o tirou: responde 501). Lembrado no processo. */
+/** O endpoint de screenshot do runner existe? Lembrado no processo. */
 let endpointMissing = false;
 
 /**
- * Print da tela: pelo endpoint do PVE quando ele existe (PVE 8 e o modo simulado) e, sem ele, pelo
+ * Print da tela: pelo endpoint do runner quando ele existe (e no modo simulado) e, sem ele, pelo
  * console VNC, como o noVNC (lib/vnc-snapshot.ts). Null se nenhum dos dois deu.
  */
 async function screenshot(node: string, vmid: number): Promise<Buffer | null> {
   if (!endpointMissing) {
-    const shot = await pveRaw(`/nodes/${node}/qemu/${vmid}/screenshot`, { method: 'POST' });
+    const shot = await controlRaw(`/nodes/${node}/qemu/${vmid}/screenshot`, { method: 'POST' });
     if (shot.status < 400 && shot.body.subarray(0, 4).equals(PNG)) return shot.body;
     if (shot.status === 501 || shot.status === 404) endpointMissing = true;
   }
-  if (proxmoxMock) return null;
+  if (sandboxMock) return null;
   const proxy = await createVncProxy(vmid);
-  const auth = await pveAuth();
-  return vncSnapshot(pveConsoleWsUrl(vmid, proxy.port, proxy.ticket), {
+  const auth = await controlAuth();
+  return vncSnapshot(consoleWsUrl(vmid, proxy.port, proxy.ticket), {
     password: proxy.password,
-    headers: { Cookie: auth.cookie, CSRFPreventionToken: auth.csrf, Origin: pveOrigin() },
-    rejectUnauthorized: pveVerifyTls(),
+    headers: { Cookie: auth.cookie, CSRFPreventionToken: auth.csrf, Origin: controlOrigin() },
+    rejectUnauthorized: verifyControlTls(),
   });
 }
 

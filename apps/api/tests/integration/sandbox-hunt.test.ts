@@ -52,7 +52,7 @@ async function main() {
       data: {
         entryId: entry.id,
         analystId: ana.id,
-        node: 'pve',
+        node: 'control',
         vmid: vmid++,
         name: 'dl-sandbox',
         status: 'STOPPED',

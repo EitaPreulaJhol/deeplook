@@ -258,7 +258,7 @@ async function upload(
   }
 }
 
-async function appVersion(): Promise<string> {
+async function readVersion(): Promise<string> {
   try {
     return (
       JSON.parse(await readFile(join(process.cwd(), 'package.json'), 'utf8')) as { version: string }
@@ -350,7 +350,7 @@ export async function runBackup(id: string, password: string | null = null): Pro
     ]);
     const manifest = {
       app: 'DeepLook',
-      version: await appVersion(),
+      version: await readVersion(),
       createdAt: new Date().toISOString(),
       createdBy: backup.createdBy?.email ?? null,
       includeSamples: backup.includeSamples,

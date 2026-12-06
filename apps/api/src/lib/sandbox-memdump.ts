@@ -19,8 +19,8 @@ import { sampleTree } from './sysmon-store';
 /**
  * Dump de memoria dos processos da amostra no sandbox (plans/novas-analises, item 3).
  *
- * A memoria inteira da VM nao da: o usuario do PVE nao tem o monitor do QEMU (Sys.Modify em /), e a
- * API do PVE nao baixa arquivos do host. Em vez disso, dentro do clone, pelo agente (como SYSTEM):
+ * A memoria inteira da VM nao da: o usuario do runner nao tem o monitor do QEMU (Sys.Modify em /), e a
+ * API do runner nao baixa arquivos do host. Em vez disso, dentro do clone, pelo agente (como SYSTEM):
  *
  *   1. os processos da arvore da amostra (pelo Sysmon), conferidos vivos na lista do agente;
  *   2. MiniDumpWriteDump com a memoria inteira e as informacoes das regioes, em %TEMP%, com gzip;
@@ -43,7 +43,7 @@ export const memdumpTiming = {
 };
 
 /**
- * Bytes por pedaco lido do guest. Medido no Proxmox real (Windows 11, qemu-ga): 1 MB por leitura
+ * Bytes por pedaco lido do guest. Medido no runner real (Windows 11, qemu-ga): 1 MB por leitura
  * (1,4 MB de Base64 na saida) passa em ~3 s; 2 MB derrubam o agente ("guest agent is not running")
  * e, com ele, o resto da coleta do ambiente. 768 KB deixam folga.
  */

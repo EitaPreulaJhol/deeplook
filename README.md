@@ -83,12 +83,11 @@ validate the application with Strix. Thank you ❤️.
   read-only CD-ROM, the QEMU guest agent for processes/Sysmon/autorun, VNC for the console and
   `filter-dump` for the pcap. The image builds **QEMU 11.1.4, SeaVGABIOS and OVMF/EDK2 from source**
   with a small stealth patch set (ACPI IDs, `QEMU0002` removal, neutral VBE strings, Dell firmware
-  PCDs and a black boot logo) and runs with `-cpu host,-hypervisor,kvm=off`. The runner speaks the
-  subset of the Proxmox API that the API already uses, so console, artifacts and cleanup do not need
-  a second control plane. There is **no Proxmox host**. See the [QEMU guide](docs/qemu.md).
-- **netcap** and **suricata** (optional, `netcap` profile): with the QEMU runner the pcap comes from
-  QEMU itself; `suricata` reads it with the ET Open rules, without network. `netcap`/MikroTik remain
-  only for the legacy Proxmox fallback.
+  PCDs and a black boot logo) and runs with `-cpu host,-hypervisor,kvm=off`. The runner exposes a
+  small control API used by the existing sandbox integration, so console, artifacts and cleanup do
+  not need a second control plane. See the [QEMU guide](docs/qemu.md).
+- **suricata** (optional, `netcap` profile): reads the pcap produced by the QEMU runner with the ET
+  Open rules, without network. The `netcap` service remains available for RouterOS/TZSP capture.
 - Ports published on the host: **`127.0.0.1:8080`** (web, consumed by the Cloudflare Tunnel) and
   **`127.0.0.1:9001`** (MinIO console). The runner has no published port; it lives only on the
   internal `sandbox` network.
@@ -102,8 +101,8 @@ validate the application with Strix. Thank you ❤️.
   (Windows 11 with Docker Desktop and nested virtualization also works; Docker Desktop on macOS and
   Windows 10 does not provide KVM). Without KVM, Windows analysis is not usable.
 - (Optional, for exposing it) `cloudflared` installed **on the host**.
-- (Optional, legacy) a Proxmox VE 8/9 server and a MikroTik CHR, only if you keep the Proxmox
-  fallback instead of the QEMU runner.
+- (Optional) a MikroTik CHR, only if you use the legacy RouterOS/TZSP capture instead of QEMU's
+  `filter-dump`.
 
 ---
 
@@ -1706,10 +1705,10 @@ COOKIE_SECURE=true
 | `LLM_PROVIDER` | AI report draft: `anthropic`, `openai` (compatible server) or empty (off) | — |
 | `LLM_URL` / `LLM_API_KEY` / `LLM_MODEL` | server (required for `openai`), key (required for `anthropic`) and model (default `claude-opus-5-5` on `anthropic`) | — |
 | `LLM_TIMEOUT_S` / `LLM_DAILY_LIMIT` | wait for the model and drafts per analyst in 24 h | `180` / `30` |
-| `COMPOSE_PROFILES` | `netcap` brings up `netcap`/`suricata`; **legacy PVE path only** (the QEMU runner uses filter-dump and only needs `suricata`) | — |
-| `MIKROTIK_URL` / `MIKROTIK_USER` / `MIKROTIK_PASSWORD` | Legacy PVE path: RouterOS 7 REST API of the CHR sniffer; empty turns it off (not used by the QEMU runner) | — |
+| `COMPOSE_PROFILES` | `netcap` brings up `netcap`/`suricata`; the QEMU runner only needs `suricata` | — |
+| `MIKROTIK_URL` / `MIKROTIK_USER` / `MIKROTIK_PASSWORD` | Optional RouterOS/TZSP capture; empty turns it off (not used by the QEMU runner) | — |
 | `MIKROTIK_VERIFY_TLS` · `MIKROTIK_SNIFFER_INTERFACE` | `true` only if the CHR certificate is trusted; interface the sniffer listens on (empty: all) | `false` · — |
-| `NETCAP_URL` / `NETCAP_TOKEN` / `NETCAP_STREAM_TARGET` | Legacy PVE path: netcap service and this host's `IP:port` as the CHR sees it (not used by the QEMU runner) | — |
+| `NETCAP_URL` / `NETCAP_TOKEN` / `NETCAP_STREAM_TARGET` | Optional RouterOS/TZSP capture: netcap service and this host's `IP:port` as the CHR sees it (not used by the QEMU runner) | — |
 | `NETCAP_TZSP_PORT` · `NETCAP_TZSP_BIND` · `NETCAP_TZSP_SOURCES` | UDP port published on the host, host address it is published on (the one facing the CHR) and the IPs it accepts TZSP from (the CHR's; empty accepts any) | `37008` · `0.0.0.0` · — |
 | `NETCAP_MAX_MB` / `NETCAP_TMPFS` | pcap ceiling per environment and the service's in-memory folder | `200` / `1g` |
 | `SURICATA_URL` / `SURICATA_TOKEN` | Suricata over the pcap (ET Open); empty: only the pcap | — |
@@ -1742,11 +1741,12 @@ COOKIE_SECURE=true
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | API S3 credentials | = MinIO root |
 | `WEB_PORT` | Port published on the host | `8080` |
 | `SANDBOX_ENABLED` | Enables the sandbox (isolated VM on the QEMU runner) | `false` |
+| `SANDBOX_MOCK` | In-memory runner simulator (development/tests only) | `false` |
 | `SANDBOX_CONSOLE_ENABLED` | Enables the noVNC console (dedicated window) for the analyst | `true` |
-| `QEMU_RUNNER_URL` | Runner URL as seen by the API; empty enables the Proxmox fallback | `http://qemu-runner:8006` |
+| `QEMU_RUNNER_URL` | Runner URL as seen by the API | `http://qemu-runner:8006` |
 | `QEMU_RUNNER_USER` / `QEMU_RUNNER_PASSWORD` | Runner credentials (the API logs in and derives the VNC ticket) | `deeplook` / — |
 | `QEMU_RUNNER_TOKEN` | Token for the internal pcap endpoints; empty = the password | — |
-| `QEMU_NODE` / `QEMU_TEMPLATE_VMID` | Logical node and template VMID in the compatible API | `qemu` / `1000` |
+| `QEMU_NODE` / `QEMU_TEMPLATE_VMID` | Logical node and template VMID in the control API | `qemu` / `1000` |
 | `QEMU_TEMPLATE_PATH` / `QEMU_TEMPLATE_VARS` | Template qcow2 and OVMF NVRAM inside the runner | `/var/lib/deeplook/templates/windows.qcow2` / `.../OVMF_VARS.fd` |
 | `QEMU_DATA_DIR` | Host directory mounted at `/var/lib/deeplook` | `./data/qemu` |
 | `QEMU_CPUS` / `QEMU_MEMORY_MB` / `QEMU_RUNNER_MEM_LIMIT` | vCPU, RAM per environment and container memory limit | `4` / `4096` / `24g` |
@@ -1756,11 +1756,7 @@ COOKIE_SECURE=true
 | `QEMU_CPU_MODEL` / `QEMU_CPU_FLAGS` / `QEMU_MACHINE` | QEMU CPU and machine options | `host` / `-hypervisor,kvm=off` / `q35` |
 | `QEMU_MAC_PREFIX` / `QEMU_DISK_MODEL` | Real-looking MAC OUI and disk model | `B8:2A:72` / `Samsung SSD 870 EVO 500GB` |
 | `QEMU_SANDBOX` / `QEMU_SMBIOS` / `QEMU_MAX_ISO_MB` | QEMU seccomp, extra `-smbios` args (`;` separated) and ISO upload limit | `true` / — / `1024` |
-| `PROXMOX_MOCK` | Simulates the VM host in memory (development/tests) | `false` |
-| `PROXMOX_API_URL` / `PROXMOX_NODE` | Legacy Proxmox VE URL and node (only with `QEMU_RUNNER_URL` empty) | — / `pve` |
-| `PROXMOX_USER` / `PROXMOX_PASSWORD` | Legacy PVE user (the console does not accept an API token) | — |
-| `PROXMOX_TEMPLATE_VMID` / `PROXMOX_ISO_STORAGE` / `PROXMOX_VERIFY_TLS` | Legacy template VMID, ISO storage and TLS verification | `0` / `local` / `false` |
-| `SANDBOX_TAG` | Tag of the legacy PVE VMs (used in cleanup) | `deeplook-sandbox` |
+| `SANDBOX_TAG` | Tag of the runner VMs (used in cleanup) | `deeplook-sandbox` |
 | `SANDBOX_TTL_MINUTES` | Lifetime of the environment before automatic disposal | `60` |
 | `SANDBOX_MAX_ACTIVE` / `SANDBOX_MAX_PER_USER` | Limit of active environments (total / per analyst) | `4` / `2` |
 | `SANDBOX_MOCK_VNC_URL` | (mock mode) test VNC to validate the console | — |
@@ -1774,7 +1770,7 @@ MinIO console (administration, loopback only): http://localhost:9001
 Each secret accepts `NAME_FILE` next to `NAME`: the value comes from the file (without the trailing
 newline) and does not show up in `docker inspect` or `docker compose config`. It applies to
 `DATABASE_URL`, `SESSION_SECRET`, `DATA_KEY`, `DATA_KEY_PREVIOUS`, `S3_ACCESS_KEY`,
-`S3_SECRET_KEY`, `ADMIN_PASSWORD`, `LDAP_BIND_PASSWORD`, `PROXMOX_PASSWORD`, `MIKROTIK_PASSWORD`,
+`S3_SECRET_KEY`, `ADMIN_PASSWORD`, `LDAP_BIND_PASSWORD`, `QEMU_RUNNER_PASSWORD`, `MIKROTIK_PASSWORD`,
 `BACKUP_SCHEDULE_PASSWORD`, `RESTORE_PASSWORD`, the service tokens (`CAPTURE_TOKEN`, `CAPA_TOKEN`,
 `GHIDRA_TOKEN`, `UNPACK_TOKEN`, `OLETOOLS_TOKEN`, `NETCAP_TOKEN`, `SURICATA_TOKEN`) and the reputation keys. With both set, the file
 wins. Postgres and MinIO already accept `POSTGRES_PASSWORD_FILE` and `MINIO_ROOT_PASSWORD_FILE` on
@@ -1825,13 +1821,13 @@ deeplook/
 │  ├─ oletools/       # olevba, MacroRaptor, msodde, oleid and rtfobj; QR code (qr.py, zxing-cpp)
 │  ├─ capture/        # isolated browser that captures a link's page, and the egress
 │  ├─ qemu-runner/    # QEMU/KVM runner: QEMU/firmware build, overlays, QGA, VNC, screenshot, pcap
-│  ├─ netcap/         # legacy PVE path: receives the CHR's TZSP and writes one pcap per environment
+│  ├─ netcap/         # optional RouterOS/TZSP capture: receives the CHR's TZSP, one pcap per environment
 │  ├─ suricata/       # Suricata over the pcap, with the ET Open rules
 │  └─ web/            # React + Vite + @carbon/react
 │     ├─ nginx.conf   # build server and /api proxy (the real configuration)
 │     ├─ vitest.config.ts # unit tests and coverage floor
 │     └─ src/         # api, auth, components, pages, styles
-├─ docs/              # guides (English: *.md; pt-BR: *.pt-BR.md): implantacao, qemu, proxmox, template-windows
+├─ docs/              # guides (English: *.md; pt-BR: *.pt-BR.md): implantacao, qemu, template-windows
 ├─ scripts/           # deploy package (package-deploy.mjs), restore.sh, smoke tests, screen and
 │                     # visual tests (ui-playwright/, ui-visual/), CI checks (check-*.mjs, trivy.mjs)
 │                     # and the Windows/QEMU template files (template-windows/, qemu-template/)
@@ -1883,9 +1879,7 @@ Every action goes to the audit log.
     when, how long until they expire (orange in the last 10 min) and each VM's CPU and memory;
   - **limits:** how many environments are in use out of `SANDBOX_MAX_ACTIVE`, and who is at the
     `SANDBOX_MAX_PER_USER` limit;
-  - **Sandbox node:** CPU, memory and disk from the runner/host. In the legacy PVE path this needs
-    read access to the node (`Sys.Audit`, `PVEAuditor` on `/`; see [docs/proxmox.md](docs/proxmox.md)).
-    Without it, the screen says so and the rest works;
+  - **Sandbox node:** CPU, memory and disk from the runner/host;
   - **orphans:** this installation's orphan VMs and ISOs, counted by the same rule as the automatic
     cleanup, with a **Clean up now** button. The template and VMs without this installation's tag
     are never included;
@@ -2107,8 +2101,8 @@ A sample becomes an **isolated VM per sample** on the **qemu-runner**: the runne
 **qcow2 overlay** of the Windows template, attaches the sample as a **read-only CD-ROM** (an
 ISO9660 generated on the spot), starts QEMU/KVM, and the analyst opens the **noVNC console** in a
 window of its own. When it ends — or the deadline passes — the VM and the overlay are destroyed and
-the ISO is deleted. There is **no Proxmox host**; the runner controls QEMU directly and exposes the
-subset of the Proxmox API the rest of DeepLook already speaks.
+the ISO is deleted. The runner controls QEMU directly and exposes the small control API used by the
+rest of DeepLook.
 
 ```
 Analyst -> POST /api/entries/:id/sandbox
@@ -2121,10 +2115,8 @@ Analyst -> POST /api/entries/:id/sandbox
               └─ 6. runner: starts QEMU/KVM -> status RUNNING (console released)
 ```
 
-The stack also handles **network capture** without MikroTik: QEMU's
-`-object filter-dump` writes one pcap per environment; the API stores it in MinIO and Suricata
-reads it with the ET Open rules. Without the QEMU runner, the legacy Proxmox path still uses the
-MikroTik CHR/TZSP.
+The runner handles **network capture** without MikroTik: QEMU's `-object filter-dump` writes one
+pcap per environment; the API stores it in MinIO and Suricata reads it with the ET Open rules.
 
 > 📖 Full step by step — KVM requirements, template build (Windows unattended, QGA and Sysmon),
 > `.env`, validation, security and troubleshooting: **[`docs/qemu.md`](docs/qemu.md)**.
@@ -2187,16 +2179,10 @@ manual alternatives are in [`docs/qemu.md`](docs/qemu.md).
   passthrough.
 - **Timing/KVM exits are still detectable.** `rdtsc` around `cpuid` measures ~2,300 cycles in the
   guest (native host ~104; plain `rdtsc` ~18-21). `+invtsc`, `-pmu` and `kernel_irqchip=on` did not
-  change the median. See [the QEMU guide](docs/qemu.md#102-pafish-baseline-windows-10-ltsc-2021).
+  change the median. See [the QEMU guide](docs/qemu.md#92-pafish-baseline-windows-10-ltsc-2021).
 - **Pafish baseline:** QEMU, Bochs, VirtualBox, VMware, Sandboxie and Wine checks pass; RDTSC,
   mouse/dialog (headless) and uptime are traced. `al-khaser` is included in the template builder and
   must be run from the interactive console for a complete baseline.
-
-### Mock mode (development without QEMU)
-
-With `PROXMOX_MOCK=true` the API simulates the VM host in memory (clone, start, tasks, vncproxy,
-screenshot): the full flow — provision, console, discard — runs without QEMU or PVE. Validate with
-`scripts/smoke-sandbox.ps1`.
 
 ### Environment artifacts
 
@@ -2248,9 +2234,9 @@ command line (the sample running, the PowerShell it opened).
   alerts, DNS queries, HTTP requests, TLS connections and the pcap download (recorded in the audit
   log); domains and IPs go into the suggested IOCs, and an alert adds to the risk score. Enable it
   with `QEMU_CAPTURE=true` and `SANDBOX_CAPTURE_MODE=qemu` (or `auto`); `SURICATA_URL`/`SURICATA_TOKEN`
-  turn the IDS on. The legacy Proxmox path uses the MikroTik CHR, `COMPOSE_PROFILES=netcap` and the
-  `MIKROTIK_*`/`NETCAP_*` variables; none of that is needed with the QEMU runner. The pcap holds the
-  sample traffic, including what it downloaded: the backup with the files takes it along.
+  turn the IDS on. The optional RouterOS/TZSP path uses `COMPOSE_PROFILES=netcap` and the
+  `MIKROTIK_*`/`NETCAP_*` variables; none of that is needed with QEMU's filter-dump. The pcap holds
+  the sample traffic, including what it downloaded: the backup with the files takes it along.
 
 ### Sigma rules over Sysmon
 
@@ -2347,9 +2333,8 @@ only.
 
 ### Memory dump of the sample processes
 
-The API has no host path to the VM memory: the runner does not expose `pmemsave`, and the PVE
-fallback would need the QEMU monitor (`Sys.Modify` on `/`, almost node administrator). Instead, the
-dump covers the **sample processes**, inside the clone, through the same agent as Sysmon (QGA):
+The API has no host path to the VM memory: the runner does not expose `pmemsave`. Instead, the dump
+covers the **sample processes**, inside the clone, through the same agent as Sysmon (QGA):
 
 1. **Processes:** they come from the sample tree in Sysmon and are checked alive in the agent's
    list, by name and by parent process. Windows reuses PIDs: in the real test, a `conhost` that had
@@ -2453,7 +2438,7 @@ it.
 | DELETE | `/api/sandbox/:id` | Discards (destroys the VM and deletes the ISO) |
 | GET | `/api/sandbox/:id/console` | Path of the console WebSocket |
 | GET | `/api/sandbox/:id/console/credentials` | Ephemeral console password (VNC auth in the handshake) |
-| GET | `/api/sandbox/:id/console/ws` | WebSocket (authenticated proxy to the runner/PVE) |
+| GET | `/api/sandbox/:id/console/ws` | WebSocket (authenticated proxy to the runner) |
 | GET | `/api/sandbox/:id/screenshot` | Screen capture (PNG) from QMP `screendump`; the panel can also capture the noVNC canvas |
 | GET | `/api/sandbox/:id/artifacts` | Environment artifacts: screenshots, processes, Sysmon, network traffic and Suricata |
 | GET | `/api/sandbox/:id/timeline` | Sysmon timeline (`scope=sample\|all`, `kinds`, `page`) and the environment markers |
@@ -2503,7 +2488,7 @@ npm run test:unit                   # PNG/PPM and pure helpers; real QEMU/KVM is
 npm run lint
 
 cd ../netcap
-npm test                            # legacy PVE path: TZSP decoding, pcap writing and routes
+npm test                            # optional RouterOS/TZSP path: TZSP decoding, pcap writing and routes
 
 # from the repository root
 node scripts/check-playwright-version.mjs   # package, image and tests on the same Playwright version

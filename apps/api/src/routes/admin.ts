@@ -97,7 +97,7 @@ const AuditQuery = z.object({
 });
 
 export async function adminRoutes(app: FastifyInstance) {
-  // Status do sistema: API, banco, MinIO, Proxmox e filas (cada um com tempo-limite).
+  // Status do sistema: API, banco, MinIO, runner e filas (cada um com tempo-limite).
   app.get('/api/admin/status', async (req, reply) => {
     const user = await requireAdmin(req, reply);
     if (!user) return;

@@ -264,19 +264,10 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:-deeplook123}
       S3_BUCKET: ${S3_BUCKET:-deeplook-samples}
       S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
-      # ---- Sandbox (VM isolada no Proxmox VE) ----
+      # ---- Sandbox (VM isolada no runner QEMU) ----
       SANDBOX_ENABLED: ${SANDBOX_ENABLED:-false}
       SANDBOX_CONSOLE_ENABLED: ${SANDBOX_CONSOLE_ENABLED:-true}
-      PROXMOX_MOCK: ${PROXMOX_MOCK:-false}
-      PROXMOX_API_URL: ${PROXMOX_API_URL:-}
-      PROXMOX_NODE: ${PROXMOX_NODE:-pve}
-      PROXMOX_USER: ${PROXMOX_USER:-}
-      PROXMOX_PASSWORD: ${PROXMOX_PASSWORD:-}
-      PROXMOX_TEMPLATE_VMID: ${PROXMOX_TEMPLATE_VMID:-0}
-      PROXMOX_ISO_STORAGE: ${PROXMOX_ISO_STORAGE:-local}
-      PROXMOX_VERIFY_TLS: ${PROXMOX_VERIFY_TLS:-false}
-      # ---- Runner QEMU (big-bang): quando QEMU_RUNNER_URL esta preenchido, a API fala com ele
-      # no subconjunto da API do Proxmox. As PROXMOX_* acima viram fallback para quem ainda tem PVE.
+      # ---- Runner QEMU: quando QEMU_RUNNER_URL esta preenchido, a API fala com ele.
       QEMU_RUNNER_URL: ${QEMU_RUNNER_URL-http://qemu-runner:8006}
       QEMU_RUNNER_USER: ${QEMU_RUNNER_USER:-deeplook}
       QEMU_RUNNER_PASSWORD: ${QEMU_RUNNER_PASSWORD:-}
@@ -324,10 +315,10 @@ services:
       - analysis
       - sandbox
 
-  # Runner QEMU do sandbox (big-bang): nao ha host Proxmox. Cada ambiente e um processo QEMU com
-  # overlay qcow2 do template, QGA para artefatos/autorun, VNC para o console e filter-dump para o
-  # pcap. O runner fala o subconjunto da API do Proxmox que a API do DeepLook ja usa; a unica porta
-  # e a interna da rede `sandbox` (sem publicacao no host e sem rota para a internet).
+  # Runner QEMU do sandbox: cada ambiente e um processo QEMU com overlay qcow2 do template, QGA
+  # para artefatos/autorun, VNC para o console e filter-dump para o pcap. O runner expoe a API de
+  # controle que a API do DeepLook usa; a unica porta e a interna da rede `sandbox` (sem publicacao
+  # no host e sem rota para a internet).
   #
   # /dev/kvm e obrigatorio. Sem ele, o runner sobe mas nao inicia Windows util (TCG e lento demais).
   # O usuario do container (uid 1000) entra no grupo do /dev/kvm via KVM_GID (padrao 104).

@@ -1,5 +1,5 @@
 // Cursor no console do sandbox (noVNC): sem cursor da VM, ou com um transparente, o cursor do
-// sistema fica visivel (como no console do Proxmox); com um cursor visivel da VM, vale o dela. O
+// sistema fica visivel (como no console do runner); com um cursor visivel da VM, vale o dela. O
 // servidor VNC e falso: so o aperto de mao do RFB 3.8 sem senha e, conforme o caso, uma imagem de
 // cursor (pseudo-encoding Cursor, -239).
 import { chromium } from 'playwright';
