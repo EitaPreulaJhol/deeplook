@@ -9,6 +9,7 @@ deliberately small and readable; the rest of the realism comes from the template
 | `0001-acpi-oem-ids.patch`     | ACPI OEM ID / OEM table ID from `BOCHS`/`BXPC` to `DELL`/`CBX3`                      |
 | `0002-hide-fw-cfg-acpi.patch` | Stops exposing the `QEMU0002` fw_cfg ACPI device in the DSDT                         |
 | `0003-usb-identity.patch`     | USB HID IDs/strings become Logitech; NEC xHCI becomes Intel C612 with Dell subsystem |
+| `0004-nvme-subsystem.patch`   | NVMe subsystem becomes Dell (`1028:06b7`)                                            |
 
 The VGA IDs are intentionally **not** patched: changing them to Intel/Matrox made Windows fail to
 initialize the display in this template. The VGA remains `1234:1111` until a custom VGA

@@ -169,11 +169,13 @@ The bootstrap builds `data/qemu/build/<profile>/out`, installs
 | `dell-precision-5810` | Dell Precision Tower 5810 / Xeon E5-2667 v4 | validated |
 | `hp-z440` | HP Z440 Workstation / Xeon E5-2667 v4 | validated |
 | `lenovo-p510` | Lenovo ThinkStation P510 / Xeon E5-2667 v4 | validated |
+| `dell-q35-nvme` | Dell Precision 5810 / Q35 / Intel NVMe | validated |
 
 The profile in `.env` is the default; the launch dialog lists the installed templates and can pick
 another profile for one environment (`profile` field in `POST /api/entries/:id/sandbox`). Several
-templates can coexist. The QEMU chipset remains Q35/ICH9 for every profile: SMBIOS alone does not
-turn Q35 into C612/X99.
+templates can coexist. The QEMU chipset remains Q35/ICH9 for every profile: SMBIOS alone does not turn Q35 into C612/X99.
+The `dell-q35-nvme` profile uses an Intel-ID NVMe controller with a Dell subsystem; C612+NVMe was
+tried separately but still hangs during Windows boot.
 
 ### 3.1 Unattended builder
 
@@ -476,6 +478,7 @@ Measured on the development host (Windows 10 LTSC 2021, QEMU 11.1.4):
 | `QEMU0002` in DSDT/enum | present | absent |
 | SMBIOS BIOS/CPU/DIMM | `QEMU`/`pc-q35-...` | Dell A34 / Xeon E5-2667 v4 / Samsung DIMM |
 | Chipset | Q35/ICH9 | Q35/ICH9 (C612 attempt breaks Windows boot) |
+| NVMe controller | — | Intel `8086:5845`, model `INTEL SSDPEKKW512G7`, Dell subsystem |
 | CPU topology | 4 vCPU | 8 vCPU (matches the E5-2667 v4) |
 | VGA PCI ID | `1234:1111` | `1234:1111` (kept for display) |
 | VGA option ROM strings | `SeaBIOS ...` | `Dell Inc. ...` |

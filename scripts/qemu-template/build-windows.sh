@@ -49,6 +49,9 @@ MACHINE="${QEMU_MACHINE:-q35}"
 MAC_PREFIX="${QEMU_MAC_PREFIX:-B8:2A:72}"
 DISK_MODEL="${QEMU_DISK_MODEL:-Samsung SSD 870 EVO 500GB}"
 DISK_SERIAL="${QEMU_DISK_SERIAL:-S6PZNS0T912345}"
+STORAGE="${QEMU_STORAGE:-ide}"
+NVME_ID="${QEMU_NVME_ID:-intel}"
+NVME_MODEL="${QEMU_NVME_MODEL:-INTEL SSDPEKKW512G7}"
 # Perfil DMI padrao: Dell Precision 5810. O profile.env pode sobrescrever SMBIOS/CPU/disco/MAC.
 SMBIOS="${SMBIOS:-type=0,vendor=Dell Inc.,version=A34,date=05/13/2020;type=1,manufacturer=Dell Inc.,product=Precision Tower 5810,version=1.0,serial=4F2KJ53,sku=0A1B,family=Precision;type=2,manufacturer=Dell Inc.,product=0H4X6N,version=A01,serial=4F2KJ53;type=3,manufacturer=Dell Inc.,version=1.0,serial=4F2KJ53,asset=0A1B;type=4,sock_pfx=CPU0,manufacturer=Intel(R) Corporation,version=Intel(R) Xeon(R) CPU E5-2667 v4 @ 3.20GHz,serial=Not Specified,asset=Not Specified,part=Not Specified,max-speed=3200,current-speed=3200;type=11,value=Dell System;type=17,loc_pfx=DIMM,manufacturer=Samsung,serial=12345678,asset=Not Specified,part=M378A2K43CB1-CTD,speed=2400}"
 CPU_ARG="$CPU"
@@ -177,7 +180,6 @@ ARGS=(
   -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE"
   -drive "if=pflash,format=raw,file=$VARS"
   -drive "file=$DISK,if=none,id=disk0,format=qcow2,cache=writeback,discard=unmap"
-  -device "ide-hd,drive=disk0,bus=ide.0,model=${DISK_MODEL},serial=${DISK_SERIAL}"
   -drive "file=$WIN_ISO,if=none,id=cd0,media=cdrom,readonly=on"
   -device "ide-cd,drive=cd0,bus=ide.1"
   -drive "file=$TOOLS_ISO,if=none,id=cd1,media=cdrom,readonly=on"
@@ -193,6 +195,15 @@ ARGS=(
   -serial "file:$BUILD_DIR/serial.log"
   -pidfile "$BUILD_DIR/qemu.pid"
 )
+
+if [[ "$STORAGE" == "nvme" ]]; then
+  NVME_ARGS="nvme,drive=disk0,serial=${DISK_SERIAL}"
+  [[ "$NVME_ID" == "intel" ]] && NVME_ARGS="$NVME_ARGS,use-intel-id=on"
+  NVME_ARGS="$NVME_ARGS,model=${NVME_MODEL}"
+  ARGS+=(-device "$NVME_ARGS")
+else
+  ARGS+=(-device "ide-hd,drive=disk0,bus=ide.0,model=${DISK_MODEL},serial=${DISK_SERIAL}")
+fi
 
 IFS=';' read -r -a SMBIOS_PARTS <<< "$SMBIOS"
 for part in "${SMBIOS_PARTS[@]}"; do

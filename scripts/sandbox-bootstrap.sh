@@ -226,6 +226,21 @@ if [[ "$INSTALL" -eq 1 ]]; then
   if [[ "$(id -u)" -eq 0 ]]; then
     chown 1000:1000 "$TEMPLATE_DIR/windows.qcow2" "$TEMPLATE_DIR/OVMF_VARS.fd"
   fi
+  python3 - "$TEMPLATE_DIR/profile.json" "$PROFILE_ID" "${QEMU_STORAGE:-ide}" "${QEMU_NVME_ID:-intel}" "${QEMU_NVME_MODEL:-INTEL SSDPEKKW512G7}" "${QEMU_CHIPSET:-q35}" <<'PYJSON'
+import json
+import sys
+from pathlib import Path
+Path(sys.argv[1]).write_text(json.dumps({
+    'id': sys.argv[2],
+    'storage': sys.argv[3],
+    'nvmeIntel': sys.argv[4] == 'intel',
+    'nvmeModel': sys.argv[5],
+    'chipset': sys.argv[6],
+}, indent=2) + '\n')
+PYJSON
+  if [[ "$(id -u)" -eq 0 ]]; then
+    chown 1000:1000 "$TEMPLATE_DIR/profile.json"
+  fi
 fi
 
 if [[ "$ENABLE" -eq 1 ]]; then

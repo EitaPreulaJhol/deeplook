@@ -1,0 +1,12 @@
+--- a/hw/nvme/ctrl.c
++++ b/hw/nvme/ctrl.c
+@@ -9171,6 +9171,9 @@
+     }
+ 
+     pci_config_set_class(pci_conf, PCI_CLASS_STORAGE_EXPRESS);
++    /* Subsystem Dell, como um NVMe de Precision/OptiPlex. */
++    pci_set_word(pci_conf + PCI_SUBSYSTEM_VENDOR_ID, 0x1028);
++    pci_set_word(pci_conf + PCI_SUBSYSTEM_ID, 0x06b7);
+     nvme_add_pm_capability(pci_dev, 0x60);
+     pcie_endpoint_cap_init(pci_dev, 0x80);
+     pcie_cap_flr_init(pci_dev);

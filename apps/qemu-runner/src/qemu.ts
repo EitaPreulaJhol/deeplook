@@ -58,6 +58,9 @@ export interface Vm {
   mac: string;
   uuid: string;
   diskSerial: string;
+  storage?: 'ide' | 'nvme';
+  nvmeIntel?: boolean;
+  nvmeModel?: string;
   cpus: number;
   memoryMb: number;
   vncPassword: string;
@@ -309,8 +312,15 @@ export class QemuRunner {
       join(vm.dir, 'qemu.pid'),
       '-drive',
       `file=${vm.disk},if=none,id=disk0,format=qcow2,cache=writeback,discard=unmap`,
-      '-device',
-      `ide-hd,drive=disk0,bus=ide.0,model=${config.diskModel},serial=${vm.diskSerial}`,
+      ...(vm.storage === 'nvme'
+        ? [
+            '-device',
+            `nvme,drive=disk0,serial=${vm.diskSerial}${vm.nvmeIntel === false ? '' : ',use-intel-id=on'},model=${vm.nvmeModel ?? 'INTEL SSDPEKKW512G7'}`,
+          ]
+        : [
+            '-device',
+            `ide-hd,drive=disk0,bus=ide.0,model=${config.diskModel},serial=${vm.diskSerial}`,
+          ]),
     ];
 
     if (config.uefi) {
@@ -401,6 +411,23 @@ export class QemuRunner {
       }
     }
 
+    // Perfil pode declarar o tipo de disco (Q35 NVMe) em profile.json.
+    let storage: 'ide' | 'nvme' = 'ide';
+    let nvmeIntel = true;
+    let nvmeModel = 'INTEL SSDPEKKW512G7';
+    if (profile) {
+      try {
+        const meta = JSON.parse(
+          await readFile(join(config.templatesDir, profile, 'profile.json'), 'utf8'),
+        ) as { storage?: string; nvmeIntel?: boolean; nvmeModel?: string };
+        if (meta.storage === 'nvme') storage = 'nvme';
+        if (meta.nvmeIntel === false) nvmeIntel = false;
+        if (meta.nvmeModel) nvmeModel = meta.nvmeModel;
+      } catch {
+        /* perfil antigo/sem metadata: IDE */
+      }
+    }
+
     const mac = randomMac(config.macPrefix);
     const vm: Vm = {
       vmid,
@@ -414,6 +441,9 @@ export class QemuRunner {
       mac,
       uuid: randomUuid(),
       diskSerial: `S${vmid}${Math.floor(Math.random() * 1e9)}`.slice(0, 20),
+      storage,
+      nvmeIntel,
+      nvmeModel,
       cpus: config.cpus,
       memoryMb: config.memoryMb,
       vncPassword: vncPassword(),
@@ -447,6 +477,7 @@ export class QemuRunner {
       description: vm.description,
       tags: vm.tags,
       ...(vm.isoVolume ? { ide2: vm.isoVolume } : {}),
+      storage: vm.storage ?? 'ide',
       net0: `e1000e=${vm.mac},bridge=vmbr0,firewall=0`,
       ...vm.config,
     };
