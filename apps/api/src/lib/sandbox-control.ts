@@ -50,6 +50,26 @@ export function controlNode(): string {
   return env.SANDBOX_NODE;
 }
 
+/** Perfis instalados no runner (diretorios templates/<id>/ com disco e NVRAM). */
+export async function runnerProfiles(): Promise<{ id: string; active: boolean }[]> {
+  if (sandboxMock) return [{ id: env.QEMU_PROFILE, active: true }];
+  const res = await fetch(`${apiBase()}/runner/profiles`, {
+    headers: { authorization: `Bearer ${env.QEMU_RUNNER_TOKEN}` },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) {
+    throw new SandboxControlError(`o runner respondeu HTTP ${res.status} ao listar os perfis.`);
+  }
+  const json = (await res.json()) as {
+    data?: { profiles?: { id?: string; active?: boolean }[] };
+    profiles?: { id?: string; active?: boolean }[];
+  };
+  const list = json.data?.profiles ?? json.profiles ?? [];
+  return list
+    .filter((p): p is { id: string; active?: boolean } => Boolean(p.id))
+    .map((p) => ({ id: p.id, active: p.active === true }));
+}
+
 export function verifyControlTls(): boolean {
   return env.SANDBOX_VERIFY_TLS === 'true';
 }

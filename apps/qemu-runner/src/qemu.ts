@@ -194,15 +194,46 @@ export class QemuRunner {
 
   private templateMissing = false;
 
-  async checkTemplate(): Promise<boolean> {
+  /** Caminho do template de um perfil; sem perfil, usa o template ativo. */
+  private templateFor(profile = ''): { path: string; vars: string } {
+    if (!profile) return { path: config.templatePath, vars: config.templateVars };
+    if (!/^[a-z0-9][a-z0-9.-]*$/.test(profile)) {
+      throw new VmError(`perfil invalido: ${profile}`, 400);
+    }
+    const dir = join(config.templatesDir, profile);
+    return { path: join(dir, 'windows.qcow2'), vars: join(dir, 'OVMF_VARS.fd') };
+  }
+
+  async checkTemplate(profile = ''): Promise<boolean> {
     try {
-      const info = await stat(config.templatePath);
-      this.templateMissing = false;
+      const info = await stat(this.templateFor(profile).path);
+      if (!profile) this.templateMissing = false;
       return info.isFile() && info.size > 0;
     } catch {
-      this.templateMissing = true;
+      if (!profile) this.templateMissing = true;
       return false;
     }
+  }
+
+  /** Perfis instalados no volume do runner. */
+  async profiles(): Promise<{ id: string; active: boolean }[]> {
+    const entries = await readdir(config.templatesDir, { withFileTypes: true }).catch(() => []);
+    const out: { id: string; active: boolean }[] = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const id = entry.name;
+      if (!/^[a-z0-9][a-z0-9.-]*$/.test(id)) continue;
+      const files = await Promise.all([
+        stat(join(config.templatesDir, id, 'windows.qcow2'))
+          .then((s) => s.isFile() && s.size > 0)
+          .catch(() => false),
+        stat(join(config.templatesDir, id, 'OVMF_VARS.fd'))
+          .then((s) => s.isFile() && s.size > 0)
+          .catch(() => false),
+      ]);
+      if (files.every(Boolean)) out.push({ id, active: id === config.profile });
+    }
+    return out.sort((a, b) => Number(b.active) - Number(a.active) || a.id.localeCompare(b.id));
   }
 
   list(): Vm[] {
@@ -327,9 +358,10 @@ export class QemuRunner {
     return args;
   }
 
-  async clone(vmid: number, name: string, full = false): Promise<string> {
-    if (!(await this.checkTemplate())) {
-      throw new VmError(`template nao encontrado em ${config.templatePath}`, 500);
+  async clone(vmid: number, name: string, full = false, profile = ''): Promise<string> {
+    const template = this.templateFor(profile);
+    if (!(await this.checkTemplate(profile))) {
+      throw new VmError(`template nao encontrado em ${template.path}`, 500);
     }
     if (this.vms.has(vmid)) throw new VmError(`VM ${vmid} ja existe`, 409);
     const dir = join(config.vmDir, String(vmid));
@@ -337,14 +369,14 @@ export class QemuRunner {
     const disk = join(dir, 'disk.qcow2');
     try {
       if (full) {
-        await execFileAsync(config.qemuImg, ['convert', '-O', 'qcow2', config.templatePath, disk], {
+        await execFileAsync(config.qemuImg, ['convert', '-O', 'qcow2', template.path, disk], {
           timeout: 30 * 60_000,
         });
       } else {
-        const format = await qemuFormat(config.templatePath);
+        const format = await qemuFormat(template.path);
         await execFileAsync(
           config.qemuImg,
-          ['create', '-f', 'qcow2', '-b', config.templatePath, '-F', format, disk],
+          ['create', '-f', 'qcow2', '-b', template.path, '-F', format, disk],
           { timeout: 60_000 },
         );
       }
@@ -355,7 +387,7 @@ export class QemuRunner {
 
     let vars: string | null = null;
     if (config.uefi) {
-      const sourceVars = config.templateVars;
+      const sourceVars = template.vars;
       const fallbackVars = config.ovmfVars;
       vars = join(dir, 'OVMF_VARS.fd');
       try {
@@ -514,7 +546,6 @@ export class QemuRunner {
   async start(vmid: number): Promise<string> {
     const vm = this.get(vmid);
     if (vm.status === 'running' && isAlive(vm.pid)) return this.tasks.create();
-    await this.checkTemplate();
     await ensureDir(vm.dir);
     for (const name of ['qmp.sock', 'qga.sock', 'vnc.sock', 'qemu.pid']) {
       await removeFile(join(vm.dir, name));

@@ -162,7 +162,7 @@ the SMBIOS/BIOS strings, CPU count/model, disk model/serial, MAC OUI and persona
 
 The bootstrap builds `data/qemu/build/<profile>/out`, installs
 `data/qemu/templates/<profile>/{windows.qcow2,OVMF_VARS.fd}` and points `.env` at that template
-(`QEMU_PROFILE`, `QEMU_TEMPLATE_PATH`, `QEMU_TEMPLATE_VARS`). Existing profiles:
+(`QEMU_PROFILE`, `QEMU_TEMPLATE_PATH`, `QEMU_TEMPLATE_VARS`) as the default. Existing profiles:
 
 | Profile | Identity |
 |---|---|
@@ -170,8 +170,10 @@ The bootstrap builds `data/qemu/build/<profile>/out`, installs
 | `hp-z440` | HP Z440 Workstation / Xeon E5-2667 v4 | validated |
 | `lenovo-p510` | Lenovo ThinkStation P510 / Xeon E5-2667 v4 | validated |
 
-In this first version only one profile is active at a time; per-session selection is the next step.
-The QEMU chipset remains Q35/ICH9 for every profile: SMBIOS alone does not turn Q35 into C612/X99.
+The profile in `.env` is the default; the launch dialog lists the installed templates and can pick
+another profile for one environment (`profile` field in `POST /api/entries/:id/sandbox`). Several
+templates can coexist. The QEMU chipset remains Q35/ICH9 for every profile: SMBIOS alone does not
+turn Q35 into C612/X99.
 
 ### 3.1 Unattended builder
 

@@ -36,6 +36,7 @@ import {
   controlRaw,
   controlVersion,
   createVncProxy,
+  runnerProfiles,
   storageSupportsIso,
   templateExists,
   verifyControlTls,
@@ -150,6 +151,11 @@ const LaunchBody = z.object({
   capture: z.boolean().optional(),
   /** Dump de memoria depois da execucao automatica (plans/novas-analises, item 3). */
   memoryDump: z.boolean().optional(),
+  /** Perfil de hardware/template construido no runner. */
+  profile: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9.-]*$/, 'perfil inválido')
+    .optional(),
 });
 
 /** Formato da exportacao da linha do tempo (plans/ajustes-usabilidade, item 6). */
@@ -184,6 +190,21 @@ const TimelineQuery = z.object({
 
 export async function sandboxRoutes(app: FastifyInstance) {
   // ---- Diagnostico da integracao (admin) ----
+  // Perfis de hardware instalados no runner (o dialogo de inicio mostra a lista).
+  app.get('/api/sandbox/profiles', async (req, reply) => {
+    const user = await requireUser(req, reply);
+    if (!user) return;
+    try {
+      const profiles = await runnerProfiles();
+      return reply.send({
+        default: env.QEMU_PROFILE,
+        profiles: profiles.length ? profiles : [{ id: env.QEMU_PROFILE, active: true }],
+      });
+    } catch (err) {
+      return reply.code(502).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   app.get('/api/sandbox/health', async (req, reply) => {
     const user = await requireUser(req, reply);
     if (!user) return;

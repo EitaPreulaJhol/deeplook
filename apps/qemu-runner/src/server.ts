@@ -235,6 +235,10 @@ async function route(req: IncomingMessage, res: ServerResponse, runner: QemuRunn
       json(res, 200, { vms: runner.list() });
       return;
     }
+    if (path === '/runner/profiles' && req.method === 'GET') {
+      json(res, 200, { profiles: await runner.profiles() });
+      return;
+    }
     error(res, 404, 'rota interna nao encontrada');
     return;
   }
@@ -341,7 +345,8 @@ async function route(req: IncomingMessage, res: ServerResponse, runner: QemuRunn
     if (!newid) throw new VmError('clone sem newid', 400);
     const name = single(form, 'name') ?? `deeplook-${newid}`;
     const full = ['1', 'true'].includes(single(form, 'full') ?? '');
-    json(res, 200, await runner.clone(newid, name, full));
+    const profile = single(form, 'profile') ?? '';
+    json(res, 200, await runner.clone(newid, name, full, profile));
     return;
   }
 

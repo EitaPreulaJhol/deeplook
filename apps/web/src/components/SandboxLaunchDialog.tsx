@@ -1,6 +1,7 @@
 import { Checkbox, Select, SelectItem } from '@carbon/react';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 
+import { api } from '../api/client';
 import { t } from '../i18n/sandbox';
 import {
   durationChoices,
@@ -51,8 +52,25 @@ export function SandboxLaunchDialog({
   const [minutes, setMinutes] = useState<number | undefined>(ttlMinutes);
   const [capture, setCapture] = useState(true);
   const [memoryDump, setMemoryDump] = useState(true);
+  const [profiles, setProfiles] = useState<{ id: string; active: boolean }[]>([]);
+  const [profile, setProfile] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const opener = useOpenSandbox(entryId);
+
+  useEffect(() => {
+    let alive = true;
+    void api
+      .get<{ default: string; profiles: { id: string; active: boolean }[] }>('/sandbox/profiles')
+      .then((data) => {
+        if (!alive) return;
+        setProfiles(data.profiles ?? []);
+        setProfile(data.profiles?.find((p) => p.active)?.id ?? data.default);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -73,6 +91,7 @@ export function SandboxLaunchDialog({
         minutes,
         capture: captureEnabled ? capture : undefined,
         memoryDump: memoryDumpEnabled && autoRun ? memoryDump : undefined,
+        profile,
       },
       openConsole,
     );
@@ -132,6 +151,22 @@ export function SandboxLaunchDialog({
                 disabled={opener.busy}
                 onChange={(_, { checked }) => setCapture(checked)}
               />
+            )}
+            {profiles.length > 1 && (
+              <Select
+                id={`sandbox-profile-${entryId}`}
+                className="dl-launch-dialog__duration"
+                labelText={t('profileLabel')}
+                helperText={t('profileHelp')}
+                size="sm"
+                value={profile ?? ''}
+                disabled={opener.busy}
+                onChange={(e) => setProfile(e.target.value)}
+              >
+                {profiles.map((p) => (
+                  <SelectItem key={p.id} value={p.id} text={p.id} />
+                ))}
+              </Select>
             )}
             {ttlMinutes !== undefined && (
               <Select

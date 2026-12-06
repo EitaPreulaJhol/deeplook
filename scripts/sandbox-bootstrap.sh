@@ -37,6 +37,7 @@ Opcoes:
   --force                refaz o disco/template do zero
   --skip-build           instala o $OUT_DIR existente (sem rebuild)
   --activate             ativa um template ja instalado (sem rebuild nem ISOs)
+  --keep-build           mantem build/<profile>/{work,out} depois de instalar
   --no-enable            nao altera o .env
   --no-validate          nao roda a validacao runner/API (read-only)
   --no-start             nao sobe/valida a stack
@@ -84,6 +85,7 @@ START=1
 SKIP_BUILD=0
 ACTIVATE=0
 INSTALL=1
+KEEP_BUILD=0
 
 while (($#)); do
   case "$1" in
@@ -105,6 +107,7 @@ while (($#)); do
     --force) FORCE=1; shift ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --activate) ACTIVATE=1; shift ;;
+    --keep-build) KEEP_BUILD=1; shift ;;
     --no-enable) ENABLE=0; shift ;;
     --no-validate) VALIDATE=0; shift ;;
     --no-start) START=0; shift ;;
@@ -315,6 +318,12 @@ if [[ "$START" -eq 1 ]]; then
   else
     warn "validacao desativada (--no-validate/SANDBOX_VALIDATE=0)"
   fi
+fi
+
+# Build work/out e grande (dezenas de GB com varios perfis). Depois de instalar e validar, o
+# template em data/qemu/templates e o que importa; --keep-build preserva o material de debug.
+if [[ "$INSTALL" -eq 1 && "$KEEP_BUILD" -eq 0 ]]; then
+  rm -rf "$WORK_DIR" "$OUT_DIR"
 fi
 
 cat <<EOF

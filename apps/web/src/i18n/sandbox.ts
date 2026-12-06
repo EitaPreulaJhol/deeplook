@@ -69,6 +69,11 @@ export const messages = {
     'O ambiente se encerra sozinho depois disso; o painel ainda pode estendê-lo.',
     'The environment ends by itself after this; the panel can still extend it.',
   ],
+  profileLabel: ['Perfil de hardware', 'Hardware profile'],
+  profileHelp: [
+    'Escolhe o template Windows (SMBIOS, CPU, disco e MAC) usado neste ambiente.',
+    'Selects the Windows template (SMBIOS, CPU, disk and MAC) for this environment.',
+  ],
   captureLabel: ['Capturar o tráfego de rede', 'Capture the network traffic'],
   captureHelp: [
     'Grava o pcap da VM e o passa ao Suricata. Desligue para um ambiente que não precisa dele.',

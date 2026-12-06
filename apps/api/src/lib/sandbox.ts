@@ -179,6 +179,7 @@ export async function createSession(
     minutes = env.SANDBOX_TTL_MINUTES,
     capture = true,
     memoryDump = false,
+    profile = env.QEMU_PROFILE,
   }: {
     autoRun?: boolean;
     /** Duracao pedida no dialogo de inicio, ate o SANDBOX_TTL_MINUTES (o painel estende). */
@@ -187,6 +188,8 @@ export async function createSession(
     capture?: boolean;
     /** Dump de memoria da amostra depois da execucao automatica (plans/novas-analises, item 3). */
     memoryDump?: boolean;
+    /** Perfil de hardware/template do clone (templates/<id>). */
+    profile?: string;
   } = {},
 ): Promise<CreateSessionResult> {
   if (entry.type === 'FILE' && entry.filePurgedAt) {
@@ -227,6 +230,7 @@ export async function createSession(
       entryId: entry.id,
       analystId,
       node: controlNode(),
+      profile,
       name: vmName(entry),
       status: 'REQUESTED',
       phase: 'na-fila',
@@ -327,9 +331,9 @@ async function buildSampleIso(entry: Entry): Promise<{ path: string; size: numbe
 }
 
 /** Clona o template; se o linked clone nao for possivel, refaz como copia cheia. */
-async function cloneTemplate(vmid: number, name: string): Promise<void> {
+async function cloneTemplate(vmid: number, name: string, profile: string): Promise<void> {
   const path = `/nodes/${controlNode()}/qemu/${env.SANDBOX_TEMPLATE_VMID}/clone`;
-  const base = { newid: vmid, name };
+  const base = { newid: vmid, name, profile };
 
   try {
     const upid = await control<string>(path, { method: 'POST', body: { ...base, full: false } });
@@ -348,7 +352,10 @@ async function cloneTemplate(vmid: number, name: string): Promise<void> {
       method: 'DELETE',
       body: { purge: true },
     }).catch(() => undefined);
-    const upid = await control<string>(path, { method: 'POST', body: { ...base, full: true } });
+    const upid = await control<string>(path, {
+      method: 'POST',
+      body: { ...base, profile, full: true },
+    });
     await waitTask(upid);
   }
 }
@@ -395,7 +402,7 @@ export async function provision(sessionId: string): Promise<void> {
       where: { id: sessionId },
       data: { vmid: nextId, node: controlNode() },
     });
-    await cloneTemplate(nextId, session.name);
+    await cloneTemplate(nextId, session.name, session.profile ?? env.QEMU_PROFILE);
 
     // 4. Configura a VM (nome, etiqueta e a ISO como CD-ROM somente leitura).
     await setPhase(sessionId, 'configurando');

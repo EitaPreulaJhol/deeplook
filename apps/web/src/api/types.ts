@@ -1910,6 +1910,8 @@ export interface SandboxEntryRef {
 }
 
 export interface SandboxSession {
+  /** Perfil de hardware/template usado no clone. */
+  profile?: string | null;
   id: string;
   entryId: string;
   analystId: string;

@@ -9,8 +9,8 @@ are the same Xeon E5-2667 v4 platform with different vendor identities; both wer
 in the development environment. Other profiles are built only when requested.
 
 A profile can be selected with `SANDBOX_PROFILE=<id>` or `--profile <id>`. The bootstrap writes the
-selected values into `.env`; only one profile is active at a time in this first version. Per-session
-profile selection (multiple templates at once) is the next step.
+selected values into `.env` as the default; the launch dialog can choose any installed template for
+a single environment. The active/default profile is shown in the runner and API status.
 
 The chipset IDs are still Q35/ICH9 for every profile. C612/X99 identity needs a compatible storage
 path (NVMe or a driver) and is tracked separately; SMBIOS alone does not make a C612.

@@ -824,6 +824,11 @@ export const MESSAGES_EN: readonly (readonly [pt: string, en: string])[] = [
   ['Confira o estado da VM e o runner.', 'Check the VM state and the runner.'],
   ['Confira o ID da task no runner.', 'Check the task ID on the runner.'],
   [
+    'o runner respondeu HTTP {0} ao listar os perfis.',
+    'the runner answered HTTP {0} while listing profiles.',
+  ],
+  ['perfil inválido', 'invalid profile'],
+  [
     "o template tem '{0}', que o runner nao aceita. Tire a opcao do template ou use outro template.",
     "the template has '{0}', which the runner does not accept. Remove the option from the template or use another template.",
   ],

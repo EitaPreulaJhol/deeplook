@@ -426,6 +426,8 @@ model SandboxSession {
   analyst   User   @relation(fields: [analystId], references: [id], onDelete: Cascade)
 
   node          String
+  /// Perfil de hardware usado no clone (templates/<profile>/).
+  profile       String?
   vmid          Int?
   name          String
   status        SandboxStatus         @default(REQUESTED)
