@@ -43,7 +43,7 @@ def qga(path, command, arguments=None, timeout=30):
 
 
 def upload(path, local, remote):
-    handle = qga(path, "guest-file-open", {"path": remote, "mode": "wb"})["handle"]
+    handle = qga(path, "guest-file-open", {"path": remote, "mode": "wb"})
     try:
         with open(local, "rb") as source:
             while True:

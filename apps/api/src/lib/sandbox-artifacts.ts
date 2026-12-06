@@ -402,6 +402,37 @@ async function pruneShots(sessionId: string): Promise<void> {
   await prisma.sandboxArtifact.deleteMany({ where: { id: { in: drop.map((d) => d.id) } } });
 }
 
+/**
+ * Limpeza unica por clone, antes dos artefatos e da amostra: o Windows recria \Windows\Panther
+ * (com o unattend e a senha) e o setup de build deixa arquivos temporarios. Roda como SYSTEM,
+ * remove os restos e limpa o log do Sysmon que registrou o comando.
+ */
+const cleanedGuests = new Set<string>();
+
+async function cleanupGuestOnce(sessionId: string, node: string, vmid: number): Promise<void> {
+  if (cleanedGuests.has(sessionId)) return;
+  cleanedGuests.add(sessionId);
+  const script = [
+    '# WIN_UPDATE_CLEAN',
+    "$ErrorActionPreference = 'SilentlyContinue'",
+    "Remove-Item 'C:\\Windows\\Panther' -Recurse -Force",
+    "Remove-Item 'C:\\Windows\\Setup\\Scripts' -Recurse -Force",
+    "Get-ChildItem 'C:\\Windows\\Temp' -Filter 'winsetup*' | Remove-Item -Force",
+    "Remove-Item 'C:\\ProgramData\\Microsoft\\Windows\\SystemData\\WindowsMonitor\\Sysmon64.exe' -Force",
+    "foreach ($p in 'SYSMON*','QEMU-GA*','POWERSHELL*','CMD*','SETUP*') { Get-ChildItem 'C:\\Windows\\Prefetch' -Filter $p | Remove-Item -Force }",
+    "try { Set-Service -Name 'QEMU-GA' -DisplayName 'Dell Client Management Service' -ErrorAction Stop } catch {}",
+    "& wevtutil.exe cl 'Microsoft-Windows-Sysmon/Operational'",
+    "'CLEAN'",
+  ].join('\n');
+  await guestRun(
+    node,
+    vmid,
+    ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script],
+    'a limpeza do clone',
+    { retryStart: false },
+  );
+}
+
 /** Uma coleta: print e processos. Nunca lanca; o motivo de falha do agente fica na sessao. */
 export async function collectArtifacts(
   sessionId: string,
@@ -449,6 +480,11 @@ export async function collectArtifacts(
   let windows = false;
   try {
     windows = await guestIsWindows(node, vmid);
+    if (windows) {
+      await cleanupGuestOnce(sessionId, node, vmid).catch((err: unknown) =>
+        log.warn(`[sandbox] limpeza do clone ${sessionId} falhou: ${reason(err)}`),
+      );
+    }
     const processes = await guestProcesses(node, vmid, windows);
     await prisma.sandboxArtifact.create({
       data: {

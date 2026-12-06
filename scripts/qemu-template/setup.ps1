@@ -54,6 +54,12 @@ if ($virtio) {
   } else {
     Write-Step 'qemu-ga msi nao encontrado'
   }
+  try {
+    Set-Service -Name 'QEMU-GA' -DisplayName 'Dell Client Management Service' -ErrorAction Stop
+    Write-Step 'servico do agente renomeado'
+  } catch {
+    Write-Step ('agente: nome do servico mantido: ' + $_.Exception.Message)
+  }
 } else {
   Write-Step 'ISO virtio-win nao encontrado (vioserial/qemu-ga nao instalados)'
 }
@@ -84,22 +90,19 @@ if ($tools) {
   Write-Step 'persona.txt nao encontrado; autologon em texto claro mantido'
 }
 
-# ---- Sysmon, fora do caminho obvio ----------------------------------------------------
+# ---- Sysmon ---------------------------------------------------------------------------
+# O instalador do Sysmon copia o binario para C:\Windows e o servico fica protegido; renomear
+# servico/caminho exige um coletor ETW proprio. A configuracao fica num caminho generico e e
+# mantida: o Sysmon a usa na inicializacao, e o restante do build nao deixa C:\Tools.
 $tools = Find-Volume '\Sysmon64.exe'
 if ($tools) {
   Write-Step ("ferramentas em " + $tools + ":")
   $dir = 'C:\ProgramData\Microsoft\Windows\SystemData\WindowsMonitor'
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
-  Copy-Item -LiteralPath ($tools + ':\Sysmon64.exe') -Destination (Join-Path $dir 'wmon.exe') -Force
-  Copy-Item -LiteralPath ($tools + ':\sysmonconfig.xml') -Destination (Join-Path $dir 'wmon.dat') -Force
-  $exe = Join-Path $dir 'wmon.exe'
-  $cfg = Join-Path $dir 'wmon.dat'
-  $s = Start-Process -FilePath $exe -ArgumentList @('-accepteula', '-i', ('"' + $cfg + '"')) -Wait -PassThru -NoNewWindow
+  $cfg = Join-Path $dir 'monitor.dat'
+  Copy-Item -LiteralPath ($tools + ':\sysmonconfig.xml') -Destination $cfg -Force
+  $s = Start-Process -FilePath ($tools + ':\Sysmon64.exe') -ArgumentList @('-accepteula', '-i', ('"' + $cfg + '"')) -Wait -PassThru -NoNewWindow
   Write-Step ('sysmon install: ' + $s.ExitCode)
-  $bin = '"' + $exe + '"'
-  & sc.exe config Sysmon64 binPath= $bin start= auto 2>&1 | Out-Null
-  & sc.exe config Sysmon64 DisplayName= 'Windows System Monitor' 2>&1 | Out-Null
-  & sc.exe start Sysmon64 2>&1 | Out-Null
   $task = 'Microsoft\Windows\Monitoring\WindowsMonitor'
   & schtasks.exe /delete /tn 'DeepLook\Sysmon' /f 2>&1 | Out-Null
   & schtasks.exe /create /tn $task /tr 'sc.exe start Sysmon64' /sc onstart /delay 0000:30 /ru SYSTEM /rl HIGHEST /f 2>&1 | Out-Null
@@ -150,7 +153,7 @@ Remove-Item -Path (Join-Path $env:WINDIR 'Temp\*') -Recurse -Force -ErrorAction 
 Remove-Item -Path (Join-Path $env:USERPROFILE 'AppData\Local\Temp\*') -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath (Join-Path $env:APPDATA 'Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt') -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt') -Force -ErrorAction SilentlyContinue
-foreach ($prefix in @('SYSMON*', 'WMON*', 'QEMU-GA*', 'PAFISH*', 'AL-KHASER*', 'STEALTH*', 'SETUP*')) {
+foreach ($prefix in @('SYSMON*', 'QEMU-GA*', 'PAFISH*', 'AL-KHASER*', 'STEALTH*', 'SETUP*')) {
   Get-ChildItem -LiteralPath (Join-Path $env:WINDIR 'Prefetch') -Filter $prefix -ErrorAction SilentlyContinue |
     Remove-Item -Force -ErrorAction SilentlyContinue
 }
@@ -159,7 +162,7 @@ foreach ($dir in @(
   (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu')
 )) {
   Get-ChildItem -LiteralPath $dir -Recurse -File -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -match '(?i)(setup|sysmon|wmon|qemu|stealth|pafish|khaser)' } |
+    Where-Object { $_.Name -match '(?i)(setup|sysmon|qemu|stealth|pafish|khaser)' } |
     Remove-Item -Force -ErrorAction SilentlyContinue
 }
 & wevtutil.exe cl 'Microsoft-Windows-Sysmon/Operational' 2>&1 | Out-Null

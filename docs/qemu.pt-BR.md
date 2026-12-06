@@ -152,7 +152,9 @@ Copie os dois para `data/qemu/templates/` (`windows.qcow2` e `OVMF_VARS.fd`). O 
 - sobe o ISO do Windows com UEFI e um `autounattend.xml` (GPT/EFI, conta da persona, autologon,
   sem OOBE);
 - instala o driver VirtIO serial e o QGA a partir do ISO virtio-win;
-- instala o Sysmon num caminho e nome de exibição genéricos, sem tarefa agendada nem `.bat`;
+- instala o Sysmon pelo ISO de ferramentas e mantém a configuração num caminho genérico; o
+  serviço/driver e o `C:\Windows\Sysmon64.exe` continuam (remover essa assinatura exige um coletor
+  ETW próprio), mas `C:\Tools` e o `.bat` somem;
 - move a senha do autologon para o segredo LSA, desliga Windows Update, tempo real/submissão do
   Defender e hibernação, e remove logs do build, sobras do unattend, ferramentas, entradas de
   Prefetch e o log do Sysmon;
@@ -193,7 +195,7 @@ registra um aviso. Arquivos do construtor em `scripts/qemu-template/`:
 | `autounattend.xml` | Windows Setup: UEFI/GPT, chave, conta da persona, autologon, primeiro logon |
 | `persona.env`      | usuário, hostname, organização, locale e fuso do guest                      |
 | `setup.ps1`        | instala QGA/Sysmon, configura o autologon LSA, limpa os rastros e reinicia  |
-| `sysmonconfig.xml` | configuração do Sysmon (o executável fica num caminho genérico)             |
+| `sysmonconfig.xml` | configuração do Sysmon, copiada para um caminho genérico e carregada pelo serviço |
 | `qga-wait.py`      | espera o QGA e a sentinela, apaga a sentinela e limpa o log do Sysmon       |
 | `qmp-key.py` | martela uma tecla para o ISO do Windows bootar do CD no primeiro boot |
 

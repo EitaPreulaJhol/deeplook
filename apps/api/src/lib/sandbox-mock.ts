@@ -41,7 +41,7 @@ let agentRuns = 0;
 /** O que cada execucao do agente pediu (pid -> tipo), para o exec-status responder certo. */
 const agentJobs = new Map<
   number,
-  'processes' | 'sysmon' | 'probe' | 'autorun' | 'memdump' | 'memread' | 'memclean'
+  'processes' | 'sysmon' | 'probe' | 'autorun' | 'memdump' | 'memread' | 'memclean' | 'clean'
 >();
 /** O script de cada execucao do agente (o dump de memoria le o deslocamento dele). */
 const agentScripts = new Map<number, string>();
@@ -355,8 +355,11 @@ export async function controlMock(
       // Sysmon ou a leitura dele).
       const encoded = command.includes('-EncodedCommand') ? command.at(-1) : null;
       const script = encoded ? Buffer.from(encoded, 'base64').toString('utf16le') : '';
+      const raw = command.at(-1) ?? '';
       const kind = !encoded
-        ? 'processes'
+        ? raw.includes('WIN_UPDATE_CLEAN')
+          ? 'clean'
+          : 'processes'
         : script.includes('WIN_UPDATE_MEMDUMP')
           ? 'memdump'
           : script.includes('WIN_UPDATE_MEMREAD')
@@ -402,6 +405,9 @@ export async function controlMock(
       const len = Number(m?.[2] ?? 0);
       const part = (mockMemory.gz ?? Buffer.alloc(0)).subarray(off, off + len);
       return { exited: 1, exitcode: 0, 'out-data': `${part.toString('base64')}\r\n` };
+    }
+    if (rest.startsWith('/agent/exec-status') && agentJobs.get(execPid) === 'clean') {
+      return { exited: 1, exitcode: 0, 'out-data': 'CLEAN' };
     }
     if (rest.startsWith('/agent/exec-status') && agentJobs.get(execPid) === 'memclean') {
       mockMemory.cleaned.push(agentScripts.get(execPid) ?? '');

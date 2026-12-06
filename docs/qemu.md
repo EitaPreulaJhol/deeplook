@@ -152,7 +152,9 @@ Copy both to `data/qemu/templates/` (`windows.qcow2` and `OVMF_VARS.fd`). The bu
 - boots the Windows ISO with UEFI and an `autounattend.xml` (GPT/EFI, local persona account,
   autologon, no OOBE);
 - installs the VirtIO serial driver and the QGA from the virtio-win ISO;
-- installs Sysmon under a generic path and display name, with no scheduled task or `.bat`;
+- installs Sysmon from the tools ISO and keeps the configuration under a generic path; the Sysmon
+  service/driver and `C:\Windows\Sysmon64.exe` remain (a custom ETW collector is required to remove
+  that signature), but `C:\Tools` and the `.bat` are gone;
 - moves the autologon password to the LSA secret, disables Windows Update, Defender
   real-time/sample submission and hibernation, and removes the build logs, unattended leftovers,
   tools, Prefetch entries and Sysmon log;
@@ -194,7 +196,7 @@ warning. The builder files are in `scripts/qemu-template/`:
 | `autounattend.xml` | Windows Setup: UEFI/GPT, product key, persona account, autologon, first logon      |
 | `persona.env`      | user, hostname, organization, locale and timezone of the guest                     |
 | `setup.ps1`        | installs QGA/Sysmon, configures LSA autologon, cleans the build traces and reboots |
-| `sysmonconfig.xml` | Sysmon configuration (the executable is installed under a generic path)            |
+| `sysmonconfig.xml` | Sysmon configuration, copied to a generic path and loaded by the service                              |
 | `qga-wait.py`      | waits for QGA and the sentinel, deletes the sentinel and clears the Sysmon log     |
 | `qmp-key.py` | presses a key so the Windows ISO boots from CD on the first boot |
 

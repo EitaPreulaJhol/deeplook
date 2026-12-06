@@ -998,6 +998,11 @@ export const DATA_EN: readonly (readonly [pt: string, en: string])[] = [
   ],
   ['o agente da VM falhou: {0}', 'the VM agent failed: {0}'],
   [
+    "try { Set-Service -Name 'QEMU-GA' -DisplayName 'Dell Client Management Service' -ErrorAction Stop } catch {}",
+    "try { Set-Service -Name 'QEMU-GA' -DisplayName 'Dell Client Management Service' -ErrorAction Stop } catch {}",
+  ],
+  ['a limpeza do clone', 'the clone cleanup'],
+  [
     'não há sessão interativa logada na VM para executar a amostra',
     'no interactive session is logged in to the VM to run the sample',
   ],
