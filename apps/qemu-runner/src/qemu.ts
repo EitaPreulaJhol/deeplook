@@ -61,6 +61,14 @@ export interface Vm {
   storage?: 'ide' | 'nvme';
   nvmeIntel?: boolean;
   nvmeModel?: string;
+  machine?: string;
+  cpuModel?: string;
+  cpuFlags?: string;
+  cpuCores?: number;
+  cpuThreads?: number;
+  diskModel?: string;
+  macPrefix?: string;
+  smbios?: string;
   cpus: number;
   memoryMb: number;
   vncPassword: string;
@@ -160,6 +168,14 @@ export class QemuRunner {
       vm.dir = join(config.vmDir, String(vm.vmid));
       vm.disk = join(vm.dir, 'disk.qcow2');
       vm.varsFile = vm.varsFile ? join(vm.dir, 'OVMF_VARS.fd') : null;
+      vm.machine ??= config.machine;
+      vm.cpuModel ??= config.cpuModel;
+      vm.cpuFlags ??= config.cpuFlags;
+      vm.cpuCores ??= config.cpuCores || vm.cpus;
+      vm.cpuThreads ??= config.cpuThreads || 1;
+      vm.diskModel ??= config.diskModel;
+      vm.macPrefix ??= config.macPrefix;
+      vm.smbios ??= config.smbios;
       vm.status = isAlive(vm.pid) ? 'running' : 'stopped';
       if (vm.status === 'stopped') {
         vm.pid = null;
@@ -261,16 +277,27 @@ export class QemuRunner {
   }
 
   private qemuArgs(vm: Vm): string[] {
+    const machine = vm.machine ?? config.machine;
+    const cpuModel = vm.cpuModel ?? config.cpuModel;
+    const cpuFlags = vm.cpuFlags ?? config.cpuFlags;
+    const smbios = vm.smbios ?? config.smbios;
+    const cpus = vm.cpus || config.cpus;
+    let cores = vm.cpuCores || config.cpuCores || cpus;
+    let threads = vm.cpuThreads || config.cpuThreads || 1;
+    if (cores * threads !== cpus) {
+      cores = cpus;
+      threads = 1;
+    }
     const args: string[] = [
       '-nodefaults',
       '-name',
       `${vm.name},process=qemu-${vm.vmid}`,
       '-machine',
-      `${config.machine},accel=kvm,smm=on,vmport=off`,
+      `${machine},accel=kvm,smm=on,vmport=off`,
       '-cpu',
-      config.cpuFlags ? `${config.cpuModel},${config.cpuFlags}` : config.cpuModel,
+      cpuFlags ? `${cpuModel},${cpuFlags}` : cpuModel,
       '-smp',
-      `${vm.cpus},sockets=1,cores=${vm.cpus},threads=1`,
+      `${cpus},sockets=1,cores=${cores},threads=${threads}`,
       '-m',
       String(vm.memoryMb),
       '-uuid',
@@ -319,7 +346,7 @@ export class QemuRunner {
           ]
         : [
             '-device',
-            `ide-hd,drive=disk0,bus=ide.0,model=${config.diskModel},serial=${vm.diskSerial}`,
+            `ide-hd,drive=disk0,bus=ide.0,model=${vm.diskModel ?? config.diskModel},serial=${vm.diskSerial}`,
           ]),
     ];
 
@@ -359,7 +386,7 @@ export class QemuRunner {
         'on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny',
       );
     }
-    for (const entry of config.smbios
+    for (const entry of smbios
       .split(';')
       .map((s) => s.trim())
       .filter(Boolean)) {
@@ -415,20 +442,58 @@ export class QemuRunner {
     let storage: 'ide' | 'nvme' = 'ide';
     let nvmeIntel = true;
     let nvmeModel = 'INTEL SSDPEKKW512G7';
+    let machine = config.machine;
+    let cpuModel = config.cpuModel;
+    let cpuFlags = config.cpuFlags;
+    let cpus = config.cpus;
+    let cpuCores = config.cpuCores || config.cpus;
+    let cpuThreads = config.cpuThreads || 1;
+    let memoryMb = config.memoryMb;
+    let diskModel = config.diskModel;
+    let macPrefix = config.macPrefix;
+    let smbios = config.smbios;
     if (profile) {
       try {
         const meta = JSON.parse(
           await readFile(join(config.templatesDir, profile, 'profile.json'), 'utf8'),
-        ) as { storage?: string; nvmeIntel?: boolean; nvmeModel?: string };
+        ) as {
+          storage?: string;
+          nvmeIntel?: boolean;
+          nvmeModel?: string;
+          machine?: string;
+          cpuModel?: string;
+          cpuFlags?: string;
+          cpus?: number;
+          cpuCores?: number;
+          cpuThreads?: number;
+          memoryMb?: number;
+          diskModel?: string;
+          macPrefix?: string;
+          smbios?: string;
+        };
         if (meta.storage === 'nvme') storage = 'nvme';
         if (meta.nvmeIntel === false) nvmeIntel = false;
         if (meta.nvmeModel) nvmeModel = meta.nvmeModel;
+        if (meta.machine) machine = meta.machine;
+        if (meta.cpuModel) cpuModel = meta.cpuModel;
+        if (meta.cpuFlags !== undefined) cpuFlags = meta.cpuFlags;
+        if (Number(meta.cpus) > 0) cpus = Number(meta.cpus);
+        if (Number(meta.cpuCores) > 0) cpuCores = Number(meta.cpuCores);
+        if (Number(meta.cpuThreads) > 0) cpuThreads = Number(meta.cpuThreads);
+        if (Number(meta.memoryMb) > 0) memoryMb = Number(meta.memoryMb);
+        if (meta.diskModel) diskModel = meta.diskModel;
+        if (meta.macPrefix) macPrefix = meta.macPrefix;
+        if (meta.smbios) smbios = meta.smbios;
       } catch {
-        /* perfil antigo/sem metadata: IDE */
+        /* perfil antigo/sem metadata: usa configuracao global */
       }
     }
+    if (cpuCores * cpuThreads !== cpus) {
+      cpuCores = cpus;
+      cpuThreads = 1;
+    }
 
-    const mac = randomMac(config.macPrefix);
+    const mac = randomMac(macPrefix);
     const vm: Vm = {
       vmid,
       name: name || `deeplook-${vmid}`,
@@ -444,8 +509,16 @@ export class QemuRunner {
       storage,
       nvmeIntel,
       nvmeModel,
-      cpus: config.cpus,
-      memoryMb: config.memoryMb,
+      machine,
+      cpuModel,
+      cpuFlags,
+      cpuCores,
+      cpuThreads,
+      diskModel,
+      macPrefix,
+      smbios,
+      cpus,
+      memoryMb,
       vncPassword: vncPassword(),
       vncTicket: null,
       vncPort: 5900 + (vmid % 1000),

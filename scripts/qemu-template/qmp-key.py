@@ -40,8 +40,13 @@ def main():
     message_id = 2
     while time.time() < end:
         payload = {
-            "execute": "send-key",
-            "arguments": {"keys": [{"type": "qcode", "data": args.key}]},
+            "execute": "input-send-event",
+            "arguments": {
+                "events": [
+                    {"type": "key", "data": {"down": True, "key": {"type": "qcode", "data": args.key}}},
+                    {"type": "key", "data": {"down": False, "key": {"type": "qcode", "data": args.key}}},
+                ]
+            },
             "id": message_id,
         }
         message_id += 1

@@ -226,7 +226,7 @@ if [[ "$INSTALL" -eq 1 ]]; then
   if [[ "$(id -u)" -eq 0 ]]; then
     chown 1000:1000 "$TEMPLATE_DIR/windows.qcow2" "$TEMPLATE_DIR/OVMF_VARS.fd"
   fi
-  python3 - "$TEMPLATE_DIR/profile.json" "$PROFILE_ID" "${QEMU_STORAGE:-ide}" "${QEMU_NVME_ID:-intel}" "${QEMU_NVME_MODEL:-INTEL SSDPEKKW512G7}" "${QEMU_CHIPSET:-q35}" <<'PYJSON'
+  python3 - "$TEMPLATE_DIR/profile.json" "$PROFILE_ID" "${QEMU_STORAGE:-ide}" "${QEMU_NVME_ID:-intel}" "${QEMU_NVME_MODEL:-INTEL SSDPEKKW512G7}" "${QEMU_CHIPSET:-q35}" "${QEMU_MACHINE:-q35}" "${QEMU_CPU_MODEL:-host}" "${QEMU_CPU_FLAGS--hypervisor,kvm=off}" "${QEMU_CPUS:-8}" "${QEMU_CPU_CORES:-${QEMU_CPUS:-8}}" "${QEMU_CPU_THREADS:-1}" "${QEMU_MEMORY_MB:-4096}" "${QEMU_DISK_MODEL:-Samsung SSD 870 EVO 500GB}" "${QEMU_MAC_PREFIX:-B8:2A:72}" "${SMBIOS:-}" <<'PYJSON'
 import json
 import sys
 from pathlib import Path
@@ -236,6 +236,16 @@ Path(sys.argv[1]).write_text(json.dumps({
     'nvmeIntel': sys.argv[4] == 'intel',
     'nvmeModel': sys.argv[5],
     'chipset': sys.argv[6],
+    'machine': sys.argv[7],
+    'cpuModel': sys.argv[8],
+    'cpuFlags': sys.argv[9],
+    'cpus': int(sys.argv[10]),
+    'cpuCores': int(sys.argv[11]),
+    'cpuThreads': int(sys.argv[12]),
+    'memoryMb': int(sys.argv[13]),
+    'diskModel': sys.argv[14],
+    'macPrefix': sys.argv[15],
+    'smbios': sys.argv[16],
 }, indent=2) + '\n')
 PYJSON
   if [[ "$(id -u)" -eq 0 ]]; then
@@ -253,6 +263,8 @@ if [[ "$ENABLE" -eq 1 ]]; then
   export BOOTSTRAP_RUNNER_PASSWORD="$RUNNER_PASSWORD"
   export BOOTSTRAP_QEMU_SMBIOS="${SMBIOS:-}"
   export BOOTSTRAP_QEMU_CPUS="${QEMU_CPUS:-8}"
+  export BOOTSTRAP_QEMU_CPU_CORES="${QEMU_CPU_CORES:-${QEMU_CPUS:-8}}"
+  export BOOTSTRAP_QEMU_CPU_THREADS="${QEMU_CPU_THREADS:-1}"
   export BOOTSTRAP_QEMU_MEMORY="${QEMU_MEMORY_MB:-4096}"
   export BOOTSTRAP_QEMU_MAC="${QEMU_MAC_PREFIX:-B8:2A:72}"
   export BOOTSTRAP_QEMU_DISK="${QEMU_DISK_MODEL:-Samsung SSD 870 EVO 500GB}"
@@ -278,6 +290,8 @@ updates = {
     'QEMU_TEMPLATE_PATH': '/var/lib/deeplook/templates/' + os.environ['PROFILE_ID'] + '/windows.qcow2',
     'QEMU_TEMPLATE_VARS': '/var/lib/deeplook/templates/' + os.environ['PROFILE_ID'] + '/OVMF_VARS.fd',
     'QEMU_CPUS': os.environ['BOOTSTRAP_QEMU_CPUS'],
+    'QEMU_CPU_CORES': os.environ['BOOTSTRAP_QEMU_CPU_CORES'],
+    'QEMU_CPU_THREADS': os.environ['BOOTSTRAP_QEMU_CPU_THREADS'],
     'QEMU_MEMORY_MB': os.environ['BOOTSTRAP_QEMU_MEMORY'],
     'QEMU_SMBIOS': os.environ['BOOTSTRAP_QEMU_SMBIOS'],
     'QEMU_MAC_PREFIX': os.environ['BOOTSTRAP_QEMU_MAC'],

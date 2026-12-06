@@ -44,6 +44,8 @@ OVMF_VARS="${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}"
 CPU="${QEMU_CPU_MODEL:-${CPU:-host}}"
 CPU_FLAGS="${QEMU_CPU_FLAGS:-${CPU_FLAGS--hypervisor,kvm=off}}"
 CPUS="${QEMU_CPUS:-8}"
+CPU_CORES="${QEMU_CPU_CORES:-$CPUS}"
+CPU_THREADS="${QEMU_CPU_THREADS:-1}"
 MEMORY_MB="${QEMU_MEMORY_MB:-4096}"
 MACHINE="${QEMU_MACHINE:-q35}"
 MAC_PREFIX="${QEMU_MAC_PREFIX:-B8:2A:72}"
@@ -92,6 +94,24 @@ if [[ "${FORCE:-0}" == "1" && -d "$BUILD_DIR" ]]; then
   rm -rf "$BUILD_DIR"
 fi
 mkdir -p "$BUILD_DIR/tools" "$OUT_DIR"
+
+# O boot manager do ISO pergunta "Press any key" no primeiro boot. A imagem El Torito
+# efisys_noprompt.bin do proprio ISO evita o prompt; o ISO original fica intocado.
+PATCHED_ISO="$BUILD_DIR/windows-noprompt.iso"
+if [[ ! -f "$PATCHED_ISO" ]]; then
+  NOPROMPT_DIR="$BUILD_DIR/efi-noprompt"
+  mkdir -p "$NOPROMPT_DIR"
+  if 7z x -y -o"$NOPROMPT_DIR" "$WIN_ISO" 'efi/microsoft/boot/efisys_noprompt.bin' >/dev/null 2>&1; then
+    echo "[1/5] preparando copia do ISO sem o prompt de CD"
+    cp --reflink=auto "$WIN_ISO" "$PATCHED_ISO"
+    python3 "$HERE/patch-windows-iso.py" "$PATCHED_ISO" \
+      "$NOPROMPT_DIR/efi/microsoft/boot/efisys_noprompt.bin"
+  else
+    echo "[1/5] ISO sem efisys_noprompt.bin; mantendo o boot com tecla"
+    PATCHED_ISO="$WIN_ISO"
+  fi
+fi
+WIN_ISO="$PATCHED_ISO"
 
 TOOLS_ISO="$BUILD_DIR/tools.iso"
 DISK="$BUILD_DIR/disk.qcow2"
@@ -165,7 +185,7 @@ ARGS=(
   -name "winbuild-${PROFILE_ID},process=winbuild-${PROFILE_ID}"
   -machine "${MACHINE},accel=kvm,smm=on,vmport=off"
   -cpu "$CPU_ARG"
-  -smp "${CPUS},sockets=1,cores=${CPUS},threads=1"
+  -smp "${CPUS},sockets=1,cores=${CPU_CORES},threads=${CPU_THREADS}"
   -m "$MEMORY_MB"
   -uuid "$UUID"
   -rtc base=localtime,clock=host,driftfix=slew

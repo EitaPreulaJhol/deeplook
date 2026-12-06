@@ -1,0 +1,10 @@
+--- a/target/i386/cpu.c
++++ b/target/i386/cpu.c
+@@ -4346,7 +4346,7 @@ static const X86CPUDefinition builtin_x86_defs[] = {
+         .features[FEAT_VMX_VMFUNC] = MSR_VMX_VMFUNC_EPT_SWITCHING,
+         .xlevel = 0x80000008,
+-        .model_id = "Intel Core Processor (Haswell)",
++        .model_id = "Intel(R) Core(TM) i7-4770 CPU @ 3.40GHz",
+         .versions = (X86CPUVersionDefinition[]) {
+             { .version = 1 },
+             {

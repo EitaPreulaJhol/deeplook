@@ -170,12 +170,19 @@ O bootstrap constrói `data/qemu/build/<profile>/out`, instala
 | `hp-z440` | HP Z440 Workstation / Xeon E5-2667 v4 | validado |
 | `lenovo-p510` | Lenovo ThinkStation P510 / Xeon E5-2667 v4 | validado |
 | `dell-q35-nvme` | Dell Precision 5810 / Q35 / NVMe Intel | validado |
+| `dell-optiplex-9020` | Dell OptiPlex 9020 / Core i7-4770 / Q87 | validado (padrão) |
+| `hp-elitedesk-800-g1` | HP EliteDesk 800 G1 SFF / Core i7-4770 | catálogo; construir sob demanda |
+| `lenovo-thinkcentre-m93p` | Lenovo ThinkCentre M93p / Core i7-4770 | catálogo; construir sob demanda |
 
 O perfil no `.env` é o padrão; o diálogo de início lista os templates instalados e permite escolher
 outro perfil para um ambiente (`profile` no `POST /api/entries/:id/sandbox`). Vários templates podem
 coexistir. O chipset do QEMU continua Q35/ICH9 em todos os perfis: SMBIOS sozinho não transforma Q35 em
 C612/X99. O perfil `dell-q35-nvme` usa um controlador NVMe com ID Intel e subsystem Dell; o
 C612+NVMe foi tentado separadamente, mas o ID da host bridge C612 continua bloqueando o boot (9.1).
+Os perfis consumer usam o modelo `Haswell` do QEMU com a brand CPUID trocada para Core i7-4770; o
+template `dell-optiplex-9020` foi construído e inicializado com 4c/8t e 8 GB. As identidades HP/Lenovo
+consumer ficam no catálogo até serem construídas; templates antigos precisam de rebuild (ou
+`profile.json` atualizado) para usar os metadados por perfil.
 
 ### 3.1 Construtor unattended
 
@@ -188,6 +195,11 @@ VIRTIO_ISO=/caminho/virtio-win-0.1.271.iso \
 BUILD_DIR=/tmp/winbuild \
 ./scripts/qemu-template/build-windows.sh
 ```
+
+Para mídia Windows UEFI o builder copia o ISO localmente e troca o `efisys.bin` escondido do El
+Torito pelo `efisys_noprompt.bin` da própria mídia, eliminando a espera por tecla no prompt
+"Press any key". Também dá ao container de build mais RAM que o guest
+(`SANDBOX_BUILD_MEM_LIMIT`, padrão `12g`); o perfil consumer usa 8 GB. O ISO original não é alterado.
 
 Saída:
 
@@ -349,6 +361,7 @@ por ele. Não coloque o runner na rede `deeplook` ou na rede do host só para da
 | `QEMU_TEMPLATE_VARS` | NVRAM OVMF do template dentro do runner | `/var/lib/deeplook/templates/OVMF_VARS.fd` |
 | `QEMU_DATA_DIR` | Pasta do host montada em `/var/lib/deeplook` | `./data/qemu` |
 | `QEMU_CPUS` / `QEMU_MEMORY_MB` | vCPU e RAM por ambiente | `8` / `4096` |
+| `QEMU_CPU_CORES` / `QEMU_CPU_THREADS` | Topologia opcional; `8` + `4`/`2` = 4c/8t | vazio / vazio |
 | `QEMU_RUNNER_MEM_LIMIT` | Limite de memória do container do runner (todas as VMs) | `24g` |
 | `QEMU_CAPTURE` | pcap por ambiente com `filter-dump` | `true` |
 | `QEMU_ALLOW_EGRESS` | Remove o `restrict=on` do slirp (seção 6) | `false` |

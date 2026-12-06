@@ -64,6 +64,9 @@ export const config = {
   /** Flags extras do -cpu, separadas por virgula. */
   cpuFlags: text('QEMU_CPU_FLAGS', ''),
   cpus: integer('QEMU_CPUS', 8, 1, 64),
+  /** Topologia opcional; 0 = um core por vCPU. */
+  cpuCores: integer('QEMU_CPU_CORES', 0, 0, 64),
+  cpuThreads: integer('QEMU_CPU_THREADS', 0, 0, 2),
   memoryMb: integer('QEMU_MEMORY_MB', 4096, 256, 262144),
   diskModel: text('QEMU_DISK_MODEL', 'Samsung SSD 870 EVO 500GB'),
   macPrefix: text('QEMU_MAC_PREFIX', 'B8:2A:72'),

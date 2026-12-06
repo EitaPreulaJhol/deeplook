@@ -170,12 +170,22 @@ The bootstrap builds `data/qemu/build/<profile>/out`, installs
 | `hp-z440` | HP Z440 Workstation / Xeon E5-2667 v4 | validated |
 | `lenovo-p510` | Lenovo ThinkStation P510 / Xeon E5-2667 v4 | validated |
 | `dell-q35-nvme` | Dell Precision 5810 / Q35 / Intel NVMe | validated |
+| `dell-optiplex-9020` | Dell OptiPlex 9020 / Core i7-4770 / Q87 | validated (default) |
+| `hp-elitedesk-800-g1` | HP EliteDesk 800 G1 SFF / Core i7-4770 | catalog; build on request |
+| `lenovo-thinkcentre-m93p` | Lenovo ThinkCentre M93p / Core i7-4770 | catalog; build on request |
 
 The profile in `.env` is the default; the launch dialog lists the installed templates and can pick
 another profile for one environment (`profile` field in `POST /api/entries/:id/sandbox`). Several
-templates can coexist. The QEMU chipset remains Q35/ICH9 for every profile: SMBIOS alone does not turn Q35 into C612/X99.
+templates can coexist. Runtime profile metadata (`templates/<id>/profile.json`) carries CPU model,
+topology, memory, SMBIOS and disk/NVMe identity, so a single environment can select a different
+installed profile without changing the runner's `.env`. The QEMU chipset remains Q35/ICH9 for every
+profile: SMBIOS alone does not turn Q35 into C612/X99.
 The `dell-q35-nvme` profile uses an Intel-ID NVMe controller with a Dell subsystem; C612+NVMe was
-tried separately, but the C612 host bridge ID remains a boot blocker (see 9.1).
+tried separately, but the C612 host bridge ID remains a boot blocker (see 9.1). The consumer
+profiles use QEMU's `Haswell` CPU model with the CPUID brand patched to Core i7-4770; the
+`dell-optiplex-9020` template was built and booted with 4c/8t and 8 GB. The HP/Lenovo consumer
+identities are catalog entries until built; like the other pre-existing templates, older templates
+need a rebuild (or refreshed `profile.json`) to use the per-profile runtime metadata.
 
 ### 3.1 Unattended builder
 
@@ -188,6 +198,12 @@ VIRTIO_ISO=/path/to/virtio-win-0.1.271.iso \
 BUILD_DIR=/tmp/winbuild \
 ./scripts/qemu-template/build-windows.sh
 ```
+
+For UEFI Windows media the builder copies the ISO locally and replaces the hidden El Torito
+`efisys.bin` with the media's own `efisys_noprompt.bin`, so setup does not wait for a key at the
+"Press any key" prompt. It also gives the builder container more RAM than the guest
+(`SANDBOX_BUILD_MEM_LIMIT`, default `12g`); the consumer profile uses 8 GB. The original ISO is
+never modified.
 
 Output:
 
@@ -354,6 +370,7 @@ container on a separate network and route the runner through it. Do not put the 
 | `QEMU_TEMPLATE_VARS` | Template OVMF NVRAM inside the runner | `/var/lib/deeplook/templates/OVMF_VARS.fd` |
 | `QEMU_DATA_DIR` | Host directory mounted at `/var/lib/deeplook` | `./data/qemu` |
 | `QEMU_CPUS` / `QEMU_MEMORY_MB` | vCPU and RAM per environment | `8` / `4096` |
+| `QEMU_CPU_CORES` / `QEMU_CPU_THREADS` | Optional topology; `8` + `4`/`2` = 4c/8t | empty / empty |
 | `QEMU_RUNNER_MEM_LIMIT` | Memory limit of the runner container (all VMs) | `24g` |
 | `QEMU_CAPTURE` | `filter-dump` pcap per environment | `true` |
 | `QEMU_ALLOW_EGRESS` | Remove slirp `restrict=on` (see section 6) | `false` |
