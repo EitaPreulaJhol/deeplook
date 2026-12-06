@@ -61,7 +61,7 @@ export const config = {
   cpuModel: text('QEMU_CPU_MODEL', 'host'),
   /** Flags extras do -cpu, separadas por virgula. */
   cpuFlags: text('QEMU_CPU_FLAGS', ''),
-  cpus: integer('QEMU_CPUS', 4, 1, 64),
+  cpus: integer('QEMU_CPUS', 8, 1, 64),
   memoryMb: integer('QEMU_MEMORY_MB', 4096, 256, 262144),
   diskModel: text('QEMU_DISK_MODEL', 'Samsung SSD 870 EVO 500GB'),
   macPrefix: text('QEMU_MAC_PREFIX', 'B8:2A:72'),
@@ -91,7 +91,10 @@ export const config = {
   maxIsoMb: integer('QEMU_MAX_ISO_MB', 1024, 1, 65536),
   /** SMBIOS opcional: string com os argumentos -smbios, ex.: "type=1,manufacturer=Dell Inc.".
    *  Separar por ponto e virgula evita ambiguidade com as virgulas do proprio -smbios. */
-  smbios: text('QEMU_SMBIOS', ''),
+  smbios: text(
+    'QEMU_SMBIOS',
+    'type=0,vendor=Dell Inc.,version=A34,date=05/13/2020;type=1,manufacturer=Dell Inc.,product=Precision Tower 5810,version=1.0,serial=4F2KJ53,sku=0A1B,family=Precision;type=2,manufacturer=Dell Inc.,product=0H4X6N,version=A01,serial=4F2KJ53;type=3,manufacturer=Dell Inc.,version=1.0,serial=4F2KJ53,asset=0A1B;type=4,sock_pfx=CPU0,manufacturer=Intel(R) Corporation,version=Intel(R) Xeon(R) CPU E5-2667 v4 @ 3.20GHz,serial=Not Specified,asset=Not Specified,part=Not Specified,max-speed=3200,current-speed=3200;type=11,value=Dell System;type=17,loc_pfx=DIMM,manufacturer=Samsung,serial=12345678,asset=Not Specified,part=M378A2K43CB1-CTD,speed=2400',
+  ),
   uuidPrefix: text('QEMU_UUID_PREFIX', ''),
 };
 

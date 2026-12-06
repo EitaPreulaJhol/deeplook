@@ -4,10 +4,11 @@ These patches are applied to a pinned QEMU source in `apps/qemu-runner/Dockerfil
 deliberately small and readable; the rest of the realism comes from the template, `QEMU_SMBIOS`,
 `QEMU_CPU_FLAGS` and the device choices (AHCI, e1000e, no VirtIO disk/net).
 
-| Patch                         | What it changes                                                 |
-| ----------------------------- | --------------------------------------------------------------- |
-| `0001-acpi-oem-ids.patch`     | ACPI OEM ID / OEM table ID from `BOCHS`/`BXPC` to `DELL`/`CBX3` |
-| `0002-hide-fw-cfg-acpi.patch` | Stops exposing the `QEMU0002` fw_cfg ACPI device in the DSDT    |
+| Patch                         | What it changes                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------ |
+| `0001-acpi-oem-ids.patch`     | ACPI OEM ID / OEM table ID from `BOCHS`/`BXPC` to `DELL`/`CBX3`                      |
+| `0002-hide-fw-cfg-acpi.patch` | Stops exposing the `QEMU0002` fw_cfg ACPI device in the DSDT                         |
+| `0003-usb-identity.patch`     | USB HID IDs/strings become Logitech; NEC xHCI becomes Intel C612 with Dell subsystem |
 
 The VGA IDs are intentionally **not** patched: changing them to Intel/Matrox made Windows fail to
 initialize the display in this template. The VGA remains `1234:1111` until a custom VGA
@@ -17,7 +18,8 @@ What is **not** patched (and remains a detection surface):
 
 - SeaBIOS/SeaVGABIOS/OVMF strings and boot logo.
 - QEMU VGA BIOS (`vgabios-stdvga.bin`) strings.
-- All QEMU PCI IDs, including the VGA `1234:1111` (kept stock so Windows initializes the display).
+- The VGA `1234:1111` (kept stock so Windows initializes the display); the USB xHCI is now
+  `8086:8d31` and the HID devices use Logitech IDs.
 - Timing (`RDTSC`/KVM exits), CPUID leaves other than the hypervisor bit/vendor exposed by
   `-cpu host,-hypervisor,kvm=off`.
 - QGA (VirtIO serial + service) and Sysmon; they are required for the artifacts.

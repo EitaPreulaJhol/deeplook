@@ -83,7 +83,8 @@ validate the application with Strix. Thank you ❤️.
   read-only CD-ROM, the QEMU guest agent for processes/Sysmon/autorun, VNC for the console and
   `filter-dump` for the pcap. The image builds **QEMU 11.1.4, SeaVGABIOS and OVMF/EDK2 from source**
   with a small stealth patch set (ACPI IDs, `QEMU0002` removal, neutral VBE strings, Dell firmware
-  PCDs and a black boot logo) and runs with `-cpu host,-hypervisor,kvm=off`. The runner exposes a
+  PCDs, USB HID/xHCI identities and a black boot logo) and runs with
+  `-cpu host,-hypervisor,kvm=off`. The runner exposes a
   small control API used by the existing sandbox integration, so console, artifacts and cleanup do
   not need a second control plane. For a new deployment, `./scripts/sandbox-bootstrap.sh` builds,
   validates and installs the template from `SANDBOX_WINDOWS_ISO`/`SANDBOX_VIRTIO_ISO`. See the
@@ -1751,7 +1752,7 @@ COOKIE_SECURE=true
 | `QEMU_NODE` / `QEMU_TEMPLATE_VMID` | Logical node and template VMID in the control API | `qemu` / `1000` |
 | `QEMU_TEMPLATE_PATH` / `QEMU_TEMPLATE_VARS` | Template qcow2 and OVMF NVRAM inside the runner | `/var/lib/deeplook/templates/windows.qcow2` / `.../OVMF_VARS.fd` |
 | `QEMU_DATA_DIR` | Host directory mounted at `/var/lib/deeplook` | `./data/qemu` |
-| `QEMU_CPUS` / `QEMU_MEMORY_MB` / `QEMU_RUNNER_MEM_LIMIT` | vCPU, RAM per environment and container memory limit | `4` / `4096` / `24g` |
+| `QEMU_CPUS` / `QEMU_MEMORY_MB` / `QEMU_RUNNER_MEM_LIMIT` | vCPU, RAM per environment and container memory limit | `8` / `4096` / `24g` |
 | `QEMU_CAPTURE` / `SANDBOX_CAPTURE_MODE` | pcap from QEMU's filter-dump (`auto`, `qemu`, `mikrotik`, `off`) | `true` / `auto` |
 | `QEMU_ALLOW_EGRESS` | Remove slirp `restrict=on` (default: no host/LAN/Internet from the guest) | `false` |
 | `QEMU_UEFI` / `QEMU_TPM` | OVMF and swtpm (Windows 11) | `true` / `false` |

@@ -1,0 +1,110 @@
+--- a/hw/usb/dev-hid.c
++++ b/hw/usb/dev-hid.c
+@@ -63,17 +63,17 @@
+ };
+ 
+ static const USBDescStrings desc_strings = {
+-    [STR_MANUFACTURER]     = "QEMU",
+-    [STR_PRODUCT_MOUSE]    = "QEMU USB Mouse",
+-    [STR_PRODUCT_TABLET]   = "QEMU USB Tablet",
+-    [STR_PRODUCT_KEYBOARD] = "QEMU USB Keyboard",
++    [STR_MANUFACTURER]     = "Logitech",
++    [STR_PRODUCT_MOUSE]    = "Logitech USB Optical Mouse",
++    [STR_PRODUCT_TABLET]   = "Logitech USB Tablet",
++    [STR_PRODUCT_KEYBOARD] = "Logitech USB Keyboard",
+     [STR_SERIAL_COMPAT]    = "42",
+     [STR_CONFIG_MOUSE]     = "HID Mouse",
+     [STR_CONFIG_TABLET]    = "HID Tablet",
+     [STR_CONFIG_KEYBOARD]  = "HID Keyboard",
+-    [STR_SERIAL_MOUSE]     = "89126",
+-    [STR_SERIAL_TABLET]    = "28754",
+-    [STR_SERIAL_KEYBOARD]  = "68284",
++    [STR_SERIAL_MOUSE]     = "LZ123456",
++    [STR_SERIAL_TABLET]    = "LZ123457",
++    [STR_SERIAL_KEYBOARD]  = "LZ123458",
+ };
+ 
+ static const USBDescIface desc_iface_mouse = {
+@@ -368,8 +368,8 @@
+ 
+ static const USBDesc desc_mouse = {
+     .id = {
+-        .idVendor          = 0x0627,
+-        .idProduct         = 0x0001,
++        .idVendor          = 0x046D,
++        .idProduct         = 0xC077,
+         .bcdDevice         = 0,
+         .iManufacturer     = STR_MANUFACTURER,
+         .iProduct          = STR_PRODUCT_MOUSE,
+@@ -382,8 +382,8 @@
+ 
+ static const USBDesc desc_mouse2 = {
+     .id = {
+-        .idVendor          = 0x0627,
+-        .idProduct         = 0x0001,
++        .idVendor          = 0x046D,
++        .idProduct         = 0xC077,
+         .bcdDevice         = 0,
+         .iManufacturer     = STR_MANUFACTURER,
+         .iProduct          = STR_PRODUCT_MOUSE,
+@@ -397,8 +397,8 @@
+ 
+ static const USBDesc desc_tablet = {
+     .id = {
+-        .idVendor          = 0x0627,
+-        .idProduct         = 0x0001,
++        .idVendor          = 0x046D,
++        .idProduct         = 0xC077,
+         .bcdDevice         = 0,
+         .iManufacturer     = STR_MANUFACTURER,
+         .iProduct          = STR_PRODUCT_TABLET,
+@@ -411,8 +411,8 @@
+ 
+ static const USBDesc desc_tablet2 = {
+     .id = {
+-        .idVendor          = 0x0627,
+-        .idProduct         = 0x0001,
++        .idVendor          = 0x046D,
++        .idProduct         = 0xC077,
+         .bcdDevice         = 0,
+         .iManufacturer     = STR_MANUFACTURER,
+         .iProduct          = STR_PRODUCT_TABLET,
+@@ -426,8 +426,8 @@
+ 
+ static const USBDesc desc_keyboard = {
+     .id = {
+-        .idVendor          = 0x0627,
+-        .idProduct         = 0x0001,
++        .idVendor          = 0x046D,
++        .idProduct         = 0xC31C,
+         .bcdDevice         = 0,
+         .iManufacturer     = STR_MANUFACTURER,
+         .iProduct          = STR_PRODUCT_KEYBOARD,
+@@ -440,8 +440,8 @@
+ 
+ static const USBDesc desc_keyboard2 = {
+     .id = {
+-        .idVendor          = 0x0627,
+-        .idProduct         = 0x0001,
++        .idVendor          = 0x046D,
++        .idProduct         = 0xC31C,
+         .bcdDevice         = 0,
+         .iManufacturer     = STR_MANUFACTURER,
+         .iProduct          = STR_PRODUCT_KEYBOARD,
+--- a/hw/usb/hcd-xhci-nec.c
++++ b/hw/usb/hcd-xhci-nec.c
+@@ -56,9 +56,11 @@
+     DeviceClass *dc = DEVICE_CLASS(klass);
+ 
+     device_class_set_props(dc, nec_xhci_properties);
+-    k->vendor_id    = PCI_VENDOR_ID_NEC;
+-    k->device_id    = PCI_DEVICE_ID_NEC_UPD720200;
+-    k->revision     = 0x03;
++    k->vendor_id    = 0x8086; /* Intel C610/C612 xHCI */
++    k->device_id    = 0x8D31;
++    k->subsystem_vendor_id = 0x1028; /* Dell */
++    k->subsystem_id = 0x06B7;
++    k->revision     = 0x01;
+ }
+ 
+ static const TypeInfo nec_xhci_info = {

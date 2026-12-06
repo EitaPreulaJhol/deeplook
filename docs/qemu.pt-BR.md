@@ -105,7 +105,7 @@ QEMU_TEMPLATE_VMID=1000
 QEMU_ISO_STORAGE=local
 QEMU_DATA_DIR=./data/qemu
 
-QEMU_CPUS=4
+QEMU_CPUS=8
 QEMU_MEMORY_MB=4096
 QEMU_RUNNER_MEM_LIMIT=24g
 
@@ -319,7 +319,7 @@ por ele. Não coloque o runner na rede `deeplook` ou na rede do host só para da
 | `QEMU_TEMPLATE_PATH` | qcow2 do template dentro do runner | `/var/lib/deeplook/templates/windows.qcow2` |
 | `QEMU_TEMPLATE_VARS` | NVRAM OVMF do template dentro do runner | `/var/lib/deeplook/templates/OVMF_VARS.fd` |
 | `QEMU_DATA_DIR` | Pasta do host montada em `/var/lib/deeplook` | `./data/qemu` |
-| `QEMU_CPUS` / `QEMU_MEMORY_MB` | vCPU e RAM por ambiente | `4` / `4096` |
+| `QEMU_CPUS` / `QEMU_MEMORY_MB` | vCPU e RAM por ambiente | `8` / `4096` |
 | `QEMU_RUNNER_MEM_LIMIT` | Limite de memória do container do runner (todas as VMs) | `24g` |
 | `QEMU_CAPTURE` | pcap por ambiente com `filter-dump` | `true` |
 | `QEMU_ALLOW_EGRESS` | Remove o `restrict=on` do slirp (seção 6) | `false` |
@@ -331,7 +331,7 @@ por ele. Não coloque o runner na rede `deeplook` ou na rede do host só para da
 | `QEMU_DISK_MODEL` | Modelo do disco AHCI emulado | `Samsung SSD 870 EVO 500GB` |
 | `QEMU_BOOT_ORDER` | Ordem de boot do QEMU | `c` |
 | `QEMU_SANDBOX` | Seccomp do próprio QEMU | `true` |
-| `QEMU_SMBIOS` | Argumentos `-smbios` extras separados por `;` | — |
+| `QEMU_SMBIOS` | Argumentos `-smbios` extras separados por `;` (vazio = perfil Dell padrão) | — |
 | `QEMU_MAX_ISO_MB` | Teto do upload da ISO | `1024` |
 | `SANDBOX_CAPTURE_MODE` | `auto`, `qemu`, `mikrotik`, `off` | `auto` |
 | `SANDBOX_TTL_MINUTES` | Tempo de vida de um ambiente | `60` |
@@ -385,12 +385,14 @@ O conjunto de patches/build é:
 4. PCDs do OVMF: vendor de firmware `Dell Inc.`, versão `2.18.0`, OEM/table/creator IDs padrão de
    ACPI `DELL`/`CBX3`/`DELL` (isso cobre também a tabela BGRT), e o logo do TianoCore trocado por um
    frame preto.
+5. Identidades USB: os dispositivos HID do QEMU usam vendor/product e strings Logitech; o controlador
+   NEC xHCI vira um Intel C612 `8086:8d31` com subsystem ID Dell.
 
 O resto é configuração:
 
 - `QEMU_CPU_FLAGS=-hypervisor,kvm=off` esconde o bit de hypervisor no CPUID e a folha de vendor
   `KVMKVMKVM`. O Windows 10 LTSC sobe e o QGA funciona com isso; teste a sua versão do Windows.
-- `QEMU_SMBIOS` fornece um perfil consistente de Dell Precision 5810 (tipos 0/1/2/3/4/17) que combina
+- `QEMU_SMBIOS` fornece um perfil consistente de Dell Precision 5810 (tipos 0/1/2/3/4/11/17, BIOS A34) que combina
   com o Xeon E5-2667 v4 do host. Ajuste ao hardware que você quer imitar; o construtor usa o mesmo
   perfil.
 - AHCI + `e1000e` + modelo/serial de disco realistas + OUI de MAC real (nunca `52:54:00`).
@@ -438,9 +440,12 @@ Medido no host de desenvolvimento (Windows 10 LTSC 2021, QEMU 11.1.4):
 | OEM/table IDs de ACPI | `BOCHS`/`BXPC` | `DELL`/`CBX3` |
 | OEM/table/creator do BGRT | `INTEL`/`EDK2`/vazio | `DELL`/`CBX3`/`DELL` |
 | `QEMU0002` no DSDT/enum | presente | ausente |
-| SMBIOS de CPU/DIMM | `QEMU`/`pc-q35-...` | Xeon E5-2667 v4 / DIMM Samsung |
+| SMBIOS BIOS/CPU/DIMM | `QEMU`/`pc-q35-...` | Dell A34 / Xeon E5-2667 v4 / DIMM Samsung |
+| Topologia de CPU | 4 vCPU | 8 vCPU (combina com o E5-2667 v4) |
 | ID PCI da VGA | `1234:1111` | `1234:1111` (mantido para o display) |
 | Strings da option ROM da VGA | `SeaBIOS ...` | `Dell Inc. ...` |
+| USB HID | `0627:0001` | Logitech `046d:c31c`/`046d:c077` |
+| USB xHCI | `1033:0194` | Intel C612 `8086:8d31`, subsystem Dell |
 | VirtIO serial do QGA | `1AF4:1003` | `1AF4:1003` (necessário) |
 | OUI do MAC | `52:54:00` | `B8:2A:72` (Dell) |
 

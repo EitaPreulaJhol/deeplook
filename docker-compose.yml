@@ -350,7 +350,7 @@ services:
       QEMU_TEMPLATE_VMID: ${QEMU_TEMPLATE_VMID:-1000}
       QEMU_TEMPLATE_PATH: /var/lib/deeplook/templates/windows.qcow2
       QEMU_TEMPLATE_VARS: /var/lib/deeplook/templates/OVMF_VARS.fd
-      QEMU_CPUS: ${QEMU_CPUS:-4}
+      QEMU_CPUS: ${QEMU_CPUS:-8}
       QEMU_MEMORY_MB: ${QEMU_MEMORY_MB:-4096}
       QEMU_CAPTURE: ${QEMU_CAPTURE:-true}
       QEMU_ALLOW_EGRESS: ${QEMU_ALLOW_EGRESS:-false}

@@ -36,7 +36,7 @@ CPU="${CPU:-host}"
 CPU_FLAGS="${CPU_FLAGS--hypervisor,kvm=off}"
 # Perfil DMI padrao: Dell Precision 5810 com o Xeon E5-2667 v4 (o mesmo CPU que o host do
 # laboratorio). Ajuste para o hardware que voce quer imitar; o runner usa o mesmo em QEMU_SMBIOS.
-SMBIOS="${SMBIOS:-type=0,vendor=Dell Inc.,version=2.18.0,date=03/15/2024;type=1,manufacturer=Dell Inc.,product=Precision Tower 5810,version=1.0,serial=4F2KJ53,sku=0A1B,family=Precision;type=2,manufacturer=Dell Inc.,product=0H4X6N,version=A01,serial=4F2KJ53;type=3,manufacturer=Dell Inc.,version=1.0,serial=4F2KJ53,asset=4F2KJ53;type=4,sock_pfx=CPU0,manufacturer=Intel(R) Corporation,version=Intel(R) Xeon(R) CPU E5-2667 v4 @ 3.20GHz,serial=Not Specified,asset=Not Specified,part=Not Specified,max-speed=3200,current-speed=3200;type=17,loc_pfx=DIMM,manufacturer=Samsung,serial=12345678,asset=Not Specified,part=M378A2K43CB1-CTD,speed=2400}"
+SMBIOS="${SMBIOS:-type=0,vendor=Dell Inc.,version=A34,date=05/13/2020;type=1,manufacturer=Dell Inc.,product=Precision Tower 5810,version=1.0,serial=4F2KJ53,sku=0A1B,family=Precision;type=2,manufacturer=Dell Inc.,product=0H4X6N,version=A01,serial=4F2KJ53;type=3,manufacturer=Dell Inc.,version=1.0,serial=4F2KJ53,asset=0A1B;type=4,sock_pfx=CPU0,manufacturer=Intel(R) Corporation,version=Intel(R) Xeon(R) CPU E5-2667 v4 @ 3.20GHz,serial=Not Specified,asset=Not Specified,part=Not Specified,max-speed=3200,current-speed=3200;type=11,value=Dell System;type=17,loc_pfx=DIMM,manufacturer=Samsung,serial=12345678,asset=Not Specified,part=M378A2K43CB1-CTD,speed=2400}"
 CPU_ARG="$CPU"
 [[ -n "$CPU_FLAGS" ]] && CPU_ARG="$CPU,$CPU_FLAGS"
 
@@ -155,7 +155,7 @@ ARGS=(
   -name "winbuild,process=winbuild"
   -machine "q35,accel=kvm,smm=on,vmport=off"
   -cpu "$CPU_ARG"
-  -smp "4,sockets=1,cores=4,threads=1"
+  -smp "8,sockets=1,cores=8,threads=1"
   -m 4096
   -uuid "$UUID"
   -rtc base=localtime,clock=host,driftfix=slew
