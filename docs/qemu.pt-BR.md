@@ -164,9 +164,9 @@ O bootstrap constrói `data/qemu/build/<profile>/out`, instala
 
 | Perfil | Identidade |
 |---|---|
-| `dell-precision-5810` | Dell Precision Tower 5810 / Xeon E5-2667 v4 |
-| `hp-z440` | HP Z440 Workstation / Xeon E5-2667 v4 |
-| `lenovo-p510` | Lenovo ThinkStation P510 / Xeon E5-2667 v4 |
+| `dell-precision-5810` | Dell Precision Tower 5810 / Xeon E5-2667 v4 | validado |
+| `hp-z440` | HP Z440 Workstation / Xeon E5-2667 v4 | validado |
+| `lenovo-p510` | Lenovo ThinkStation P510 / Xeon E5-2667 v4 | validado |
 
 Nesta primeira versão só um perfil fica ativo por vez; a seleção por sessão é o próximo passo. O
 chipset do QEMU continua Q35/ICH9 em todos os perfis: SMBIOS sozinho não transforma Q35 em C612/X99.

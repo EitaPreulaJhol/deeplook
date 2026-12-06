@@ -4,9 +4,9 @@ Each `.env` here is one machine identity used by `scripts/sandbox-bootstrap.sh -
 The profile controls the Windows template build and the active runner configuration. The QEMU
 binary is shared: a profile changes SMBIOS/persona/CPU/disk/MAC, not the emulated chipset model.
 
-The first profile is `dell-precision-5810` (the validated baseline). `hp-z440` and `lenovo-p510` are
-examples of the same Xeon E5-2667 v4 platform with different vendor identities. They are not built
-until requested.
+The first profile is `dell-precision-5810` (the validated baseline). `hp-z440` and `lenovo-p510`
+are the same Xeon E5-2667 v4 platform with different vendor identities; both were built and booted
+in the development environment. Other profiles are built only when requested.
 
 A profile can be selected with `SANDBOX_PROFILE=<id>` or `--profile <id>`. The bootstrap writes the
 selected values into `.env`; only one profile is active at a time in this first version. Per-session
