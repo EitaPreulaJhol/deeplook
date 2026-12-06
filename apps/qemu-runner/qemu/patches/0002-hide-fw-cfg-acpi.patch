@@ -1,0 +1,16 @@
+--- a/hw/i386/acpi-build.c	2026-11-30 15:05:44.000000000 -0300
++++ b/hw/i386/acpi-build.c	2026-12-05 13:30:04.644011434 -0300
+@@ -1188,12 +1188,7 @@
+     aml_append(scope, aml_name_decl("_S5", pkg));
+     aml_append(dsdt, scope);
+ 
+-    /* create fw_cfg node, unconditionally */
+-    {
+-        scope = aml_scope("\\_SB.PCI0");
+-        fw_cfg_add_acpi_dsdt(scope, x86ms->fw_cfg);
+-        aml_append(dsdt, scope);
+-    }
++    /* DeepLook: do not expose the QEMU0002 fw_cfg ACPI device to the guest. */
+ 
+     sb_scope = aml_scope("\\_SB");
+     {

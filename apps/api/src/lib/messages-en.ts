@@ -838,6 +838,7 @@ export const MESSAGES_EN: readonly (readonly [pt: string, en: string])[] = [
     "the template has '{0}', which only root@pam can clone in PVE. For hostpci: create a resource mapping (Datacenter > Resource Mappings), use it in the template and give Mapping.Use to the DeepLook user. For other root-only options: remove them from the template or use another template.",
   ],
   ['Timeout ao falar com o Proxmox.', 'Timeout talking to Proxmox.'],
+  ['o runner QEMU não respondeu ({0})', 'the QEMU runner did not respond ({0})'],
   ['Proxmox nao retornou a task do upload do ISO.', 'Proxmox did not return the ISO upload task.'],
   ['Task do Proxmox terminou com erro: {0}', 'Proxmox task ended with an error: {0}'],
   ['Timeout aguardando a task do Proxmox.', 'Timeout waiting for the Proxmox task.'],

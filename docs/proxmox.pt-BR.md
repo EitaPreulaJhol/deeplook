@@ -1,4 +1,8 @@
-# 🔌 Comunicação com o Proxmox VE (sandbox de análise)
+# 🔌 Comunicação com o Proxmox VE (sandbox de análise legado)
+
+> **Caminho legado.** O sandbox padrão agora roda no **runner QEMU** (sem host Proxmox). Ver
+> [`qemu.pt-BR.md`](qemu.pt-BR.md). Este guia fica para instalações que ainda usam o fallback PVE
+> (`QEMU_RUNNER_URL` vazio).
 
 > 🇬🇧 [Read in English](proxmox.md)
 

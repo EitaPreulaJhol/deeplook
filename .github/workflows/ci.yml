@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [api, web]
+        app: [api, web, qemu-runner]
     defaults:
       run:
         working-directory: apps/${{ matrix.app }}
@@ -128,6 +128,12 @@ jobs:
       - name: Fuzzing dos parsers (rodada curta)
         if: matrix.app == 'api'
         run: npm run test:fuzz
+
+      # Testes unitarios do runner QEMU (PNG/PPM e helpers puros; QEMU de verdade fica no
+      # teste manual/end-to-end, porque o GitHub Actions nao expoe /dev/kvm nos runners comuns).
+      - name: Testes unitarios (runner QEMU)
+        if: matrix.app == 'qemu-runner'
+        run: npm run test:unit
 
       # Testes unitarios do frontend (itens 2.2 e 6.9), so no web; mesmo molde do passo
       # de prisma:generate, que roda so na API. Com cobertura: o piso do vitest.config.ts
@@ -312,7 +318,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [api, web, capture]
+        app: [api, web, capture, qemu-runner]
     defaults:
       run:
         working-directory: apps/${{ matrix.app }}

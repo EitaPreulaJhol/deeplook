@@ -159,7 +159,7 @@ async function main() {
   startSlaEscalation(app.log);
 
   // Sandbox: recupera provisionamentos travados, limpa orfaos e liga o reaper,
-  // em segundo plano (o Proxmox fora do ar nao segura o login).
+  // em segundo plano (o runner/host fora do ar nao segura o login).
   if (sandboxEnabled) {
     app.log.info(
       `[sandbox] habilitado (node ${env.PROXMOX_NODE}, template ${env.PROXMOX_TEMPLATE_VMID}, ttl ${env.SANDBOX_TTL_MINUTES}min${env.PROXMOX_MOCK === 'true' ? ', MOCK' : ''}); limpeza inicial em andamento`,

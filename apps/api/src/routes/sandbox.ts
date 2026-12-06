@@ -5,7 +5,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import WebSocket from 'ws';
 import { z } from 'zod';
 
-import { env, proxmoxMock, sandboxEnabled } from '../env';
+import { env, proxmoxMock, qemuRunnerEnabled, sandboxEnabled } from '../env';
 import type { Prisma } from '../generated/prisma/client';
 import { audit } from '../lib/audit';
 import { isAnalyst, loadUser, requireUser } from '../lib/auth';
@@ -202,17 +202,21 @@ export async function sandboxRoutes(app: FastifyInstance) {
     add(
       'modo-mock',
       proxmoxMock,
-      proxmoxMock ? 'PROXMOX_MOCK=true (nao fala com o PVE real)' : 'usando o PVE real',
+      proxmoxMock
+        ? 'PROXMOX_MOCK=true (nao fala com host real)'
+        : qemuRunnerEnabled
+          ? 'usando o runner QEMU'
+          : 'usando o PVE real',
     );
 
     if (sandboxEnabled) {
       if (proxmoxMock) {
-        add('pve-acessivel', true, 'simulado em memoria');
+        add('host-acessivel', true, 'simulado em memoria');
       } else {
         try {
-          add('pve-acessivel', true, await pveVersion());
+          add('host-acessivel', true, await pveVersion());
         } catch (err) {
-          add('pve-acessivel', false, msg(err));
+          add('host-acessivel', false, msg(err));
         }
       }
 
@@ -234,8 +238,10 @@ export async function sandboxRoutes(app: FastifyInstance) {
         'usuario-console',
         proxmoxMock || (Boolean(env.PROXMOX_USER) && Boolean(env.PROXMOX_PASSWORD)),
         proxmoxMock
-          ? 'modo mock: nao precisa de usuario do PVE'
-          : 'console exige usuario/senha do PVE (API token nao serve)',
+          ? 'modo mock: nao precisa de usuario do host'
+          : qemuRunnerEnabled
+            ? 'console exige a senha do runner (QEMU_RUNNER_PASSWORD)'
+            : 'console exige usuario/senha do PVE (API token nao serve)',
       );
     }
 

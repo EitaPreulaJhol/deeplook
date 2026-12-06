@@ -55,3 +55,10 @@ sbom/
 # conjunto, algumas GPL ou sem licenca): fica fora do repositorio.
 apps/api/rules/yara-forge/
 apps/api/rules/local-packs.json
+
+# Ferramentas baixadas para o template QEMU (download-tools.sh).
+scripts/qemu-template/Sysmon64.exe
+scripts/qemu-template/sysmonconfig.xml
+scripts/qemu-template/stealth-check.exe
+scripts/qemu-template/pafish64.exe
+scripts/qemu-template/al-khaser_x64.exe

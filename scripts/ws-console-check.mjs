@@ -1,4 +1,4 @@
-// Verifica o console do sandbox de ponta a ponta: navegador -> nginx -> API -> PVE.
+// Verifica o console do sandbox de ponta a ponta: navegador -> nginx -> API -> runner QEMU (ou PVE).
 // Faz o handshake RFB completo + auth VNC, buscando a senha do console em
 // /api/sandbox/<id>/console/credentials (igual ao noVNC no painel).
 // Uso: node scripts/ws-console-check.mjs <sessionId> <valor do dl_session | nome=valor>

@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# Constroi o template Windows do sandbox QEMU do DeepLook.
+#
+# Requisitos no host: qemu-system-x86_64, qemu-img, genisoimage, OVMF (4M) e /dev/kvm.
+# O Windows ISO precisa ser o primeiro CD; o autounattend.xml vai num ISO separado, com
+# label DEEPLOOK, junto do Sysmon. O virtio-win entra num terceiro CD.
+#
+# Variaveis:
+#   WIN_ISO       ISO do Windows 10/11 (obrigatorio)
+#   VIRTIO_ISO    ISO do virtio-win (obrigatorio)
+#   BUILD_DIR     pasta de trabalho (padrao /tmp/deeplook-winbuild)
+#   OUT_DIR       pasta dos arquivos finais (padrao $BUILD_DIR/out)
+#   DISK_SIZE     tamanho virtual do disco (padrao 64G)
+#   VNC_DISPLAY   display VNC local (padrao 2 -> 127.0.0.1:5902)
+#   FORCE=1       recria a pasta de trabalho
+#
+# O script deixa a VM ligada se o QGA nao aparecer; assim da para abrir o VNC e ver onde parou.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+HERE="$ROOT/scripts/qemu-template"
+WIN_ISO="${WIN_ISO:-}"
+VIRTIO_ISO="${VIRTIO_ISO:-}"
+BUILD_DIR="${BUILD_DIR:-/tmp/deeplook-winbuild}"
+OUT_DIR="${OUT_DIR:-$BUILD_DIR/out}"
+DISK_SIZE="${DISK_SIZE:-64G}"
+VNC_DISPLAY="${VNC_DISPLAY:-2}"
+QEMU="${QEMU:-qemu-system-x86_64}"
+QEMU_IMG="${QEMU_IMG:-qemu-img}"
+OVMF_CODE="${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}"
+OVMF_VARS="${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}"
+CPU="${CPU:-host}"
+CPU_FLAGS="${CPU_FLAGS--hypervisor,kvm=off}"
+# Perfil DMI padrao: Dell Precision 5810 com o Xeon E5-2667 v4 (o mesmo CPU que o host do
+# laboratorio). Ajuste para o hardware que voce quer imitar; o runner usa o mesmo em QEMU_SMBIOS.
+SMBIOS="${SMBIOS:-type=0,vendor=Dell Inc.,version=2.18.0,date=03/15/2024;type=1,manufacturer=Dell Inc.,product=Precision Tower 5810,version=1.0,serial=4F2KJ53,sku=0A1B,family=Precision;type=2,manufacturer=Dell Inc.,product=0H4X6N,version=A01,serial=4F2KJ53;type=3,manufacturer=Dell Inc.,version=1.0,serial=4F2KJ53,asset=4F2KJ53;type=4,sock_pfx=CPU0,manufacturer=Intel(R) Corporation,version=Intel(R) Xeon(R) CPU E5-2667 v4 @ 3.20GHz,serial=Not Specified,asset=Not Specified,part=Not Specified,max-speed=3200,current-speed=3200;type=17,loc_pfx=DIMM,manufacturer=Samsung,serial=12345678,asset=Not Specified,part=M378A2K43CB1-CTD,speed=2400}"
+CPU_ARG="$CPU"
+[[ -n "$CPU_FLAGS" ]] && CPU_ARG="$CPU,$CPU_FLAGS"
+
+if [[ -z "$WIN_ISO" || ! -f "$WIN_ISO" ]]; then
+  echo "WIN_ISO nao informado ou inexistente" >&2
+  exit 2
+fi
+if [[ -z "$VIRTIO_ISO" || ! -f "$VIRTIO_ISO" ]]; then
+  echo "VIRTIO_ISO nao informado ou inexistente" >&2
+  exit 2
+fi
+for file in "$OVMF_CODE" "$OVMF_VARS"; do
+  [[ -f "$file" ]] || { echo "OVMF ausente: $file" >&2; exit 2; }
+done
+command -v "$QEMU" >/dev/null || { echo "qemu-system-x86_64 ausente" >&2; exit 2; }
+command -v "$QEMU_IMG" >/dev/null || { echo "qemu-img ausente" >&2; exit 2; }
+if command -v genisoimage >/dev/null; then
+  MKISO=(genisoimage)
+elif command -v xorriso >/dev/null; then
+  MKISO=(xorriso -as mkisofs)
+else
+  echo "genisoimage/xorriso ausente" >&2
+  exit 2
+fi
+
+if [[ "${FORCE:-0}" == "1" && -d "$BUILD_DIR" ]]; then
+  rm -rf "$BUILD_DIR"
+fi
+mkdir -p "$BUILD_DIR/tools" "$OUT_DIR"
+
+TOOLS_ISO="$BUILD_DIR/tools.iso"
+DISK="$BUILD_DIR/disk.qcow2"
+VARS="$BUILD_DIR/OVMF_VARS.fd"
+QMP="$BUILD_DIR/qmp.sock"
+QGA="$BUILD_DIR/qga.sock"
+LOG="$BUILD_DIR/qemu.log"
+
+if [[ ! -f "$DISK" ]]; then
+  echo "[1/5] criando disco de $DISK_SIZE"
+  "$QEMU_IMG" create -f qcow2 "$DISK" "$DISK_SIZE"
+else
+  echo "[1/5] disco existente: $DISK"
+fi
+if [[ ! -f "$VARS" ]]; then
+  cp "$OVMF_VARS" "$VARS"
+fi
+
+echo "[2/5] montando o ISO de ferramentas"
+if [[ ! -f "$HERE/Sysmon64.exe" || ! -f "$HERE/sysmonconfig.xml" \
+   || ! -f "$HERE/pafish64.exe" || ! -f "$HERE/al-khaser_x64.exe" ]]; then
+  "$HERE/download-tools.sh"
+fi
+if [[ ! -f "$HERE/stealth-check.exe" && -x "$HERE/build-stealth-check.sh" ]] \
+   && command -v "${MINGW_CC:-x86_64-w64-mingw32-gcc}" >/dev/null; then
+  "$HERE/build-stealth-check.sh"
+fi
+cp "$HERE/autounattend.xml" "$HERE/setup.ps1" "$HERE/Sysmon64.exe" \
+  "$HERE/sysmon.bat" "$HERE/sysmonconfig.xml" "$BUILD_DIR/tools/"
+[[ -f "$HERE/stealth-check.exe" ]] && cp "$HERE/stealth-check.exe" "$BUILD_DIR/tools/"
+[[ -f "$HERE/pafish64.exe" ]] && cp "$HERE/pafish64.exe" "$BUILD_DIR/tools/"
+[[ -f "$HERE/al-khaser_x64.exe" ]] && cp "$HERE/al-khaser_x64.exe" "$BUILD_DIR/tools/"
+"${MKISO[@]}" -quiet -J -R -V DEEPLOOK -o "$TOOLS_ISO" "$BUILD_DIR/tools"
+
+# Um MAC real (nao 52:54:00) e um UUID fixo para o template. O CPU e o SMBIOS vem de CPU/CPU_FLAGS
+# e SMBIOS; o runner usa o mesmo perfil em QEMU_CPU_MODEL/QEMU_CPU_FLAGS/QEMU_SMBIOS.
+MAC="B8:2A:72:$(printf '%02X:%02X:%02X' $((RANDOM%256)) $((RANDOM%256)) $((RANDOM%256)))"
+UUID="$(cat /proc/sys/kernel/random/uuid)"
+
+ARGS=(
+  -nodefaults
+  -name "deeplook-winbuild,process=deeplook-winbuild"
+  -machine "q35,accel=kvm,smm=on,vmport=off"
+  -cpu "$CPU_ARG"
+  -smp "4,sockets=1,cores=4,threads=1"
+  -m 4096
+  -uuid "$UUID"
+  -rtc base=localtime,clock=host,driftfix=slew
+  -boot order=d,menu=off
+  -vga std
+  -device nec-usb-xhci,id=xhci
+  -device usb-tablet,bus=xhci.0
+  -device usb-kbd,bus=xhci.0
+  -netdev user,id=net0,restrict=on
+  -device "e1000e,netdev=net0,mac=$MAC"
+  -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE"
+  -drive "if=pflash,format=raw,file=$VARS"
+  -drive "file=$DISK,if=none,id=disk0,format=qcow2,cache=writeback,discard=unmap"
+  -device "ide-hd,drive=disk0,bus=ide.0,model=Samsung SSD 870 EVO 500GB,serial=4F2KJ53"
+  -drive "file=$WIN_ISO,if=none,id=cd0,media=cdrom,readonly=on"
+  -device "ide-cd,drive=cd0,bus=ide.1"
+  -drive "file=$TOOLS_ISO,if=none,id=cd1,media=cdrom,readonly=on"
+  -device "ide-cd,drive=cd1,bus=ide.2"
+  -drive "file=$VIRTIO_ISO,if=none,id=cd2,media=cdrom,readonly=on"
+  -device "ide-cd,drive=cd2,bus=ide.3"
+  -qmp "unix:$QMP,server=on,wait=off"
+  -chardev "socket,path=$QGA,server=on,wait=off,id=qga0"
+  -device virtio-serial
+  -device "virtserialport,chardev=qga0,name=org.qemu.guest_agent.0"
+  -vnc "127.0.0.1:$VNC_DISPLAY"
+  -monitor none
+  -serial "file:$BUILD_DIR/serial.log"
+  -pidfile "$BUILD_DIR/qemu.pid"
+)
+
+IFS=';' read -r -a SMBIOS_PARTS <<< "$SMBIOS"
+for part in "${SMBIOS_PARTS[@]}"; do
+  [[ -n "$part" ]] && ARGS+=(-smbios "$part")
+done
+
+echo "[3/5] ligando a VM (VNC 127.0.0.1:$((5900 + VNC_DISPLAY)), log $LOG)"
+rm -f "$QMP" "$QGA" "$BUILD_DIR/qemu.pid"
+"$QEMU" "${ARGS[@]}" >"$LOG" 2>&1 &
+QEMU_PID=$!
+echo "$QEMU_PID" > "$BUILD_DIR/host.pid"
+echo "      qemu pid $QEMU_PID"
+
+# O CD do Windows pergunta "Press any key"; sem isto o OVMF cai no PXE. Depois do primeiro
+# reboot o disco entra pela ordem normal e o CD so espera o timeout.
+python3 "$HERE/qmp-key.py" --socket "$QMP" --seconds 25 >/dev/null 2>&1 &
+KEY_PID=$!
+
+# Se o guest nao responder, o script sai mas deixa a VM ligada para inspecao.
+cleanup_hint() {
+  echo "" >&2
+  echo "A VM continua ligada para inspecao:" >&2
+  echo "  VNC: 127.0.0.1:$((5900 + VNC_DISPLAY))" >&2
+  echo "  QMP: $QMP" >&2
+  echo "  log: $LOG" >&2
+  echo "  pid: $QEMU_PID" >&2
+}
+trap 'cleanup_hint' ERR
+
+echo "[4/5] esperando o qemu-guest-agent e a sentinela (pode levar 10-30 min)"
+python3 "$HERE/qga-wait.py" --socket "$QGA" --timeout 2400
+
+echo "[5/5] esperando a VM desligar"
+for _ in $(seq 1 120); do
+  if ! kill -0 "$QEMU_PID" 2>/dev/null; then break; fi
+  sleep 2
+done
+if kill -0 "$QEMU_PID" 2>/dev/null; then
+  echo "a VM nao desligou; mandando system_powerdown pelo QMP" >&2
+  python3 - "$QMP" <<'PY'
+import json, socket, sys, time
+path=sys.argv[1]
+s=socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.connect(path)
+f=s.makefile('rwb')
+f.readline()  # greeting
+f.write(b'{"execute":"qmp_capabilities","id":1}\n'); f.flush(); f.readline()
+f.write(b'{"execute":"system_powerdown","id":2}\n'); f.flush()
+time.sleep(1)
+PY
+  for _ in $(seq 1 60); do
+    if ! kill -0 "$QEMU_PID" 2>/dev/null; then break; fi
+    sleep 2
+  done
+fi
+if kill -0 "$QEMU_PID" 2>/dev/null; then
+  echo "a VM ainda esta ligada; nao vou converter o disco" >&2
+  cleanup_hint
+  exit 1
+fi
+
+echo "[ok] convertendo o disco para o template"
+"$QEMU_IMG" convert -O qcow2 "$DISK" "$OUT_DIR/windows.qcow2"
+cp "$VARS" "$OUT_DIR/OVMF_VARS.fd"
+ls -lh "$OUT_DIR/windows.qcow2" "$OUT_DIR/OVMF_VARS.fd"
+echo "Template pronto em $OUT_DIR"
+echo "Copie windows.qcow2 e OVMF_VARS.fd para o volume do runner (QEMU_TEMPLATE_PATH/QEMU_TEMPLATE_VARS)."

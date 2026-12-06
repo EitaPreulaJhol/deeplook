@@ -1043,6 +1043,9 @@ export const DATA_EN: readonly (readonly [pt: string, en: string])[] = [
 
   // ---- Captura de rede e Suricata (network-capture.ts, suricata.ts; plano pos-revisao 5.4) ----
   ['o netcap respondeu {0}{1}', 'netcap answered {0}{1}'],
+  ['o runner QEMU não respondeu ({0})', 'the QEMU runner did not respond ({0})'],
+  ['o runner respondeu {0}{1}', 'the runner answered {0}{1}'],
+  ['a sessão não tem VM para buscar o pcap', 'the session has no VM to fetch the pcap from'],
   ['a VM não tem placa de rede com MAC (net0)', 'the VM has no network card with a MAC (net0)'],
   ['sniffer do MikroTik: {0}', 'MikroTik sniffer: {0}'],
   ['arquivo acima de {0} MB', 'file over {0} MB'],

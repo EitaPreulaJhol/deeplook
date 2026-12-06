@@ -547,7 +547,11 @@ export async function dispose(
       }
     }
 
-    // 3. Destroi a VM e os discos do clone.
+    // 3. Captura de rede (plano pos-revisao, 5.4): com a VM desligada, o pcap esta completo.
+    // Antes de destruir a VM: no runner QEMU o arquivo vive na pasta dela.
+    await stopCapture(sessionId);
+
+    // 4. Destroi a VM e os discos do clone.
     try {
       const upid = await pve<string>(`/nodes/${node}/qemu/${vmid}`, {
         method: 'DELETE',
@@ -557,13 +561,13 @@ export async function dispose(
     } catch (err) {
       log.warn(`[sandbox] falha ao destruir a VM ${vmid}: ${reason(err)}`);
     }
+  } else {
+    // Sem VM (falha antes do clone), a captura ainda pode ter uma linha para fechar.
+    await stopCapture(sessionId);
   }
 
-  // 4. Apaga o ISO da amostra.
+  // 5. Apaga o ISO da amostra.
   if (session.isoVolume) await deleteIso(session.isoVolume);
-
-  // 5. Captura de rede (plano pos-revisao, 5.4): com a VM desligada, o pcap esta completo.
-  await stopCapture(sessionId);
 
   await prisma.sandboxSession.update({
     where: { id: sessionId },

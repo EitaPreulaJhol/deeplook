@@ -89,7 +89,7 @@ const EnvSchema = z
     S3_BUCKET: z.string().default('deeplook-samples'),
     S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('true'),
 
-    // ---- Sandbox (VM isolada no Proxmox VE) ----
+    // ---- Sandbox (runner QEMU/KVM; Proxmox VE vira fallback legado) ----
     SANDBOX_ENABLED: z.enum(['true', 'false']).default('false'),
     /**
      * Retencao: apaga o arquivo das amostras concluidas ha mais de N dias
@@ -333,6 +333,20 @@ const EnvSchema = z
     /** Relatorio so e publicado com a aprovacao de outro analista (quatro olhos). */
     REPORT_REVIEW_REQUIRED: z.enum(['true', 'false']).default('false'),
     SANDBOX_CONSOLE_ENABLED: z.enum(['true', 'false']).default('true'),
+    /**
+     * Runner QEMU (big-bang): quando QEMU_RUNNER_URL esta preenchido, a API fala com ele no
+     * subconjunto da API do Proxmox. As variaveis PROXMOX_* continuam existindo como fallback
+     * para quem ainda tem um PVE; o .env.example usa o runner.
+     */
+    QEMU_RUNNER_URL: z.string().default(''),
+    QEMU_RUNNER_USER: z.string().default('deeplook'),
+    QEMU_RUNNER_PASSWORD: z.string().default(''),
+    QEMU_RUNNER_TOKEN: z.string().default(''),
+    QEMU_NODE: z.string().default('qemu'),
+    QEMU_TEMPLATE_VMID: z.coerce.number().default(1000),
+    QEMU_ISO_STORAGE: z.string().default('local'),
+    /** auto: runner se QEMU_RUNNER_URL, senao MikroTik; off desliga a captura. */
+    SANDBOX_CAPTURE_MODE: z.enum(['auto', 'qemu', 'mikrotik', 'off']).default('auto'),
     PROXMOX_MOCK: z.enum(['true', 'false']).default('false'),
     PROXMOX_API_URL: z.string().default(''),
     PROXMOX_NODE: z.string().default('pve'),
@@ -389,8 +403,28 @@ const EnvSchema = z
     SURICATA_REQUEST_TIMEOUT_S: z.coerce.number().int().min(30).default(660),
   })
   .superRefine((value, ctx) => {
-    // Sem sandbox ligado (ou em modo mock) nao exigimos nada do Proxmox.
+    // Sem sandbox ligado (ou em modo mock) nao exigimos nada do host de VMs.
     if (value.SANDBOX_ENABLED !== 'true' || value.PROXMOX_MOCK === 'true') return;
+
+    if (value.QEMU_RUNNER_URL) {
+      if (!value.QEMU_RUNNER_PASSWORD) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['QEMU_RUNNER_PASSWORD'],
+          message:
+            'QEMU_RUNNER_PASSWORD e obrigatoria quando SANDBOX_ENABLED=true com QEMU_RUNNER_URL',
+        });
+      }
+      if (!value.QEMU_TEMPLATE_VMID) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['QEMU_TEMPLATE_VMID'],
+          message:
+            'QEMU_TEMPLATE_VMID e obrigatorio quando SANDBOX_ENABLED=true com QEMU_RUNNER_URL',
+        });
+      }
+      return;
+    }
 
     const required: [string, string][] = [
       ['PROXMOX_API_URL', value.PROXMOX_API_URL],
@@ -432,8 +466,30 @@ if (!parsed.success) {
   process.exit(1);
 }
 
-export const env = parsed.data;
+const parsedEnv = parsed.data;
+/**
+ * Endereco efetivo do host de VMs. O runner QEMU fala o subconjunto da API do Proxmox que o
+ * sandbox usa; assim o resto do codigo (console, QGA, screenshot, tasks) nao precisa saber qual
+ * dos dois esta atras. As variaveis QEMU_* tem precedencia quando preenchidas.
+ */
+const qemuRunner = Boolean(parsedEnv.QEMU_RUNNER_URL);
+export const env = {
+  ...parsedEnv,
+  ...(qemuRunner
+    ? {
+        PROXMOX_API_URL: parsedEnv.QEMU_RUNNER_URL,
+        PROXMOX_NODE: parsedEnv.QEMU_NODE || 'qemu',
+        PROXMOX_USER: parsedEnv.QEMU_RUNNER_USER || 'deeplook',
+        PROXMOX_PASSWORD: parsedEnv.QEMU_RUNNER_PASSWORD,
+        PROXMOX_TEMPLATE_VMID: parsedEnv.QEMU_TEMPLATE_VMID,
+        PROXMOX_ISO_STORAGE: parsedEnv.QEMU_ISO_STORAGE || 'local',
+        QEMU_RUNNER_TOKEN: parsedEnv.QEMU_RUNNER_TOKEN || parsedEnv.QEMU_RUNNER_PASSWORD,
+      }
+    : {}),
+};
 export const isProd = env.NODE_ENV === 'production';
+/** Ha um runner QEMU atras da API de controle (em vez de um Proxmox VE). */
+export const qemuRunnerEnabled = qemuRunner;
 
 /** Valores do compose e do .env.example: publicos, nao servem como segredo (item 97). */
 const KNOWN_SECRETS = new Set([
@@ -451,6 +507,7 @@ const KNOWN_SECRETS = new Set([
   'troque-este-token-do-jsdeob',
   'troque-este-token-do-pydec',
   'troque-este-token-do-ml',
+  'change-me-qemu-runner',
 ]);
 /**
  * Senhas do banco e do MinIO que o compose e o .env.example trazem: publicas tambem. Com elas,
@@ -488,6 +545,7 @@ const refused = [
   env.JSDEOB_URL && KNOWN_SECRETS.has(env.JSDEOB_TOKEN) && 'JSDEOB_TOKEN',
   env.PYDEC_URL && KNOWN_SECRETS.has(env.PYDEC_TOKEN) && 'PYDEC_TOKEN',
   env.ML_URL && KNOWN_SECRETS.has(env.ML_TOKEN) && 'ML_TOKEN',
+  env.QEMU_RUNNER_URL && KNOWN_SECRETS.has(env.QEMU_RUNNER_PASSWORD) && 'QEMU_RUNNER_PASSWORD',
   env.NETCAP_URL && KNOWN_SECRETS.has(env.NETCAP_TOKEN) && 'NETCAP_TOKEN',
   env.SURICATA_URL && KNOWN_SECRETS.has(env.SURICATA_TOKEN) && 'SURICATA_TOKEN',
   PUBLIC_DB_PASSWORDS.includes(databasePassword()) && 'POSTGRES_PASSWORD',

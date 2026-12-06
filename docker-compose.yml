@@ -275,6 +275,16 @@ services:
       PROXMOX_TEMPLATE_VMID: ${PROXMOX_TEMPLATE_VMID:-0}
       PROXMOX_ISO_STORAGE: ${PROXMOX_ISO_STORAGE:-local}
       PROXMOX_VERIFY_TLS: ${PROXMOX_VERIFY_TLS:-false}
+      # ---- Runner QEMU (big-bang): quando QEMU_RUNNER_URL esta preenchido, a API fala com ele
+      # no subconjunto da API do Proxmox. As PROXMOX_* acima viram fallback para quem ainda tem PVE.
+      QEMU_RUNNER_URL: ${QEMU_RUNNER_URL-http://qemu-runner:8006}
+      QEMU_RUNNER_USER: ${QEMU_RUNNER_USER:-deeplook}
+      QEMU_RUNNER_PASSWORD: ${QEMU_RUNNER_PASSWORD:-}
+      QEMU_RUNNER_TOKEN: ${QEMU_RUNNER_TOKEN:-}
+      QEMU_NODE: ${QEMU_NODE:-qemu}
+      QEMU_TEMPLATE_VMID: ${QEMU_TEMPLATE_VMID:-1000}
+      QEMU_ISO_STORAGE: ${QEMU_ISO_STORAGE:-local}
+      SANDBOX_CAPTURE_MODE: ${SANDBOX_CAPTURE_MODE:-auto}
       SANDBOX_TAG: ${SANDBOX_TAG:-deeplook-sandbox}
       SANDBOX_TTL_MINUTES: ${SANDBOX_TTL_MINUTES:-60}
       SANDBOX_MAX_ACTIVE: ${SANDBOX_MAX_ACTIVE:-4}
@@ -312,6 +322,77 @@ services:
       - deeplook
       - capture
       - analysis
+      - sandbox
+
+  # Runner QEMU do sandbox (big-bang): nao ha host Proxmox. Cada ambiente e um processo QEMU com
+  # overlay qcow2 do template, QGA para artefatos/autorun, VNC para o console e filter-dump para o
+  # pcap. O runner fala o subconjunto da API do Proxmox que a API do DeepLook ja usa; a unica porta
+  # e a interna da rede `sandbox` (sem publicacao no host e sem rota para a internet).
+  #
+  # /dev/kvm e obrigatorio. Sem ele, o runner sobe mas nao inicia Windows util (TCG e lento demais).
+  # O usuario do container (uid 1000) entra no grupo do /dev/kvm via KVM_GID (padrao 104).
+  qemu-runner:
+    build:
+      context: ./apps/qemu-runner
+    restart: unless-stopped
+    logging: *default-logging
+    devices:
+      - /dev/kvm
+    group_add:
+      - "${KVM_GID:-104}"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8006/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    environment:
+      QEMU_PORT: "8006"
+      QEMU_NODE: ${QEMU_NODE:-qemu}
+      QEMU_RUNNER_USER: ${QEMU_RUNNER_USER:-deeplook}
+      QEMU_RUNNER_PASSWORD: ${QEMU_RUNNER_PASSWORD:-}
+      QEMU_RUNNER_TOKEN: ${QEMU_RUNNER_TOKEN:-}
+      QEMU_TEMPLATE_VMID: ${QEMU_TEMPLATE_VMID:-1000}
+      QEMU_TEMPLATE_PATH: /var/lib/deeplook/templates/windows.qcow2
+      QEMU_TEMPLATE_VARS: /var/lib/deeplook/templates/OVMF_VARS.fd
+      QEMU_CPUS: ${QEMU_CPUS:-4}
+      QEMU_MEMORY_MB: ${QEMU_MEMORY_MB:-4096}
+      QEMU_CAPTURE: ${QEMU_CAPTURE:-true}
+      QEMU_ALLOW_EGRESS: ${QEMU_ALLOW_EGRESS:-false}
+      QEMU_UEFI: ${QEMU_UEFI:-true}
+      QEMU_TPM: ${QEMU_TPM:-false}
+      QEMU_SWTPM_BIN: ${QEMU_SWTPM_BIN:-swtpm}
+      QEMU_CPU_MODEL: ${QEMU_CPU_MODEL:-host}
+      QEMU_CPU_FLAGS: ${QEMU_CPU_FLAGS--hypervisor,kvm=off}
+      QEMU_MACHINE: ${QEMU_MACHINE:-q35}
+      QEMU_MAC_PREFIX: ${QEMU_MAC_PREFIX:-B8:2A:72}
+      QEMU_DISK_MODEL: ${QEMU_DISK_MODEL:-Samsung SSD 870 EVO 500GB}
+      QEMU_BOOT_ORDER: ${QEMU_BOOT_ORDER:-c}
+      QEMU_SANDBOX: ${QEMU_SANDBOX:-true}
+      QEMU_SMBIOS: ${QEMU_SMBIOS:-}
+      QEMU_MAX_ISO_MB: ${QEMU_MAX_ISO_MB:-1024}
+      QEMU_START_TIMEOUT_S: ${QEMU_START_TIMEOUT_S:-90}
+      QEMU_STOP_TIMEOUT_S: ${QEMU_STOP_TIMEOUT_S:-30}
+    volumes:
+      - ${QEMU_DATA_DIR:-./data/qemu}:/var/lib/deeplook
+    # Raiz somente leitura; QEMU/QMP/VNC/escrevem so no volume e no /tmp.
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g,noexec,nosuid,nodev
+      - /run:size=64m,noexec,nosuid,nodev
+    shm_size: "1g"
+    mem_limit: ${QEMU_RUNNER_MEM_LIMIT:-24g}
+    pids_limit: ${QEMU_RUNNER_PIDS_LIMIT:-512}
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - sandbox
 
   # Antivirus ClamAV: clamd na rede interna (porta 3310, sem expor para fora) e o
   # freshclam atualizando as assinaturas. Usa ~1,5-3 GB de RAM por causa da base.
@@ -892,6 +973,13 @@ networks:
         - subnet: ${CAPTURE_EGRESS_SUBNET:-172.31.252.0/24}
   # O suricata e o egress (plano pos-revisao, 5.4): interna, so para as regras saírem pelo proxy.
   suricata-egress:
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.inhibit_ipv4: "true"
+  # API <-> runner QEMU. Interna e sem IP do host na bridge: o runner nao alcanca a internet nem
+  # a LAN, so a API. O guest do QEMU usa slirp com restrict=on por padrao.
+  sandbox:
     driver: bridge
     internal: true
     driver_opts:

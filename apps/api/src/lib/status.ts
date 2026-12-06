@@ -6,6 +6,7 @@ import {
   proxmoxMock,
   PUBLIC_DB_PASSWORDS,
   PUBLIC_S3_SECRETS,
+  qemuRunnerEnabled,
   sandboxEnabled,
 } from '../env';
 import type { ServiceKind } from '../generated/prisma/client';
@@ -23,7 +24,7 @@ import { pausedQueues } from './job-control';
 import { ldapConfig, ldapProbe } from './ldap';
 import { MESSAGES_EN } from './messages-en';
 import { snifferState } from './mikrotik';
-import { networkCaptureEnabled } from './network-capture';
+import { networkCaptureEnabled, qemuCapture } from './network-capture';
 import { oletoolsEnabled } from './oletools';
 import { captureEnabled } from './page-capture';
 import { prisma } from './prisma';
@@ -265,7 +266,10 @@ async function storageCheck(): Promise<StatusCheck> {
 }
 
 async function sandboxCheck(): Promise<StatusCheck> {
-  const name = 'Ambiente isolado (Proxmox)';
+  const names = {
+    name: qemuRunnerEnabled ? 'Ambiente isolado (QEMU)' : 'Ambiente isolado (Proxmox)',
+  };
+  const name = names.name;
   if (!sandboxEnabled) {
     return {
       id: 'sandbox',
@@ -289,7 +293,9 @@ async function sandboxCheck(): Promise<StatusCheck> {
       id: 'sandbox',
       name,
       level: 'error',
-      summary: `Proxmox inacessível: ${version.error}`,
+      summary: qemuRunnerEnabled
+        ? `Host de VMs inacessível: ${version.error}`
+        : `Proxmox inacessível: ${version.error}`,
       latencyMs: version.ms,
       details,
     };
@@ -828,6 +834,18 @@ async function serviceCheck(kind: ServiceKind): Promise<StatusCheck> {
  * MikroTik (pela API REST) e as capturas em andamento.
  */
 async function networkCaptureCheck(): Promise<StatusCheck> {
+  if (qemuCapture()) {
+    return {
+      id: 'netcap',
+      name: 'Captura de rede (QEMU)',
+      level: 'ok',
+      summary: 'pcap pelo filter-dump do QEMU',
+      details: [
+        { label: 'Modo', value: 'filter-dump do QEMU' },
+        { label: 'Suricata', value: env.SURICATA_URL ? 'configurado' : 'desligado' },
+      ],
+    };
+  }
   const name = 'Captura de rede (MikroTik)';
   if (!networkCaptureEnabled()) {
     return {

@@ -1,6 +1,6 @@
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 
-import { env, sandboxEnabled } from '../env';
+import { env, qemuRunnerEnabled, sandboxEnabled } from '../env';
 import { log, reason } from './log';
 import { syncSniffer } from './mikrotik';
 import { prisma } from './prisma';
@@ -14,13 +14,48 @@ import { enqueueSuricata, suricataEnabled } from './suricata';
  * MikroTik CHR, que manda os pacotes por TZSP ao netcap. Ao encerrar, tira o MAC do sniffer, busca
  * o pcap, guarda no MinIO (como os prints) e manda ao Suricata.
  *
+ * Com o runner QEMU (big-bang), o pcap vem do proprio QEMU (`-object filter-dump`): nao ha
+ * MikroTik nem netcap. O runner entrega o arquivo em /runner/vms/:vmid/pcap e a API faz o mesmo
+ * caminho de MinIO + Suricata. O modo MikroTik continua para quem ainda usa PVE.
+ *
  * Nunca derruba o ambiente: falha aqui fica registrada na captura (com o motivo na tela) e a VM
- * segue. Sem MIKROTIK_URL, NETCAP_URL ou NETCAP_STREAM_TARGET, nada disso roda.
+ * segue.
  */
 
-export const networkCaptureEnabled = (): boolean =>
-  sandboxEnabled &&
-  Boolean(env.MIKROTIK_URL && env.NETCAP_URL && env.NETCAP_TOKEN && env.NETCAP_STREAM_TARGET);
+export const qemuCapture = (): boolean => {
+  if (!sandboxEnabled || env.SANDBOX_CAPTURE_MODE === 'off') return false;
+  if (env.SANDBOX_CAPTURE_MODE === 'qemu') return Boolean(env.QEMU_RUNNER_URL);
+  if (env.SANDBOX_CAPTURE_MODE === 'mikrotik') return false;
+  return qemuRunnerEnabled;
+};
+
+export const networkCaptureEnabled = (): boolean => {
+  if (!sandboxEnabled || env.SANDBOX_CAPTURE_MODE === 'off') return false;
+  if (qemuCapture()) return true;
+  return Boolean(
+    env.MIKROTIK_URL && env.NETCAP_URL && env.NETCAP_TOKEN && env.NETCAP_STREAM_TARGET,
+  );
+};
+
+const runnerBase = () => env.QEMU_RUNNER_URL.replace(/\/$/, '');
+
+/** Endpoint interno do runner (fora da API compativel com PVE), autenticado por token. */
+async function runner(path: string, init: RequestInit = {}): Promise<Response> {
+  try {
+    return await fetch(`${runnerBase()}${path}`, {
+      ...init,
+      headers: {
+        authorization: `Bearer ${env.QEMU_RUNNER_TOKEN}`,
+        ...(init.headers ?? {}),
+      },
+      signal: AbortSignal.timeout(120_000),
+    });
+  } catch (err) {
+    throw new Error(`o runner QEMU não respondeu (${reason(err).slice(0, 120)})`, {
+      cause: err,
+    });
+  }
+}
 
 /** Espera para os pacotes ja enviados pelo CHR chegarem antes de buscar o pcap. */
 export const captureTiming = { drainMs: 1500 };
@@ -94,6 +129,13 @@ export async function startCapture(sessionId: string, node: string, vmid: number
     create: { sessionId, mac: mac ?? '' },
     update: { mac: mac ?? '', status: 'CAPTURING', error: null, startedAt: new Date() },
   });
+  if (qemuCapture()) {
+    // O filter-dump ja esta gravando desde o start da VM. Aqui so marcamos a sessao; o pcap e
+    // buscado no stop, depois que o QEMU fecha o arquivo.
+    if (!mac) await fail(sessionId, 'a VM não tem placa de rede com MAC (net0)');
+    else log.info(`[captura] ambiente ${sessionId}: filter-dump da VM ${vmid} (${mac})`);
+    return;
+  }
   if (!mac) {
     await fail(sessionId, 'a VM não tem placa de rede com MAC (net0)');
     return;
@@ -126,9 +168,14 @@ export async function startCapture(sessionId: string, node: string, vmid: number
 export async function stopCapture(sessionId: string): Promise<void> {
   const capture = await prisma.networkCapture.findUnique({
     where: { sessionId },
-    include: { session: { select: { entryId: true } } },
+    include: { session: { select: { entryId: true, vmid: true } } },
   });
   if (capture?.status !== 'CAPTURING') return;
+
+  if (qemuCapture()) {
+    await stopQemuCapture(sessionId, capture);
+    return;
+  }
 
   // 1. Tira o MAC do sniffer (os outros ambientes seguem).
   let snifferError: string | null = null;
@@ -179,6 +226,54 @@ export async function stopCapture(sessionId: string): Promise<void> {
     .catch(() => undefined);
 }
 
+/** Pcap do filter-dump do QEMU: busca, guarda no MinIO e manda ao Suricata. */
+async function stopQemuCapture(
+  sessionId: string,
+  capture: { id: string; session: { entryId: string; vmid: number | null } },
+): Promise<void> {
+  const vmid = capture.session.vmid;
+  if (!vmid) {
+    await fail(sessionId, 'a sessão não tem VM para buscar o pcap');
+    return;
+  }
+  try {
+    const res = await runner(`/runner/vms/${vmid}/pcap`);
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as { message?: string } | null;
+      throw new Error(
+        `o runner respondeu ${res.status}${body?.message ? `: ${body.message.slice(0, 120)}` : ''}`,
+      );
+    }
+    const body = Buffer.from(await res.arrayBuffer());
+    const packets = Number(res.headers.get('x-packets') ?? 0);
+    const key = `sandbox/${capture.session.entryId}/${sessionId}/captura.pcap`;
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: env.S3_BUCKET,
+        Key: key,
+        Body: body,
+        ContentType: 'application/vnd.tcpdump.pcap',
+      }),
+    );
+    await prisma.networkCapture.update({
+      where: { sessionId },
+      data: {
+        status: 'STORED',
+        storageKey: key,
+        bytes: body.length,
+        packets,
+        truncated: res.headers.get('x-truncated') === 'true',
+        error: null,
+        stoppedAt: new Date(),
+      },
+    });
+    log.info(`[captura] ambiente ${sessionId}: ${packets} pacote(s), ${body.length} bytes`);
+    if (packets > 0 && suricataEnabled()) await enqueueSuricata(capture.id);
+  } catch (err) {
+    await fail(sessionId, reason(err));
+  }
+}
+
 /**
  * Na subida: fecha a captura de ambiente que nao esta mais ativo (a API caiu no meio), deixa o
  * sniffer com a lista certa e apaga do netcap a sessao que o banco nao conhece.
@@ -193,6 +288,7 @@ export async function reconcileCaptures(): Promise<void> {
     select: { sessionId: true },
   });
   for (const c of stale) await stopCapture(c.sessionId);
+  if (qemuCapture()) return;
   try {
     await syncSniffer(await capturingMacs());
   } catch (err) {

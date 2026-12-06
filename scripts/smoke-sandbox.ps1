@@ -1,5 +1,5 @@
-# Smoke test do sandbox de analise (VM isolada no Proxmox).
-# Com PROXMOX_MOCK=true valida o fluxo inteiro sem precisar de um PVE real.
+# Smoke test do sandbox de analise (VM isolada no runner QEMU).
+# Com PROXMOX_MOCK=true valida o fluxo inteiro sem precisar de QEMU nem PVE.
 $ErrorActionPreference = 'Continue'
 $base = 'http://localhost:8080/api'
 function StatusOf($e) { try { return [int]$e.Exception.Response.StatusCode } catch { return 'n/a' } }
@@ -65,7 +65,7 @@ try {
   Invoke-WebRequest -Uri "$base/sandbox/$sid/screenshot" -Method Get -WebSession $analyst -OutFile $png -UseBasicParsing 2>$null
   Say "SCREENSHOT (endpoint server-side): bytes=$((Get-Item $png).Length)"
 } catch {
-  Say "SCREENSHOT (endpoint server-side): indisponivel neste PVE (no painel a captura e feita no navegador)"
+  Say "SCREENSHOT (endpoint server-side): indisponivel neste host (no painel a captura e feita no navegador)"
 }
 
 # 7. Estende o prazo do ambiente

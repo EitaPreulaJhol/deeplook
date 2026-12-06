@@ -87,6 +87,8 @@ jobs:
           - { app: db, dir: db, dockerfile: Dockerfile }
           - { app: api, dir: api, dockerfile: Dockerfile }
           - { app: web, dir: web, dockerfile: Dockerfile }
+          # Runner QEMU do sandbox (big-bang): QEMU/KVM + Node.
+          - { app: qemu-runner, dir: qemu-runner, dockerfile: Dockerfile }
           - { app: capture, dir: capture, dockerfile: Dockerfile }
           - { app: egress, dir: capture, dockerfile: Dockerfile.egress }
           # Analise de funcoes (item 7.2): capa e FLOSS, em Python.

@@ -645,14 +645,14 @@ export const messages = {
     '{n} de {limit} ambiente(s) em uso · até {per} por analista',
     '{n} of {limit} environment(s) in use · up to {per} per analyst',
   ],
-  monNode: ['Nó do Proxmox', 'Proxmox node'],
+  monNode: ['Nó do sandbox', 'Sandbox node'],
   monNodeStats: [
     'CPU {cpu} · memória {mem} de {memTotal} ({memPct}) · disco {disk} de {diskTotal}',
     'CPU {cpu} · memory {mem} of {memTotal} ({memPct}) · disk {disk} of {diskTotal}',
   ],
   monNodePermission: [
-    'sem permissão para ler o nó (opcional: o papel PVEAuditor em /nodes/<nó>; ver docs/proxmox.md)',
-    'no permission to read the node (optional: the PVEAuditor role on /nodes/<node>; see docs/proxmox.md)',
+    'sem permissão para ler o nó do sandbox (opcional: permissões de leitura no runner; ver docs/qemu.md)',
+    'no permission to read the sandbox node (optional: read permission on the runner; see docs/qemu.md)',
   ],
   monNodeError: ['não foi possível ler o nó agora', 'could not read the node right now'],
   monOrphans: [
@@ -793,8 +793,8 @@ export const messages = {
   monChartFailed: ['Falhas por intervalo', 'Failures per interval'],
   monChartRss: ['Memória da API (MB)', 'API memory (MB)'],
   monChartLoop: ['Atraso do event loop, p99 (ms)', 'Event loop delay, p99 (ms)'],
-  monChartNodeCpu: ['CPU do nó do Proxmox (%)', 'Proxmox node CPU (%)'],
-  monChartNodeMem: ['Memória do nó do Proxmox (%)', 'Proxmox node memory (%)'],
+  monChartNodeCpu: ['CPU do nó do sandbox (%)', 'Sandbox node CPU (%)'],
+  monChartNodeMem: ['Memória do nó do sandbox (%)', 'Sandbox node memory (%)'],
   monChartTime: ['Horário', 'Time'],
   monChartValue: ['Valor', 'Value'],
   monChartTable: ['Ver como tabela', 'View as table'],

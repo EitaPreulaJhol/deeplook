@@ -1,0 +1,41 @@
+# Stock Debian QEMU image (no custom patches). Kept as a fallback/reference; the default
+# Dockerfile builds QEMU 11.1.4 with the ACPI/QEMU0002 patches.
+# Runner QEMU do DeepLook: QEMU/KVM atras do subconjunto da API do Proxmox que o sandbox usa.
+# O disco/template e o estado ficam no volume /var/lib/deeplook; a raiz pode ser somente leitura.
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --include=dev
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run build && npm prune --omit=dev
+
+FROM node:24-bookworm-slim
+# QEMU 7.2 do Debian 12 + OVMF 4M + swtpm. O genisoimage fica para inspecao/construcao de template
+# dentro do container; a API ja entrega o ISO da amostra pronto.
+RUN apt-get update \
+  && apt-get upgrade -y --no-install-recommends \
+  && apt-get install -y --no-install-recommends \
+    qemu-system-x86 \
+    qemu-utils \
+    ovmf \
+    seabios \
+    swtpm \
+    genisoimage \
+    tini \
+  && rm -rf /var/lib/apt/lists/* \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn-* \
+    /usr/local/bin/yarn /usr/local/bin/yarnpkg
+
+WORKDIR /app
+COPY package.json ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+
+RUN mkdir -p /var/lib/deeplook \
+  && chown -R node:node /var/lib/deeplook
+USER node
+EXPOSE 8006
+ENTRYPOINT ["/usr/bin/tini", "-s", "--"]
+CMD ["node", "dist/index.js"]

@@ -27,6 +27,7 @@ const SAME = new Set([
   'Bucket',
   'Template',
   'Backup',
+  'Suricata',
   'Detect It Easy',
   'VMID {0}',
   '{0} UTC',

@@ -15,7 +15,7 @@ state.systemStatus = {
     { id: 'api', name: 'API', level: 'ok', summary: 'versão 1.0.0 · no ar há 3 h 12 min', details: [{ label: 'Node.js', value: 'v22.11.0' }] },
     { id: 'database', name: 'Banco de dados', level: 'ok', summary: 'respondendo', latencyMs: 4, details: [{ label: 'Usuários ativos', value: '3' }, { label: 'Amostras', value: '4' }] },
     { id: 'storage', name: 'Armazenamento (MinIO)', level: 'error', summary: 'conexão recusada', latencyMs: 217, details: [{ label: 'Bucket', value: 'deeplook-samples' }] },
-    { id: 'sandbox', name: 'Ambiente isolado (Proxmox)', level: 'off', summary: 'desligado (SANDBOX_ENABLED=false)', details: [] },
+    { id: 'sandbox', name: 'Ambiente isolado (QEMU)', level: 'off', summary: 'desligado (SANDBOX_ENABLED=false)', details: [] },
     { id: 'queues', name: 'Filas', level: 'warn', summary: '1 amostra atrasada', details: [{ label: 'Pendentes', value: '1' }] },
   ],
 };

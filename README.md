@@ -37,7 +37,7 @@ validate the application with Strix. Thank you ❤️.
 │  ┌─────────┐ /api   ┌───────────────┐  SQL    ┌──────────┐                             │
 │  │ web     │───────▶│ api           │────────▶│ db       │  PostgreSQL 16              │
 │  │ nginx   │        │ Fastify       │  S3     ├──────────┤                             │
-│  │ React   │        │ Prisma        │────────▶│ minio    │  files and backups          │
+│  │ React   │        │ Prisma        │────────▶│ minio    │  files, pcaps and backups   │
 │  │         │        │               │ clamd   ├──────────┤                             │
 │  └─────────┘        │               │────────▶│ clamav   │  antivirus                  │
 │                     └┬──────┬──────┬┘         └──────────┘                             │
@@ -45,7 +45,7 @@ validate the application with Strix. Thank you ❤️.
 │  ┌───────────────────▼┐     │   ┌──▼────────────────────────────────────────────────┐  │
 │  │ capture            │     │   │ analysis services (internal, no internet)         │  │
 │  │ headless browser   │     │   │ capa · ghidra · unpack · oletools · emulate       │  │
-│  └─────────┬──────────┘     │   │ android · extract · dotnet · netcap · suricata    │  │
+│  └─────────┬──────────┘     │   │ android · extract · dotnet · jar · jsdeob ...     │  │
 │            │                │   └───────────────────────────────────▲───────────────┘  │
 │  ┌─────────▼──────────┐     │                                       │                  │
 │  │ egress             │     │                                       │                  │
@@ -53,15 +53,12 @@ validate the application with Strix. Thank you ❤️.
 │  │ to the Internet    │     │                                       │                  │
 │  └────────────────────┘     │                                       │                  │
 │                             │                                       │                  │
-└─────────────────────────────┼───────────────────────────────────────┼──────────────────┘
-    PVE API: clones, console, │                                       │ TZSP over UDP 37008
-    guest agent               │                                       │ (copy of the traffic)
-┌─────────────────────────────┼───────────────────────────────────────┼──── Proxmox VE ──┐
-│  ┌──────────────────────────▼───────┐             ┌─────────────────┴───────────────┐  │
-│  │ analysis VM                      │  isolated   │ MikroTik CHR (optional)         │  │
-│  │ linked clone of the template,    │────────────▶│ routes the VMs' network;        │  │
-│  │ sample on a CD-ROM, guest agent  │  bridge     │ the api starts its sniffer      │  │
-│  └──────────────────────────────────┘             └─────────────────────────────────┘  │
+│  ┌──────────────────────────▼───────────────────────────────────────┴───────────────┐  │
+│  │ qemu-runner (QEMU/KVM, internal network "sandbox", no Docker socket)             │  │
+│  │                                                                                  │  │
+│  │  VM A: qcow2 overlay + sample ISO + QGA + VNC + filter-dump pcap                 │  │
+│  │  VM B: ...                                                                       │  │
+│  └──────────────────────────────────────────────────────────────────────────────────┘  │
 └────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -70,50 +67,43 @@ validate the application with Strix. Thank you ❤️.
   no capabilities and a memory limit; the host publishes `127.0.0.1:8080`.
 - **api**: Fastify + Prisma. On boot it applies migrations, runs the admin seed and ensures the bucket exists in MinIO.
 - **db**: PostgreSQL 16.
-- **minio**: S3-compatible storage for the samples (never exposed publicly).
+- **minio**: S3-compatible storage for the samples, screenshots and pcaps (never exposed publicly).
 - **clamav**: ClamAV antivirus (`clamd` + `freshclam`), internal network only; it scans every
   uploaded file.
-- **capa**: function analysis (capa and FLOSS) of the executables uploaded, on an internal network
-  with only the API, no internet, non-root and with a read-only root. See
-  [Function analysis](#function-analysis-capa-and-floss).
-- **ghidra**: Ghidra headless, on demand, with the same isolation as capa. See
-  [Ghidra analysis](#ghidra-analysis).
-- **unpack**: identifies the executables with Detect It Easy and unpacks them (UPX, installers,
-  PyInstaller, AutoIt), with the same isolation. See [Identify and unpack](#identify-and-unpack).
-- **oletools**: VBA and XLM 4.0 macros, DDE and RTF objects in Office documents, with the same
-  isolation. See [Office documents (oletools)](#office-documents-oletools).
-- **emulate**: emulates Windows executables and shellcode with Speakeasy, with the same isolation.
-  See [Emulation (Speakeasy)](#emulation-speakeasy).
-- **android**: reads APKs with androguard, with the same isolation. See [Android (APK)](#android-apk).
-- **extract**: family configuration with the CAPE extractors, and the sandbox memory dumps, with the
-  same isolation. See [Family configuration (CAPE)](#family-configuration-cape).
-- **dotnet**: decompiles .NET executables with ILSpy, with the same isolation. See
-  [.NET code (ILSpy)](#net-code-ilspy).
+- **analysis services** (`capa`, `ghidra`, `unpack`, `oletools`, `emulate`, `android`, `extract`,
+  `dotnet`, `jar`, `jsdeob`, `pydec`, `ml`): static analysis on an internal network with only the
+  API, no internet, non-root and a read-only root. See the sections below.
 - **capture**: isolated browser that captures a link's page, on an internal network with only the
   API and `egress`. See [Link page capture](#link-page-capture).
 - **egress**: the only way out to the Internet for the capture (and for downloading the Suricata
   rules): it resolves the name once, refuses internal networks, loopback and cloud metadata, and
   connects to the checked IP.
-- **netcap** and **suricata** (optional, `netcap` profile): `netcap` receives over UDP the copy of
-  the analysis VM's traffic that the MikroTik CHR sniffer sends (TZSP) and writes one pcap per
-  environment; `suricata` reads that pcap with the ET Open rules, without network.
-- **Proxmox VE** (outside Docker): for each analysis, the API makes a linked clone of the template,
-  puts the sample on a CD-ROM, opens the VM console through its own WebSocket and talks to the
-  guest agent. The **MikroTik CHR**, a VM on the same Proxmox, routes the isolated network of the
-  analysis VMs. See [Analysis sandbox (Proxmox VE)](#analysis-sandbox-proxmox-ve) and the
-  [Proxmox guide](docs/proxmox.md).
-- Ports published on the host: **`127.0.0.1:8080`** (web, consumed by the Cloudflare Tunnel),
-  **`127.0.0.1:9001`** (MinIO console) and, with the `netcap` profile, **UDP 37008** (allow only the
-  CHR's IP in the firewall).
+- **qemu-runner** (big-bang): the analysis sandbox. It controls **QEMU/KVM** directly: each
+  environment is a QEMU process with a qcow2 overlay of the Windows template, the sample on a
+  read-only CD-ROM, the QEMU guest agent for processes/Sysmon/autorun, VNC for the console and
+  `filter-dump` for the pcap. The image builds **QEMU 11.1.4, SeaVGABIOS and OVMF/EDK2 from source**
+  with a small stealth patch set (ACPI IDs, `QEMU0002` removal, neutral VBE strings, Dell firmware
+  PCDs and a black boot logo) and runs with `-cpu host,-hypervisor,kvm=off`. The runner speaks the subset of the Proxmox API that the API already
+  uses, so the console, artifacts and cleanup do not need a second control plane. There is **no
+  Proxmox host**. See the [QEMU guide](docs/qemu.md).
+- **netcap** and **suricata** (optional, `netcap` profile): with the QEMU runner the pcap comes from
+  QEMU itself; `suricata` reads it with the ET Open rules, without network. `netcap`/MikroTik remain
+  only for the legacy Proxmox fallback.
+- Ports published on the host: **`127.0.0.1:8080`** (web, consumed by the Cloudflare Tunnel) and
+  **`127.0.0.1:9001`** (MinIO console). The runner has no published port; it lives only on the
+  internal `sandbox` network.
 
 ---
 
 ## Requirements
 
 - Docker + Docker Compose (the `docker compose` plugin).
+- **x86_64 Linux with `/dev/kvm`** for the sandbox: bare metal, or a VM with nested virtualization exposed
+  (Windows 11 with Docker Desktop and nested virtualization also works; Docker Desktop on macOS and
+  Windows 10 does not provide KVM). Without KVM, Windows analysis is not usable.
 - (Optional, for exposing it) `cloudflared` installed **on the host**.
-- (Optional, for the [analysis sandbox](#analysis-sandbox-proxmox-ve)) a Proxmox VE 8 or 9 server and,
-  for the network capture, a MikroTik CHR on it.
+- (Optional, legacy) a Proxmox VE 8/9 server and a MikroTik CHR, only if you keep the Proxmox
+  fallback instead of the QEMU runner.
 
 ---
 
@@ -123,11 +113,12 @@ validate the application with Strix. Thank you ❤️.
 # 1) Configure the variables (passwords, session secret, admin)
 cp .env.example .env
 # edit .env, mainly: POSTGRES_PASSWORD, SESSION_SECRET, CAPTURE_TOKEN, CAPA_TOKEN,
-# GHIDRA_TOKEN, UNPACK_TOKEN, OLETOOLS_TOKEN, EMULATE_TOKEN, ANDROID_TOKEN, EXTRACT_TOKEN, DATA_KEY, ADMIN_PASSWORD, MINIO_ROOT_PASSWORD and
-# S3_SECRET_KEY (with the netcap profile, also NETCAP_TOKEN and SURICATA_TOKEN)
+# GHIDRA_TOKEN, UNPACK_TOKEN, OLETOOLS_TOKEN, EMULATE_TOKEN, ANDROID_TOKEN, EXTRACT_TOKEN, DATA_KEY, ADMIN_PASSWORD, MINIO_ROOT_PASSWORD,
+# S3_SECRET_KEY and QEMU_RUNNER_PASSWORD (with Suricata, also SURICATA_TOKEN)
 # (with SESSION_SECRET, one of the tokens, or the database or MinIO password at the default value, the API will not start)
 
-# 2) Bring everything up
+# 2) Build and bring everything up
+#    For the sandbox, build the Windows template first (docs/qemu.md) and put it in data/qemu/templates/.
 docker compose build
 docker compose up
 ```
@@ -1197,7 +1188,7 @@ Setup` or `Delphi`; empty = any packer or protector).
 - Earlier samples: an analyst requests **Identify and unpack** in the card's section.
 - **New unpackers** come in as a file in `apps/unpack/unpackers/`; the contract is in the
   `README.md` there. Those that need to **run** the sample (like most Themida and VMProtect ones) do not fit in
-  this container: their place is the Proxmox sandbox.
+  this container: their place is the analysis sandbox.
 - **Turn off:** `UNPACK_URL=` (empty) in `.env`; the `unpack` service can be removed from compose.
 
 ## Triage rules
@@ -1750,16 +1741,26 @@ COOKIE_SECURE=true
 | `S3_FORCE_PATH_STYLE` | the bucket goes in the URL path, not in the host name (what MinIO expects) | `true` |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | API S3 credentials | = MinIO root |
 | `WEB_PORT` | Port published on the host | `8080` |
-| `SANDBOX_ENABLED` | Enables the sandbox (isolated VM on Proxmox) | `false` |
+| `SANDBOX_ENABLED` | Enables the sandbox (isolated VM on the QEMU runner) | `false` |
 | `SANDBOX_CONSOLE_ENABLED` | Enables the noVNC console (dedicated window) for the analyst | `true` |
-| `PROXMOX_MOCK` | Simulates Proxmox in memory (without a real PVE) | `false` |
-| `PROXMOX_API_URL` | PVE API URL (e.g. `https://192.168.0.10:8006`) | — |
-| `PROXMOX_NODE` | Cluster node where the VMs are created | `pve` |
-| `PROXMOX_USER` / `PROXMOX_PASSWORD` | Dedicated PVE user (the console does not accept an API token) | — |
-| `PROXMOX_TEMPLATE_VMID` | VMID of the template with `qemu-guest-agent` and isolated network | `0` |
-| `PROXMOX_ISO_STORAGE` | Storage that accepts `content iso` (where the sample becomes an ISO) | `local` |
-| `PROXMOX_VERIFY_TLS` | `true` only if the PVE certificate is trusted | `false` |
-| `SANDBOX_TAG` | Tag of the DeepLook VMs (used in cleanup) | `deeplook-sandbox` |
+| `QEMU_RUNNER_URL` | Runner URL as seen by the API; empty enables the Proxmox fallback | `http://qemu-runner:8006` |
+| `QEMU_RUNNER_USER` / `QEMU_RUNNER_PASSWORD` | Runner credentials (the API logs in and derives the VNC ticket) | `deeplook` / — |
+| `QEMU_RUNNER_TOKEN` | Token for the internal pcap endpoints; empty = the password | — |
+| `QEMU_NODE` / `QEMU_TEMPLATE_VMID` | Logical node and template VMID in the compatible API | `qemu` / `1000` |
+| `QEMU_TEMPLATE_PATH` / `QEMU_TEMPLATE_VARS` | Template qcow2 and OVMF NVRAM inside the runner | `/var/lib/deeplook/templates/windows.qcow2` / `.../OVMF_VARS.fd` |
+| `QEMU_DATA_DIR` | Host directory mounted at `/var/lib/deeplook` | `./data/qemu` |
+| `QEMU_CPUS` / `QEMU_MEMORY_MB` / `QEMU_RUNNER_MEM_LIMIT` | vCPU, RAM per environment and container memory limit | `4` / `4096` / `24g` |
+| `QEMU_CAPTURE` / `SANDBOX_CAPTURE_MODE` | pcap from QEMU's filter-dump (`auto`, `qemu`, `mikrotik`, `off`) | `true` / `auto` |
+| `QEMU_ALLOW_EGRESS` | Remove slirp `restrict=on` (default: no host/LAN/Internet from the guest) | `false` |
+| `QEMU_UEFI` / `QEMU_TPM` | OVMF and swtpm (Windows 11) | `true` / `false` |
+| `QEMU_CPU_MODEL` / `QEMU_CPU_FLAGS` / `QEMU_MACHINE` | QEMU CPU and machine options | `host` / `-hypervisor,kvm=off` / `q35` |
+| `QEMU_MAC_PREFIX` / `QEMU_DISK_MODEL` | Real-looking MAC OUI and disk model | `B8:2A:72` / `Samsung SSD 870 EVO 500GB` |
+| `QEMU_SANDBOX` / `QEMU_SMBIOS` / `QEMU_MAX_ISO_MB` | QEMU seccomp, extra `-smbios` args (`;` separated) and ISO upload limit | `true` / — / `1024` |
+| `PROXMOX_MOCK` | Simulates the VM host in memory (development/tests) | `false` |
+| `PROXMOX_API_URL` / `PROXMOX_NODE` | Legacy Proxmox VE URL and node (only with `QEMU_RUNNER_URL` empty) | — / `pve` |
+| `PROXMOX_USER` / `PROXMOX_PASSWORD` | Legacy PVE user (the console does not accept an API token) | — |
+| `PROXMOX_TEMPLATE_VMID` / `PROXMOX_ISO_STORAGE` / `PROXMOX_VERIFY_TLS` | Legacy template VMID, ISO storage and TLS verification | `0` / `local` / `false` |
+| `SANDBOX_TAG` | Tag of the legacy PVE VMs (used in cleanup) | `deeplook-sandbox` |
 | `SANDBOX_TTL_MINUTES` | Lifetime of the environment before automatic disposal | `60` |
 | `SANDBOX_MAX_ACTIVE` / `SANDBOX_MAX_PER_USER` | Limit of active environments (total / per analyst) | `4` / `2` |
 | `SANDBOX_MOCK_VNC_URL` | (mock mode) test VNC to validate the console | — |
@@ -1823,13 +1824,14 @@ deeplook/
 │  ├─ unpack/         # Detect It Easy and the unpackers (one plugin per file in unpackers/)
 │  ├─ oletools/       # olevba, MacroRaptor, msodde, oleid and rtfobj; QR code (qr.py, zxing-cpp)
 │  ├─ capture/        # isolated browser that captures a link's page, and the egress
-│  ├─ netcap/         # receives the CHR's TZSP and writes one pcap per sandbox environment
+│  ├─ qemu-runner/    # QEMU/KVM runner: overlays, QGA, VNC, screenshot, filter-dump pcap
+│  ├─ netcap/         # legacy PVE path: receives the CHR's TZSP and writes one pcap per environment
 │  ├─ suricata/       # Suricata over the pcap, with the ET Open rules
 │  └─ web/            # React + Vite + @carbon/react
 │     ├─ nginx.conf   # build server and /api proxy (the real configuration)
 │     ├─ vitest.config.ts # unit tests and coverage floor
 │     └─ src/         # api, auth, components, pages, styles
-├─ docs/              # guides (English: *.md; pt-BR: *.pt-BR.md): implantacao, proxmox, template-windows
+├─ docs/              # guides (English: *.md; pt-BR: *.pt-BR.md): implantacao, qemu, proxmox, template-windows
 ├─ scripts/           # deploy package (package-deploy.mjs), restore.sh, smoke tests, screen and
 │                     # visual tests (ui-playwright/, ui-visual/), CI checks (check-*.mjs, trivy.mjs)
 │                     # and the Windows template files (template-windows/)
@@ -1881,9 +1883,9 @@ Every action goes to the audit log.
     when, how long until they expire (orange in the last 10 min) and each VM's CPU and memory;
   - **limits:** how many environments are in use out of `SANDBOX_MAX_ACTIVE`, and who is at the
     `SANDBOX_MAX_PER_USER` limit;
-  - **Proxmox node:** CPU, memory and disk. This needs read access to the node (`Sys.Audit`,
-    `PVEAuditor` on `/`; see [docs/proxmox.md](docs/proxmox.md)). Without it, the screen says so and
-    the rest works;
+  - **Sandbox node:** CPU, memory and disk from the runner/host. In the legacy PVE path this needs
+    read access to the node (`Sys.Audit`, `PVEAuditor` on `/`; see [docs/proxmox.md](docs/proxmox.md)).
+    Without it, the screen says so and the rest works;
   - **orphans:** this installation's orphan VMs and ISOs, counted by the same rule as the automatic
     cleanup, with a **Clean up now** button. The template and VMs without this installation's tag
     are never included;
@@ -1909,7 +1911,7 @@ Every action goes to the audit log.
   - the database and MinIO sizes (the latter computed every 15 min).
 - **History:** one sample per minute, kept for 7 days, with 24-hour charts (15-min intervals) and
   7-day charts (1-hour intervals). It shows active environments and the limit, the queue, running,
-  done and failed analyses, API memory, the event loop and the Proxmox node. It also has each
+  done and failed analyses, API memory, the event loop and the sandbox node. It also has each
   queue's time per day. Every chart has the equivalent table.
 
 | Method | Route | Purpose |
@@ -1946,8 +1948,8 @@ log.
 ## Security and warnings
 
 - ⚠️ The DeepLook server **never executes** the samples: the analysis services only read them,
-  without network. A sample only runs inside the [analysis sandbox](#analysis-sandbox-proxmox-ve), a
-  throwaway Proxmox VM on an isolated network, when an analyst opens it. Handle downloaded files in an
+  without network. A sample only runs inside the [analysis sandbox](#analysis-sandbox-qemukvm), a
+  throwaway QEMU VM on an isolated network, when an analyst opens it. Handle downloaded files in an
   isolated environment too.
 - The objects are kept in a **private** bucket in MinIO; download only happens through an
   authenticated API endpoint.
@@ -2093,89 +2095,83 @@ report returned, resolution, YARA packs) always arrive.
 
 ---
 
-## Analysis sandbox (Proxmox VE)
+## Analysis sandbox (QEMU/KVM)
 
-Analysts can open an **isolated VM per sample**: a clone of the template is created
-on Proxmox, receives the sample as a **read-only CD-ROM** (an ISO9660 generated on the spot, with the file,
-the SHA-256 and a README) and is accessed through a **noVNC console in a dedicated window** (popup with the VM control
-toolbar). When it ends — or when the deadline passes — the VM is powered off, destroyed and the ISO is deleted.
+A sample becomes an **isolated VM per sample** on the **qemu-runner**: the runner creates a
+**qcow2 overlay** of the Windows template, attaches the sample as a **read-only CD-ROM** (an
+ISO9660 generated on the spot), starts QEMU/KVM, and the analyst opens the **noVNC console** in a
+window of its own. When it ends — or the deadline passes — the VM and the overlay are destroyed and
+the ISO is deleted. There is **no Proxmox host**; the runner controls QEMU directly and exposes the
+subset of the Proxmox API the rest of DeepLook already speaks.
 
 ```
 Analyst -> POST /api/entries/:id/sandbox
               │
               ├─ 1. MinIO: downloads the sample
               ├─ 2. genisoimage: builds the ISO (sample + SHA256.txt + LEIA-ME.txt)
-              ├─ 3. PVE: uploads the ISO to the storage (streaming multipart)
-              ├─ 4. PVE: clones the template (linked clone; falls back to a full copy if it fails)
-              ├─ 5. PVE: config (tags + ide2=<iso>,media=cdrom)  # cdrom is already read-only
-              └─ 6. PVE: start -> status RUNNING (console released)
+              ├─ 3. runner: uploads the ISO (streaming multipart)
+              ├─ 4. runner: qemu-img creates the overlay from the template (qcow2 backing file)
+              ├─ 5. runner: config (name/tags + ide2=<iso>,media=cdrom)
+              └─ 6. runner: starts QEMU/KVM -> status RUNNING (console released)
 ```
 
-### Why ISO (and not uploading the file)?
+The stack also handles **network capture** without MikroTik: QEMU's
+`-object filter-dump` writes one pcap per environment; the API stores it in MinIO and Suricata
+reads it with the ET Open rules. Without the QEMU runner, the legacy Proxmox path still uses the
+MikroTik CHR/TZSP.
 
-The Proxmox API has no endpoint to "put a file inside the guest": the official path
-is to mount a volume with `content=iso` and attach it as a CD-ROM. A
-`.exe` renamed to `.iso` **does not** mount — that is why the API generates a real ISO9660
-with `genisoimage` (already installed in the API image).
+> 📖 Full step by step — KVM requirements, template build (Windows unattended, QGA and Sysmon),
+> `.env`, validation, security and troubleshooting: **[`docs/qemu.md`](docs/qemu.md)**.
 
-### Console: why a PVE user/password?
+### Why ISO (and not a shared folder)?
 
-The console endpoints (`vncproxy`/`vncwebsocket`) **do not accept an API token**, only
-a user ticket. The API then:
+A shared folder (9p/virtio-fs) is visible to the guest and is another host interface in the attack
+surface; the sample is also writable from the guest. DeepLook builds a real ISO9660 with
+`genisoimage` and attaches it as a read-only CD-ROM, exactly as a downloaded file would arrive.
+A `.exe` renamed to `.iso` does not mount; the ISO must be real.
 
-1. authenticates with `PROXMOX_USER`/`PROXMOX_PASSWORD` (`POST /access/ticket`);
-2. caches the ticket (~2h, renewed automatically);
-3. opens the `vncwebsocket` with the cookie + `CSRFPreventionToken` **on the backend**;
-4. exposes to the browser only `/api/sandbox/<id>/console/ws`, a WebSocket of ours
-   (nginx has a `location /api/sandbox/` with `Upgrade`/`Connection`).
+### Console: how the noVNC window works
 
-The ticket never reaches the front end. As the PVE ticket is bound to the IP, the proxy needs to
-leave from the **same container** that requested the ticket.
-
-**VNC auth:** `vncproxy` also returns a console **password**; `vncwebsocket`
-requires VNC auth (the password never goes to the front end before it is needed: noVNC fetches it from
-`GET /api/sandbox/:id/console/credentials` during the handshake).
+The runner implements `vncproxy`/`vncwebsocket`: it starts QEMU with a VNC server on a Unix socket
+(never TCP), sets an ephemeral password and returns a ticket. The API proxies the WebSocket on the
+backend and exposes only `/api/sandbox/<id>/console/ws` to the browser; the ticket never reaches
+the front end. noVNC fetches the ephemeral password from
+`GET /api/sandbox/:id/console/credentials` during the handshake.
 
 **Console window:** the *Analysis* tab only manages the environment; the console opens in a
-**separate window** (`/sandbox/entry/:id/console`, via `window.open`) that has the
-**VM control toolbar**: extend the deadline, capture the screen and discard the environment. The
-window is reused by name (clicking again focuses the same window) and, as provisioning takes a few seconds, it already opens
-showing the stages and joins the console by itself when the VM comes up. If the browser blocks the pop-up, the panel
-says how to allow it.
+**separate window** (`/sandbox/entry/:id/console`, via `window.open`) with the **VM control
+toolbar**: extend the deadline, capture the screen and discard the environment. The window is
+reused by name (clicking again focuses the same window) and joins the console by itself when the VM
+comes up. If the browser blocks the pop-up, the panel says how to allow it.
 
-**Screen capture:** the "Capture screen" button (in the console window toolbar) reads the
-**noVNC canvas** in the browser itself and opens the PNG in a new tab — PVE removed the
-server-side screenshot endpoint in PVE 9, which now responds `501`.
+**Screen capture:** the "Capture screen" button reads the **noVNC canvas** in the browser; the API
+also serves a server-side `GET /api/sandbox/:id/screenshot` from QMP `screendump` for reports and
+evidence.
 
-**Cursor:** as in the Proxmox console, the system cursor stays visible over the VM screen when
-the VM sends no cursor of its own, or a transparent one (Windows with the standard VGA video draws
-the cursor into the image, which only moves at the frame rate). When the VM sends a visible cursor,
-that one shows instead, with its shape.
+**Cursor:** as in a physical machine, the system cursor stays visible over the VM screen when the VM
+sends no cursor of its own, or a transparent one.
 
-### Preparing the template in Proxmox
+### Preparing the template
 
-1. Create a VM (Windows/Linux) with `qemu-guest-agent`, **isolated network** (bridge with no
-   route to the LAN) and no corporate credentials.
-2. Install the analysis tools you use.
-3. **Create a snapshot** (the linked clone uses this state as the base; without a snapshot
-   DeepLook automatically falls back to a full copy, which is slower).
-4. Convert it to a template (`qm template <vmid>`).
-5. Create a dedicated user (`deeplook@pve`) with `PVEVMAdmin` on `/vms` (the clone
-   gets a new VMID, so the permission goes on `/vms`, not on `/vms/<template vmid>`),
-   `PVEDatastoreAdmin` on the ISO storage and on every storage that holds a template
-   disk, and `PVESDNUser` on the template bridge. Details in
-   [`docs/proxmox.md`](docs/proxmox.md).
-6. Fill in the `PROXMOX_*` variables in `.env` and turn it on with `SANDBOX_ENABLED=true`.
+The QEMU template is a **shut-down qcow2** with Windows, the analysis tools, the VirtIO serial
+driver + `qemu-guest-agent` and (recommended) Sysmon. The repository has an unattended builder:
 
-> 📖 Full step by step — template, permissions (including **Datastore** for the
-> ISO upload), `.env`, Docker→PVE network, validation and troubleshooting:
-> **[`docs/proxmox.md`](docs/proxmox.md)**.
+```bash
+WIN_ISO=/path/to/windows.iso VIRTIO_ISO=/path/to/virtio-win.iso \
+  ./scripts/qemu-template/build-windows.sh
+# result: /tmp/deeplook-winbuild/out/windows.qcow2 and OVMF_VARS.fd
+```
 
-### Mock mode (development without PVE)
+Copy both to `data/qemu/templates/` (the runner mounts `QEMU_DATA_DIR` there), start the stack and
+validate with `GET /api/sandbox/health`. The script installs the QGA from the VirtIO ISO, sets up
+autologon, installs Sysmon and disables Windows Update/Defender sample submission. Details and
+manual alternatives are in [`docs/qemu.md`](docs/qemu.md).
 
-With `PROXMOX_MOCK=true` the API simulates Proxmox in memory (clone, start, tasks,
-vncproxy, screenshot): the full flow — provision, console, discard — runs
-without a real PVE. Validate with `scripts/smoke-sandbox.ps1`.
+### Mock mode (development without QEMU)
+
+With `PROXMOX_MOCK=true` the API simulates the VM host in memory (clone, start, tasks, vncproxy,
+screenshot): the full flow — provision, console, discard — runs without QEMU or PVE. Validate with
+`scripts/smoke-sandbox.ps1`.
 
 ### Environment artifacts
 
@@ -2185,18 +2181,17 @@ stay with the sample after the VM is destroyed, for any analyst, in the **Análi
 with the time and the **processes that appeared** since the first listing, with the parent process and the
 command line (the sample running, the PowerShell it opened).
 
-- **Screenshot:** through the PVE screenshot endpoint when it exists and, on PVE 9 (which removed it),
-  through the VNC console itself: the API does what noVNC does, asks for one frame and closes, sending no
-  keyboard or mouse and without dropping whoever is on the console. Up to `SANDBOX_ARTIFACT_MAX_SHOTS` per
-  environment (default 60): the first and the most recent. They go to MinIO, are in the backup and leave
-  with the sample when the trash is emptied.
+- **Screenshot:** through QMP `screendump` (PNG) and, if the VM display is busy, through the VNC
+  console: the API does what noVNC does, asks for one frame and closes, sending no keyboard or mouse and
+  without dropping whoever is on the console. Up to `SANDBOX_ARTIFACT_MAX_SHOTS` per environment (default
+  60): the first and the most recent. They go to MinIO, are in the backup and leave with the sample when
+  the trash is emptied.
 - **Processes:** through the `qemu-guest-agent` the template already requires: on Windows,
   `Get-CimInstance Win32_Process` (with the command line); on Linux, `ps`. It is what the VM's own system
-  reports, and malware can hide processes. It needs permission to use the agent in PVE
-  (`VM.GuestAgent.Unrestricted` on PVE 9, `VM.Monitor` on 8; the `PVEVMAdmin` role on `/vms` covers it).
-  Without the agent or the permission, only the screenshots remain, and the reason shows on screen.
+  reports, and malware can hide processes. Without the agent, only the screenshots remain, and the
+  reason shows on screen.
 - **Sysmon (optional):** on a Windows template with Sysmon installed (step in the
-  [Proxmox guide](docs/proxmox.md#21-analysis-vm-template)), each collection reads through the same agent
+  [QEMU guide](docs/qemu.md)), each collection reads through the same agent
   the **new** events of the `Microsoft-Windows-Sysmon/Operational` channel (from the last one stored, up
   to 2000 per read and 20,000 per environment): processes (1), connections (3), files created (11),
   registry (12 to 14) and DNS (22). That way the sample's late behavior does not fall outside the cap of
@@ -2229,7 +2224,7 @@ command line (the sample running, the PowerShell it opened).
   queries, HTTP requests, TLS connections and the pcap download (recorded in the audit log); domains
   and IPs go into the suggested IOCs, and an alert adds to the risk score. Turn it on with
   `COMPOSE_PROFILES=netcap` and the `MIKROTIK_*`, `NETCAP_*` and `SURICATA_*` variables
-  ([Proxmox guide, section 9](docs/proxmox.md#9-network-capture-through-the-mikrotik-chr-optional)).
+  ([QEMU guide](docs/qemu.md)).
   Without them, the sandbox stays the same. The pcap holds the sample traffic, including what it
   downloaded: the backup with the files takes it along.
 
@@ -2328,9 +2323,9 @@ only.
 
 ### Memory dump of the sample processes
 
-The whole VM memory cannot leave Proxmox without giving DeepLook the QEMU monitor (`Sys.Modify` on
-`/`, almost node administrator) and access to the host disk. Instead, the dump covers the **sample
-processes**, inside the clone, through the same agent as Sysmon:
+The API has no host path to the VM memory: the runner does not expose `pmemsave`, and the PVE
+fallback would need the QEMU monitor (`Sys.Modify` on `/`, almost node administrator). Instead, the
+dump covers the **sample processes**, inside the clone, through the same agent as Sysmon (QGA):
 
 1. **Processes:** they come from the sample tree in Sysmon and are checked alive in the agent's
    list, by name and by parent process. Windows reuses PIDs: in the real test, a `conhost` that had
@@ -2387,7 +2382,7 @@ it.
 - Without Sysmon in the template, the sample runs after a 3-minute wait, and the panel warns that the
   process tree, network and DNS were not recorded.
 - With no user logged in to the VM, it runs as SYSTEM and does not show in the console. To see it,
-  set up automatic logon in the template ([Proxmox guide](docs/proxmox.md#21-analysis-vm-template)).
+  set up automatic logon in the template ([QEMU guide](docs/qemu.md)).
 - Windows VMs only. If the agent doesn't answer within 10 minutes, it gives up with the reason.
 - Before opening the sample, the user's console becomes the classic one (`conhost`) in that disposable
   VM (the template does not change). On Windows 11, a program's console goes to Windows Terminal, and
@@ -2410,11 +2405,11 @@ it.
 - On boot the API marks interrupted provisionings as failed and removes the orphan VMs and ISOs **it
   created**: each installation keeps an identifier in its database, which goes into the `dl-<id>` tag
   of the VMs (besides `SANDBOX_TAG`) and into the ISO names (`deeplook-<id>-*`). Two installations on
-  the same Proxmox no longer delete each other's environments; what belongs to another one (or
+  the same runner/host no longer delete each other's environments; what belongs to another one (or
   predates the mark) stays and shows in the log. A backup restored on another server takes the
   identifier along.
-- `GET /api/sandbox/health` (admin) shows the diagnostics: PVE reachable, template,
-  storage with `content iso`, console user and configured limits.
+- `GET /api/sandbox/health` (admin) shows the diagnostics: VM host reachable, template,
+  storage with `content iso`, console credentials and configured limits.
 
 ### Endpoints
 
@@ -2432,8 +2427,8 @@ it.
 | DELETE | `/api/sandbox/:id` | Discards (destroys the VM and deletes the ISO) |
 | GET | `/api/sandbox/:id/console` | Path of the console WebSocket |
 | GET | `/api/sandbox/:id/console/credentials` | Ephemeral console password (VNC auth in the handshake) |
-| GET | `/api/sandbox/:id/console/ws` | WebSocket (authenticated proxy to PVE) |
-| GET | `/api/sandbox/:id/screenshot` | Screen capture (PNG) — removed in PVE 9; the panel captures in the browser |
+| GET | `/api/sandbox/:id/console/ws` | WebSocket (authenticated proxy to the runner/PVE) |
+| GET | `/api/sandbox/:id/screenshot` | Screen capture (PNG) from QMP `screendump`; the panel can also capture the noVNC canvas |
 | GET | `/api/sandbox/:id/artifacts` | Environment artifacts: screenshots, processes, Sysmon, network traffic and Suricata |
 | GET | `/api/sandbox/:id/timeline` | Sysmon timeline (`scope=sample\|all`, `kinds`, `page`) and the environment markers |
 | GET | `/api/sandbox/:id/timeline/export` | The whole timeline as a download (`format=csv\|json`, `scope`, `kinds`) |
@@ -2535,10 +2530,10 @@ sh scripts/ui-visual/run.sh --update-snapshots   # rewrites the baselines on pur
 - **Web unit** (Vitest): `api/client.ts`, the logic modules, the hooks and the
   `ErrorBoundary`. The coverage floor only applies to modules that already have tests; when a module gains
   a test, it joins the list in `vitest.config.ts`.
-- **CI** (`.github/workflows`): `ci.yml` runs the lint, formatting, build and tests of web and API,
+- **CI** (`.github/workflows`): `ci.yml` runs the lint, formatting, build and tests of web, API and the QEMU runner,
   the capture tests (with the Playwright check), the netcap tests, the integration tests, the image tests
   (`images`, on every PR), the visual suite (`visual`) and the quick browser test (`smoke`, outside PRs);
-  `audit` blocks high-severity vulnerabilities. `security-scan.yml` runs **Trivy** every Monday on the ten
+  `audit` blocks high-severity vulnerabilities. `security-scan.yml` runs **Trivy** every Monday on the eleven
   project images, the third-party images in compose and the Dockerfiles. It fails on high or critical severity **with a fix available**; an exception is justified in `trivy.yaml`.
 
 ## Smoke test (with the stack running)

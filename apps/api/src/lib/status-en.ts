@@ -211,6 +211,9 @@ export const STATUS_EN: readonly (readonly [pt: string, en: string])[] = [
   ['{0}; próximo: {1} UTC', '{0}; next: {1} UTC'],
   ['pasta pronta, {0} livres', 'folder ready, {0} free'],
   ['Proxmox inacessível: {0}', 'Proxmox unreachable: {0}'],
+  ['Host de VMs inacessível: {0}', 'VM host unreachable: {0}'],
+  ['Ambiente isolado (QEMU)', 'Isolated environment (QEMU)'],
+  ['Ambiente isolado (Proxmox)', 'Isolated environment (Proxmox)'],
   ['VMID {0} não encontrado', 'VMID {0} not found'],
   ['limite de VMs atingido ({0})', 'VM limit reached ({0})'],
   ['{0} VMs em uso', '{0} VMs in use'],
@@ -235,6 +238,10 @@ export const STATUS_EN: readonly (readonly [pt: string, en: string])[] = [
   ['todo dia {0}', 'day {0} of every month'],
   // ---- Captura de rede e Suricata (plano pos-revisao, item 5.4) ----
   ['Captura de rede (MikroTik)', 'Network capture (MikroTik)'],
+  ['Captura de rede (QEMU)', 'Network capture (QEMU)'],
+  ['pcap pelo filter-dump do QEMU', 'pcap from QEMU filter-dump'],
+  ['filter-dump do QEMU', 'QEMU filter-dump'],
+  ['configurado', 'configured'],
   [
     'desligada (MIKROTIK_URL, NETCAP_URL ou NETCAP_STREAM_TARGET vazio)',
     'off (MIKROTIK_URL, NETCAP_URL or NETCAP_STREAM_TARGET empty)',

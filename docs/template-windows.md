@@ -1,5 +1,10 @@
 # 🧰 Software for the sandbox Windows template
 
+> The default sandbox now uses QEMU/KVM. For the QEMU template (QGA, Sysmon and unattended
+> Windows install), see [`qemu.md`](qemu.md) and `scripts/qemu-template/`. This list still applies
+> to the guest contents; the Proxmox-specific steps are legacy.
+
+
 > 🇧🇷 [Leia em português](template-windows.pt-BR.md)
 
 Suggestions for what to install on the VM that becomes the isolated environment template (step 2.1

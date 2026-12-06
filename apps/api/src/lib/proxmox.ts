@@ -360,6 +360,9 @@ export async function pveUploadIso(
 ): Promise<string> {
   if (proxmoxMock) return pveMockUploadIso(filename, size);
 
+  // Uma chamada autenticada antes do stream renova o ticket se o cache estiver velho (o `pve`
+  // ja repete no 401); o multipart nao pode ser refeito depois de enviado.
+  await pve('/version').catch(() => undefined);
   const ticket = await getTicket();
   const boundary = `----deeplook${randomUUID().replace(/-/g, '')}`;
   const head = Buffer.from(

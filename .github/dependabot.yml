@@ -29,6 +29,16 @@ updates:
         versions: ['>= 7']
 
   - package-ecosystem: npm
+    directory: /apps/qemu-runner
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    groups:
+      patches:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
     directory: /apps/web
     schedule:
       interval: weekly
