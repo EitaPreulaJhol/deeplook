@@ -514,7 +514,25 @@ Remaining known leaks:
   stale device keys with `pnputil`/registry cleanup. The API also removes the old
   `SUBSYS_11001AF4` PCI device keys from each clone before the sample runs.
 
-### 9.2 Pafish baseline (Windows 10 LTSC 2021)
+### 9.2 C612/X99 emulation status
+
+The C612 work is not shipped. The Q35 `mch` cannot be turned into a C612 by changing PCI
+IDs: the C612 LPC (`8086:8d44`) and SMBus (`8086:8d22`) IDs boot, but the SMBus has no
+Windows driver (yellow error), and the C612 host bridge ID (`8086:6f00`) stops Windows and
+WinRE before display initialization. Adding a dummy MCHBAR at `0xfedc0000` did not change
+that result.
+
+A future C612 profile needs a dedicated emulated host bridge/IIO, not a global ID patch:
+
+- a machine type derived from Q35 with a C612 host bridge (vendor/device/revision, MCHBAR,
+  DMIBAR, PCIEXBAR, PAM/SMRAM and the memory-controller registers Windows touches);
+- C612 PCH functions (LPC, SMBus, SATA, xHCI) behind the same machine, with a driver strategy
+  for SMBus/SATA;
+- matching ACPI MCFG/DMAR/DSDT and OVMF behavior, validated with WinRE before the template;
+- no PCI passthrough. Keep Q35 as the default until the new machine boots and passes the
+  stealth checks.
+
+### 9.3 Pafish baseline (Windows 10 LTSC 2021)
 
 `pafish64.exe` v0.6 was run inside the guest (headless, `pafish64.exe < nul`), with the result in
 `pafish-out.txt`/`pafish.log`. Summary:

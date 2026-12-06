@@ -507,7 +507,26 @@ Vazamentos conhecidos que ficam:
   chaves antigas com `pnputil`/registro. A API também remove as chaves PCI antigas
   `SUBSYS_11001AF4` de cada clone antes da amostra.
 
-### 9.2 Baseline do Pafish (Windows 10 LTSC 2021)
+### 9.2 Status da emulação C612/X99
+
+O trabalho C612 não está publicado. O `mch` do Q35 não vira C612 só trocando IDs PCI: os IDs
+do LPC (`8086:8d44`) e do SMBus (`8086:8d22`) inicializam, mas o SMBus não tem driver no
+Windows (erro), e o ID da host bridge C612 (`8086:6f00`) faz o Windows e o WinRE pararem antes
+de inicializar o display. Um MCHBAR dummy em `0xfedc0000` não mudou o resultado.
+
+Um perfil C612 futuro precisa de uma host bridge/IIO emulada dedicada, não de um patch global
+de IDs:
+
+- um machine type derivado do Q35 com host bridge C612 (vendor/device/revision, MCHBAR,
+  DMIBAR, PCIEXBAR, PAM/SMRAM e os registradores de memory controller que o Windows acessa);
+- funções do PCH C612 (LPC, SMBus, SATA, xHCI) na mesma machine, com estratégia de driver para
+  SMBus/SATA;
+- ACPI MCFG/DMAR/DSDT e comportamento do OVMF correspondentes, validados com WinRE antes do
+  template;
+- sem passthrough de PCI. O Q35 continua o default até a nova machine bootar e passar nos
+  checks de stealth.
+
+### 9.3 Baseline do Pafish (Windows 10 LTSC 2021)
 
 O `pafish64.exe` v0.6 foi executado no guest (headless, `pafish64.exe < nul`), com o resultado em
 `pafish-out.txt`/`pafish.log`. Resumo:
