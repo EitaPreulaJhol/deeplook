@@ -85,7 +85,9 @@ meios de validar a aplicação com o Strix. Obrigado ❤️.
   patches de stealth (IDs de ACPI, remoção do `QEMU0002`, strings VBE neutras, PCDs Dell de firmware
   e logo de boot preto) e roda com `-cpu host,-hypervisor,kvm=off`. O runner expõe uma pequena API
   de controle usada pela integração do sandbox, então console, artefatos e limpeza não precisam de
-  um segundo plano de controle. Ver o [guia do QEMU](docs/qemu.pt-BR.md).
+  um segundo plano de controle. Para uma implantação nova, `./scripts/sandbox-bootstrap.sh`
+  constrói, valida e instala o template a partir de `SANDBOX_WINDOWS_ISO`/`SANDBOX_VIRTIO_ISO`. Ver o
+  [guia do QEMU](docs/qemu.pt-BR.md).
 - **suricata** (opcional, perfil `netcap`): lê o pcap produzido pelo runner QEMU com as regras ET
   Open, sem rede. O serviço `netcap` continua disponível para captura RouterOS/TZSP.
 - Portas publicadas no host: **`127.0.0.1:8080`** (web, consumida pelo Cloudflare Tunnel) e

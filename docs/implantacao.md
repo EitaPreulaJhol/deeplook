@@ -151,7 +151,9 @@ owner of the page sees that IP, and your ISP may receive an abuse complaint.
 - [ ] **If you are going to enable the sandbox**, build the runner and the Windows template first
   ([docs/qemu.md](qemu.md) sections 2 and 3), then set `QEMU_RUNNER_URL`, `QEMU_RUNNER_PASSWORD`,
   `QEMU_TEMPLATE_VMID` and `QEMU_ISO_STORAGE` in `.env`. There is no host user or hypervisor
-  permission list to prepare: the runner owns QEMU and the template.
+  permission list to prepare: the runner owns QEMU and the template. With the ISOs in
+  `SANDBOX_WINDOWS_ISO`/`SANDBOX_VIRTIO_ISO`, `./scripts/sandbox-bootstrap.sh` does the build,
+  validation and `.env` update in one step.
 - [ ] **Check** the integration through `GET /api/sandbox/health` (admin) and the runner logs
   (`docker compose logs qemu-runner`), before opening the first environment. If the clone fails,
   the health screen shows which step is missing (host, template or ISO storage).

@@ -18,8 +18,10 @@
 # O script deixa a VM ligada se o QGA nao aparecer; assim da para abrir o VNC e ver onde parou.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-HERE="$ROOT/scripts/qemu-template"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TOOLS_DIR="${TOOLS_DIR:-$HERE}"
+PERSONA_FILE="${PERSONA_FILE:-$HERE/persona.env}"
+export TOOLS_DIR
 WIN_ISO="${WIN_ISO:-}"
 VIRTIO_ISO="${VIRTIO_ISO:-}"
 BUILD_DIR="${BUILD_DIR:-/tmp/winbuild}"
@@ -39,7 +41,6 @@ CPU_ARG="$CPU"
 [[ -n "$CPU_FLAGS" ]] && CPU_ARG="$CPU,$CPU_FLAGS"
 
 # Persona do guest. O arquivo persona.env e opcional; variaveis de ambiente tem precedencia.
-PERSONA_FILE="$HERE/persona.env"
 if [[ -f "$PERSONA_FILE" ]]; then
   set -a
   # shellcheck disable=SC1090
@@ -100,12 +101,12 @@ if [[ ! -f "$VARS" ]]; then
 fi
 
 echo "[2/5] montando o ISO de ferramentas"
-if [[ ! -f "$HERE/Sysmon64.exe" || ! -f "$HERE/sysmonconfig.xml" ]]; then
-  "$HERE/download-tools.sh"
+if [[ ! -f "$TOOLS_DIR/Sysmon64.exe" || ! -f "$TOOLS_DIR/sysmonconfig.xml" ]]; then
+  TOOLS_DIR="$TOOLS_DIR" "$HERE/download-tools.sh"
 fi
 # O Autologon e opcional: sem ele o template mantem a senha em texto claro (e o setup avisa).
-if [[ ! -f "$HERE/Autologon64.exe" ]]; then
-  "$HERE/download-tools.sh" || echo "aviso: Autologon64.exe nao baixou; siga sem o segredo LSA" >&2
+if [[ ! -f "$TOOLS_DIR/Autologon64.exe" ]]; then
+  TOOLS_DIR="$TOOLS_DIR" "$HERE/download-tools.sh" || echo "aviso: Autologon64.exe nao baixou; siga sem o segredo LSA" >&2
 fi
 python3 - "$HERE/autounattend.xml" "$BUILD_DIR/tools/autounattend.xml" <<'PYXML'
 import os
@@ -139,8 +140,8 @@ Path(os.path.dirname(target), 'persona.txt').write_text(
         f'PASSWORD={os.environ["PERSONA_PASSWORD"]}',
     ]) + '\n', encoding='utf-8')
 PYXML
-cp "$HERE/setup.ps1" "$HERE/Sysmon64.exe" "$HERE/sysmonconfig.xml" "$BUILD_DIR/tools/"
-[[ -f "$HERE/Autologon64.exe" ]] && cp "$HERE/Autologon64.exe" "$BUILD_DIR/tools/"
+cp "$HERE/setup.ps1" "$TOOLS_DIR/Sysmon64.exe" "$TOOLS_DIR/sysmonconfig.xml" "$BUILD_DIR/tools/"
+[[ -f "$TOOLS_DIR/Autologon64.exe" ]] && cp "$TOOLS_DIR/Autologon64.exe" "$BUILD_DIR/tools/"
 chmod 600 "$BUILD_DIR/tools/persona.txt"
 "${MKISO[@]}" -quiet -J -R -V TOOLS -o "$TOOLS_ISO" "$BUILD_DIR/tools"
 
@@ -163,6 +164,7 @@ ARGS=(
   -device nec-usb-xhci,id=xhci
   -device usb-tablet,bus=xhci.0
   -device usb-kbd,bus=xhci.0
+  -device i8042
   -netdev user,id=net0,restrict=on
   -device "e1000e,netdev=net0,mac=$MAC"
   -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE"
@@ -199,7 +201,7 @@ echo "      qemu pid $QEMU_PID"
 
 # O CD do Windows pergunta "Press any key"; sem isto o OVMF cai no PXE. Depois do primeiro
 # reboot o disco entra pela ordem normal e o CD so espera o timeout.
-python3 "$HERE/qmp-key.py" --socket "$QMP" --seconds 25 >/dev/null 2>&1 &
+python3 "$HERE/qmp-key.py" --socket "$QMP" --seconds 180 >/dev/null 2>&1 &
 KEY_PID=$!
 
 # Se o guest nao responder, o script sai mas deixa a VM ligada para inspecao.
@@ -214,7 +216,7 @@ cleanup_hint() {
 trap 'cleanup_hint' ERR
 
 echo "[4/5] esperando o qemu-guest-agent e a sentinela (pode levar 10-30 min)"
-python3 "$HERE/qga-wait.py" --socket "$QGA" --timeout 2400
+python3 "$HERE/qga-wait.py" --socket "$QGA" --timeout 2400 --validate
 
 echo "[5/5] esperando a VM desligar"
 for _ in $(seq 1 120); do
@@ -246,7 +248,9 @@ fi
 
 echo "[ok] convertendo o disco para o template"
 "$QEMU_IMG" convert -O qcow2 "$DISK" "$OUT_DIR/windows.qcow2"
-cp "$VARS" "$OUT_DIR/OVMF_VARS.fd"
+# O VARS do instalador pode apontar para a midia/entrada de boot errada. O template usa o
+# VARS pristino da imagem (ou outro informado), que o teste de boot validou.
+cp "${OVMF_TEMPLATE_VARS:-$OVMF_VARS}" "$OUT_DIR/OVMF_VARS.fd"
 ls -lh "$OUT_DIR/windows.qcow2" "$OUT_DIR/OVMF_VARS.fd"
 echo "Template pronto em $OUT_DIR"
 echo "Copie windows.qcow2 e OVMF_VARS.fd para o volume do runner (QEMU_TEMPLATE_PATH/QEMU_TEMPLATE_VARS)."

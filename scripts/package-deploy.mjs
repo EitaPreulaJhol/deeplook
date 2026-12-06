@@ -37,6 +37,8 @@ export const INCLUDE = [
   'docs/implantacao.pt-BR.md',
   'docs/template-windows.md',
   'docs/template-windows.pt-BR.md',
+  'docs/qemu.md',
+  'docs/qemu.pt-BR.md',
   // Contextos de build de todos os servicos do compose.
   'apps',
   // Scripts que rodam no servidor ou contra ele depois de subir.
@@ -46,6 +48,8 @@ export const INCLUDE = [
   'scripts/smoke-sandbox.ps1',
   'scripts/ws-console-check.mjs',
   'scripts/sandbox-real-check.mjs',
+  'scripts/sandbox-bootstrap.sh',
+  'scripts/qemu-template',
   // Papeis de parede da VM (wallpaper/) e material de referencia do template Windows.
   'scripts/template-windows',
 ];

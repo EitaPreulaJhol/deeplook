@@ -70,6 +70,26 @@ docker compose up -d --build
 curl -s http://127.0.0.1:8080/api/sandbox/health   # as an admin, with the session cookie
 ```
 
+### 2.1 Automated template build
+
+For a new deployment, the optional bootstrap builds and validates the Windows template with the
+same custom QEMU/OVMF/SMBIOS used by the runner, installs it atomically and updates the `.env`:
+
+```bash
+export SANDBOX_WINDOWS_ISO=/path/to/windows.iso
+export SANDBOX_VIRTIO_ISO=/path/to/virtio-win.iso
+./scripts/sandbox-bootstrap.sh
+```
+
+The ISOs are provided by the user; the project does not download or redistribute Windows. The
+bootstrap needs `/dev/kvm`, downloads Sysmon/Autologon into `data/qemu/build/tools`, builds inside
+the runner image (20-40 min), keeps a `.old-*` backup of the previous template and runs
+`scripts/sandbox-real-check.mjs` after starting the stack. The check logs in with
+`ADMIN_EMAIL`/`ADMIN_PASSWORD`; change the admin password before the first run, or use
+`--no-validate`. Use `--no-enable` to leave `.env` untouched. The persona is read from
+`scripts/qemu-template/persona.env`; the generated build password is stored in
+`data/qemu/build/persona-password` with mode `600`.
+
 Relevant `.env` values (all also in `.env.example`):
 
 ```dotenv

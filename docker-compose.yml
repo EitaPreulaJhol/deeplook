@@ -923,6 +923,45 @@ services:
     networks:
       - deeplook
 
+  # Build one-shot do template Windows (perfil sandbox-build). Nao sobe no `up` normal:
+  #   scripts/sandbox-bootstrap.sh
+  # O usuario final fornece as ISOs; o script baixa Sysmon/Autologon para o cache.
+  sandbox-builder:
+    profiles: ["sandbox-build"]
+    build:
+      context: ./apps/qemu-runner
+    image: deeplook-qemu-runner:latest
+    restart: "no"
+    logging: *default-logging
+    devices:
+      - /dev/kvm
+    group_add:
+      - "${KVM_GID:-104}"
+    environment:
+      WIN_ISO: /isos/windows.iso
+      VIRTIO_ISO: /isos/virtio.iso
+      BUILD_DIR: /build/work
+      OUT_DIR: /build/out
+      TOOLS_DIR: /tools
+      PERSONA_FILE: /build/persona.env
+      PERSONA_PASSWORD: ${SANDBOX_PERSONA_PASSWORD:-}
+      FORCE: ${SANDBOX_FORCE:-0}
+    volumes:
+      - ./scripts/qemu-template:/scripts:ro
+      - ${SANDBOX_BUILD_DIR:-./data/qemu/build}:/build
+      - ${SANDBOX_TOOLS_DIR:-./data/qemu/build/tools}:/tools
+      - ${SANDBOX_WINDOWS_ISO:-/dev/null}:/isos/windows.iso:ro
+      - ${SANDBOX_VIRTIO_ISO:-/dev/null}:/isos/virtio.iso:ro
+    entrypoint: ["/bin/bash"]
+    command: ["/scripts/build-windows.sh"]
+    tmpfs:
+      - /tmp:size=1g,exec,nosuid,nodev
+    shm_size: "1g"
+    mem_limit: ${SANDBOX_BUILD_MEM_LIMIT:-8g}
+    pids_limit: 512
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   # O /tmp da API (revisao, item 4): em disco, e limpo das sobras de backup e ISO a cada subida.
   api-tmp:

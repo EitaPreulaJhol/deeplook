@@ -153,6 +153,8 @@ dono da página vê esse IP, e o seu provedor pode receber denúncia de abuso.
   ([docs/qemu.pt-BR.md](qemu.pt-BR.md), seções 2 e 3) e defina `QEMU_RUNNER_URL`,
   `QEMU_RUNNER_PASSWORD`, `QEMU_TEMPLATE_VMID` e `QEMU_ISO_STORAGE` no `.env`. Não há usuário no
   host nem lista de permissões de hypervisor para preparar: o runner controla o QEMU e o template.
+  Com as ISOs em `SANDBOX_WINDOWS_ISO`/`SANDBOX_VIRTIO_ISO`, `./scripts/sandbox-bootstrap.sh` faz o
+  build, a validação e a atualização do `.env` num passo só.
 - [ ] **Confira** a integração pelo `GET /api/sandbox/health` (admin) e os logs do runner
   (`docker compose logs qemu-runner`), antes de abrir o primeiro ambiente. Se o clone falhar, a tela
   de saúde mostra qual passo falta (host, template ou storage da ISO).
