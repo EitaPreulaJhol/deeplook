@@ -273,6 +273,7 @@ services:
       QEMU_RUNNER_PASSWORD: ${QEMU_RUNNER_PASSWORD:-}
       QEMU_RUNNER_TOKEN: ${QEMU_RUNNER_TOKEN:-}
       QEMU_NODE: ${QEMU_NODE:-qemu}
+      QEMU_PROFILE: ${QEMU_PROFILE:-dell-precision-5810}
       QEMU_TEMPLATE_VMID: ${QEMU_TEMPLATE_VMID:-1000}
       QEMU_ISO_STORAGE: ${QEMU_ISO_STORAGE:-local}
       SANDBOX_CAPTURE_MODE: ${SANDBOX_CAPTURE_MODE:-auto}
@@ -348,8 +349,9 @@ services:
       QEMU_RUNNER_PASSWORD: ${QEMU_RUNNER_PASSWORD:-}
       QEMU_RUNNER_TOKEN: ${QEMU_RUNNER_TOKEN:-}
       QEMU_TEMPLATE_VMID: ${QEMU_TEMPLATE_VMID:-1000}
-      QEMU_TEMPLATE_PATH: /var/lib/deeplook/templates/windows.qcow2
-      QEMU_TEMPLATE_VARS: /var/lib/deeplook/templates/OVMF_VARS.fd
+      QEMU_PROFILE: ${QEMU_PROFILE:-dell-precision-5810}
+      QEMU_TEMPLATE_PATH: ${QEMU_TEMPLATE_PATH:-/var/lib/deeplook/templates/windows.qcow2}
+      QEMU_TEMPLATE_VARS: ${QEMU_TEMPLATE_VARS:-/var/lib/deeplook/templates/OVMF_VARS.fd}
       QEMU_CPUS: ${QEMU_CPUS:-8}
       QEMU_MEMORY_MB: ${QEMU_MEMORY_MB:-4096}
       QEMU_CAPTURE: ${QEMU_CAPTURE:-true}

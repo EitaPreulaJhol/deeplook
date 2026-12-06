@@ -342,6 +342,7 @@ const EnvSchema = z
     QEMU_RUNNER_PASSWORD: z.string().default(''),
     QEMU_RUNNER_TOKEN: z.string().default(''),
     QEMU_NODE: z.string().default('qemu'),
+    QEMU_PROFILE: z.string().default('dell-precision-5810'),
     QEMU_TEMPLATE_VMID: z.coerce.number().default(1000),
     QEMU_ISO_STORAGE: z.string().default('local'),
     /** auto: runner se QEMU_RUNNER_URL, senao MikroTik; off desliga a captura. */

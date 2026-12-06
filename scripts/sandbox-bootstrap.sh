@@ -30,7 +30,10 @@ Opcoes:
   --virtio-iso PATH     sobrescreve SANDBOX_VIRTIO_ISO
   --build-dir PATH      padrao: ./data/qemu/build
   --tools-dir PATH      padrao: <build-dir>/tools
-  --persona PATH        padrao: scripts/qemu-template/persona.env
+  --profile ID          perfil em scripts/qemu-template/profiles/<ID>.env
+  --profile-file PATH   arquivo de perfil fora do catalogo
+  --list-profiles       lista o catalogo e sai
+  --persona PATH        sinonimo de --profile-file (compatibilidade)
   --force                refaz o disco/template do zero
   --skip-build           instala o $OUT_DIR existente (sem rebuild)
   --no-enable            nao altera o .env
@@ -71,7 +74,8 @@ WINDOWS_ISO=""
 VIRTIO_ISO=""
 BUILD_DIR=""
 TOOLS_DIR=""
-PERSONA_FILE=""
+PROFILE=""
+PROFILE_FILE=""
 FORCE=0
 ENABLE=1
 VALIDATE="${SANDBOX_VALIDATE:-1}"
@@ -84,7 +88,17 @@ while (($#)); do
     --virtio-iso) VIRTIO_ISO="${2:-}"; shift 2 ;;
     --build-dir) BUILD_DIR="${2:-}"; shift 2 ;;
     --tools-dir) TOOLS_DIR="${2:-}"; shift 2 ;;
-    --persona) PERSONA_FILE="${2:-}"; shift 2 ;;
+    --profile) PROFILE="${2:-}"; shift 2 ;;
+    --list-profiles)
+      for f in "$ROOT"/scripts/qemu-template/profiles/*.env; do
+        [[ -f "$f" ]] || continue
+        id="$(basename "$f" .env)"
+        desc="$(awk -F= '/^PROFILE_DESCRIPTION=/{sub(/^[^=]*=/,""); gsub(/^"|"$/,""); print; exit}' "$f")"
+        printf '%-24s %s\n' "$id" "$desc"
+      done
+      exit 0
+      ;;
+    --profile-file|--persona) PROFILE_FILE="${2:-}"; shift 2 ;;
     --force) FORCE=1; shift ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --no-enable) ENABLE=0; shift ;;
@@ -115,30 +129,45 @@ BUILD_DIR="$(resolve_path "$BUILD_DIR")"
 TOOLS_DIR="${TOOLS_DIR:-$(get_env SANDBOX_TOOLS_DIR)}"
 TOOLS_DIR="${TOOLS_DIR:-$BUILD_DIR/tools}"
 TOOLS_DIR="$(resolve_path "$TOOLS_DIR")"
-PERSONA_FILE="${PERSONA_FILE:-$(get_env SANDBOX_PERSONA_FILE)}"
-PERSONA_FILE="${PERSONA_FILE:-./scripts/qemu-template/persona.env}"
-PERSONA_FILE="$(resolve_path "$PERSONA_FILE")"
-[[ -f "$PERSONA_FILE" ]] || die "persona nao encontrada: $PERSONA_FILE"
+PROFILE="${PROFILE:-$(get_env SANDBOX_PROFILE)}"
+PROFILE="${PROFILE:-$(get_env QEMU_PROFILE)}"
+PROFILE="${PROFILE:-dell-precision-5810}"
+if [[ -z "$PROFILE_FILE" ]]; then
+  PROFILE_FILE="$ROOT/scripts/qemu-template/profiles/$PROFILE.env"
+fi
+PROFILE_FILE="$(resolve_path "$PROFILE_FILE")"
+[[ -f "$PROFILE_FILE" ]] || die "perfil nao encontrado: $PROFILE_FILE"
+set -a
+# shellcheck disable=SC1090
+. "$PROFILE_FILE"
+set +a
+PROFILE_ID="${PROFILE_ID:-$PROFILE}"
+[[ "$PROFILE_ID" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || die "PROFILE_ID invalido: $PROFILE_ID"
+PROFILE_VMID="${PROFILE_TEMPLATE_VMID:-1000}"
+export PROFILE_ID PROFILE_VMID
+log "perfil: $PROFILE_ID ($PROFILE_FILE)"
 
-OUT_DIR="$BUILD_DIR/out"
-TEMPLATE_DIR="$ROOT/data/qemu/templates"
+PROFILE_DIR="$BUILD_DIR/$PROFILE_ID"
+WORK_DIR="$PROFILE_DIR/work"
+OUT_DIR="$PROFILE_DIR/out"
+TEMPLATE_DIR="$ROOT/data/qemu/templates/$PROFILE_ID"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$BUILD_DIR/work" "$TOOLS_DIR" "$OUT_DIR" "$TEMPLATE_DIR"
-chmod 0775 "$BUILD_DIR" "$TOOLS_DIR" "$OUT_DIR" 2>/dev/null || true
+mkdir -p "$WORK_DIR" "$TOOLS_DIR" "$OUT_DIR" "$TEMPLATE_DIR"
+chmod 0775 "$BUILD_DIR" "$PROFILE_DIR" "$WORK_DIR" "$TOOLS_DIR" "$OUT_DIR" 2>/dev/null || true
 if [[ "$(id -u)" -eq 0 ]]; then
   chown -R 1000:1000 "$BUILD_DIR" || true
 elif [[ "$(id -u)" -ne 1000 ]]; then
   warn "o container do build roda como uid 1000; garanta escrita em $BUILD_DIR"
 fi
-cp "$PERSONA_FILE" "$BUILD_DIR/persona.env"
+cp "$PROFILE_FILE" "$PROFILE_DIR/persona.env"
 
 PASSWORD="${SANDBOX_PERSONA_PASSWORD:-}"
 if [[ -z "$PASSWORD" ]]; then
   PASSWORD="Aa1!$(openssl rand -hex 12)"
   umask 077
-  printf '%s\n' "$PASSWORD" > "$BUILD_DIR/persona-password"
+  printf '%s\n' "$PASSWORD" > "$PROFILE_DIR/persona-password"
   umask 022
-  chmod 600 "$BUILD_DIR/persona-password"
+  chmod 600 "$PROFILE_DIR/persona-password"
 fi
 export SANDBOX_WINDOWS_ISO="$WINDOWS_ISO"
 export SANDBOX_VIRTIO_ISO="$VIRTIO_ISO"
@@ -161,6 +190,9 @@ else
   log "construindo o template Windows (pode levar 20-40 min)"
   compose run --rm --no-deps -T \
     -e "FORCE=$FORCE" \
+    -e "BUILD_DIR=/build/$PROFILE_ID/work" \
+    -e "OUT_DIR=/build/$PROFILE_ID/out" \
+    -e "PERSONA_FILE=/build/$PROFILE_ID/persona.env" \
     -e "PERSONA_PASSWORD=$PASSWORD" \
     sandbox-builder /scripts/build-windows.sh
 fi
@@ -168,7 +200,7 @@ fi
 [[ -s "$OUT_DIR/windows.qcow2" ]] || die "build nao gerou $OUT_DIR/windows.qcow2"
 [[ -s "$OUT_DIR/OVMF_VARS.fd" ]] || die "build nao gerou $OUT_DIR/OVMF_VARS.fd"
 
-log "instalando o template (backup do anterior em .old-$STAMP)"
+log "instalando o template de $PROFILE_ID (backup do anterior em .old-$STAMP)"
 if [[ -f "$TEMPLATE_DIR/windows.qcow2" ]]; then
   mv "$TEMPLATE_DIR/windows.qcow2" "$TEMPLATE_DIR/windows.qcow2.old-$STAMP"
 fi
@@ -189,6 +221,14 @@ if [[ "$ENABLE" -eq 1 ]]; then
     ''|change-me*|troque-*|deeplook*) RUNNER_PASSWORD="$(openssl rand -hex 24)" ;;
   esac
   export BOOTSTRAP_RUNNER_PASSWORD="$RUNNER_PASSWORD"
+  export BOOTSTRAP_QEMU_SMBIOS="${SMBIOS:-}"
+  export BOOTSTRAP_QEMU_CPUS="${QEMU_CPUS:-8}"
+  export BOOTSTRAP_QEMU_MEMORY="${QEMU_MEMORY_MB:-4096}"
+  export BOOTSTRAP_QEMU_MAC="${QEMU_MAC_PREFIX:-B8:2A:72}"
+  export BOOTSTRAP_QEMU_DISK="${QEMU_DISK_MODEL:-Samsung SSD 870 EVO 500GB}"
+  export BOOTSTRAP_QEMU_MACHINE="${QEMU_MACHINE:-q35}"
+  export BOOTSTRAP_QEMU_CPU_MODEL="${QEMU_CPU_MODEL:-host}"
+  export BOOTSTRAP_QEMU_CPU_FLAGS="${QEMU_CPU_FLAGS--hypervisor,kvm=off}"
   python3 - "$ROOT/.env" "$STAMP" <<'PY'
 import os
 import shutil
@@ -199,11 +239,22 @@ path = Path(sys.argv[1])
 stamp = sys.argv[2]
 updates = {
     'SANDBOX_ENABLED': 'true',
+    'QEMU_PROFILE': os.environ['PROFILE_ID'],
     'QEMU_RUNNER_URL': 'http://qemu-runner:8006',
     'QEMU_RUNNER_USER': 'deeplook',
     'QEMU_RUNNER_PASSWORD': os.environ['BOOTSTRAP_RUNNER_PASSWORD'],
     'QEMU_NODE': 'qemu',
-    'QEMU_TEMPLATE_VMID': '1000',
+    'QEMU_TEMPLATE_VMID': os.environ['PROFILE_VMID'],
+    'QEMU_TEMPLATE_PATH': '/var/lib/deeplook/templates/' + os.environ['PROFILE_ID'] + '/windows.qcow2',
+    'QEMU_TEMPLATE_VARS': '/var/lib/deeplook/templates/' + os.environ['PROFILE_ID'] + '/OVMF_VARS.fd',
+    'QEMU_CPUS': os.environ['BOOTSTRAP_QEMU_CPUS'],
+    'QEMU_MEMORY_MB': os.environ['BOOTSTRAP_QEMU_MEMORY'],
+    'QEMU_SMBIOS': os.environ['BOOTSTRAP_QEMU_SMBIOS'],
+    'QEMU_MAC_PREFIX': os.environ['BOOTSTRAP_QEMU_MAC'],
+    'QEMU_DISK_MODEL': os.environ['BOOTSTRAP_QEMU_DISK'],
+    'QEMU_MACHINE': os.environ['BOOTSTRAP_QEMU_MACHINE'],
+    'QEMU_CPU_MODEL': os.environ['BOOTSTRAP_QEMU_CPU_MODEL'],
+    'QEMU_CPU_FLAGS': os.environ['BOOTSTRAP_QEMU_CPU_FLAGS'],
     'QEMU_ISO_STORAGE': 'local',
     'QEMU_DATA_DIR': './data/qemu',
     'SANDBOX_CAPTURE_MODE': 'qemu',
@@ -235,7 +286,7 @@ fi
 
 if [[ "$START" -eq 1 ]]; then
   log "subindo API/runner e conferindo a saude"
-  docker compose up -d api qemu-runner web
+  docker compose up -d --wait --wait-timeout 240 api qemu-runner web
   PORT="$(get_env WEB_PORT)"; PORT="${PORT:-8080}"
   URL="http://127.0.0.1:$PORT/api/health/ready"
   for _ in $(seq 1 60); do
@@ -259,10 +310,10 @@ cat <<EOF
 [sandbox-bootstrap] concluido
   template: $TEMPLATE_DIR/windows.qcow2
   vars:     $TEMPLATE_DIR/OVMF_VARS.fd
-  persona:  $BUILD_DIR/persona.env
+  persona:  $PROFILE_DIR/persona.env
   backup:   $(if [[ -f "$TEMPLATE_DIR/windows.qcow2.old-$STAMP" ]]; then printf '%s' "$TEMPLATE_DIR/windows.qcow2.old-$STAMP"; else printf 'nenhum (primeiro template)'; fi)
   validacao: $([[ "$VALIDATE" -eq 1 && "$START" -eq 1 ]] && printf 'runner/API (read-only)' || printf 'nao executada')
 
-Senha do build (se gerada): $BUILD_DIR/persona-password (modo 600).
+Senha do build (se gerada): $PROFILE_DIR/persona-password (modo 600).
 A senha nao e impressa neste terminal.
 EOF

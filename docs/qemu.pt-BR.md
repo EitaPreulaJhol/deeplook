@@ -148,6 +148,29 @@ O template é um **qcow2 desligado** com:
 - logon automático de um usuário comum (para a execução automática aparecer no console);
 - Windows Update desligado e submissão de amostras do Defender desligada.
 
+### 3.0 Perfis de hardware
+
+A identidade da máquina é um perfil em `scripts/qemu-template/profiles/<id>.env`. O perfil define
+SMBIOS/BIOS, quantidade/modelo de CPU, modelo/serial do disco, OUI do MAC e persona. Selecione com:
+
+```bash
+./scripts/sandbox-bootstrap.sh --list-profiles
+./scripts/sandbox-bootstrap.sh --profile dell-precision-5810
+```
+
+O bootstrap constrói `data/qemu/build/<profile>/out`, instala
+`data/qemu/templates/<profile>/{windows.qcow2,OVMF_VARS.fd}` e aponta o `.env` para esse template
+(`QEMU_PROFILE`, `QEMU_TEMPLATE_PATH`, `QEMU_TEMPLATE_VARS`). Perfis existentes:
+
+| Perfil | Identidade |
+|---|---|
+| `dell-precision-5810` | Dell Precision Tower 5810 / Xeon E5-2667 v4 |
+| `hp-z440` | HP Z440 Workstation / Xeon E5-2667 v4 |
+| `lenovo-p510` | Lenovo ThinkStation P510 / Xeon E5-2667 v4 |
+
+Nesta primeira versão só um perfil fica ativo por vez; a seleção por sessão é o próximo passo. O
+chipset do QEMU continua Q35/ICH9 em todos os perfis: SMBIOS sozinho não transforma Q35 em C612/X99.
+
 ### 3.1 Construtor unattended
 
 `scripts/qemu-template/build-windows.sh` monta tudo num host Linux com QEMU, OVMF e

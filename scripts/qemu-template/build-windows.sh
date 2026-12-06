@@ -21,7 +21,16 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOLS_DIR="${TOOLS_DIR:-$HERE}"
 PERSONA_FILE="${PERSONA_FILE:-$HERE/persona.env}"
+PROFILE_FILE="${PROFILE_FILE:-$PERSONA_FILE}"
 export TOOLS_DIR
+# Perfil de hardware/persona (SMBIOS, CPU, disco, MAC, persona). O arquivo e um .env sem segredos.
+if [[ -f "$PROFILE_FILE" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$PROFILE_FILE"
+  set +a
+fi
+PROFILE_ID="${PROFILE_ID:-default}"
 WIN_ISO="${WIN_ISO:-}"
 VIRTIO_ISO="${VIRTIO_ISO:-}"
 BUILD_DIR="${BUILD_DIR:-/tmp/winbuild}"
@@ -32,21 +41,19 @@ QEMU="${QEMU:-qemu-system-x86_64}"
 QEMU_IMG="${QEMU_IMG:-qemu-img}"
 OVMF_CODE="${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}"
 OVMF_VARS="${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}"
-CPU="${CPU:-host}"
-CPU_FLAGS="${CPU_FLAGS--hypervisor,kvm=off}"
-# Perfil DMI padrao: Dell Precision 5810 com o Xeon E5-2667 v4 (o mesmo CPU que o host do
-# laboratorio). Ajuste para o hardware que voce quer imitar; o runner usa o mesmo em QEMU_SMBIOS.
+CPU="${QEMU_CPU_MODEL:-${CPU:-host}}"
+CPU_FLAGS="${QEMU_CPU_FLAGS:-${CPU_FLAGS--hypervisor,kvm=off}}"
+CPUS="${QEMU_CPUS:-8}"
+MEMORY_MB="${QEMU_MEMORY_MB:-4096}"
+MACHINE="${QEMU_MACHINE:-q35}"
+MAC_PREFIX="${QEMU_MAC_PREFIX:-B8:2A:72}"
+DISK_MODEL="${QEMU_DISK_MODEL:-Samsung SSD 870 EVO 500GB}"
+DISK_SERIAL="${QEMU_DISK_SERIAL:-S6PZNS0T912345}"
+# Perfil DMI padrao: Dell Precision 5810. O profile.env pode sobrescrever SMBIOS/CPU/disco/MAC.
 SMBIOS="${SMBIOS:-type=0,vendor=Dell Inc.,version=A34,date=05/13/2020;type=1,manufacturer=Dell Inc.,product=Precision Tower 5810,version=1.0,serial=4F2KJ53,sku=0A1B,family=Precision;type=2,manufacturer=Dell Inc.,product=0H4X6N,version=A01,serial=4F2KJ53;type=3,manufacturer=Dell Inc.,version=1.0,serial=4F2KJ53,asset=0A1B;type=4,sock_pfx=CPU0,manufacturer=Intel(R) Corporation,version=Intel(R) Xeon(R) CPU E5-2667 v4 @ 3.20GHz,serial=Not Specified,asset=Not Specified,part=Not Specified,max-speed=3200,current-speed=3200;type=11,value=Dell System;type=17,loc_pfx=DIMM,manufacturer=Samsung,serial=12345678,asset=Not Specified,part=M378A2K43CB1-CTD,speed=2400}"
 CPU_ARG="$CPU"
 [[ -n "$CPU_FLAGS" ]] && CPU_ARG="$CPU,$CPU_FLAGS"
 
-# Persona do guest. O arquivo persona.env e opcional; variaveis de ambiente tem precedencia.
-if [[ -f "$PERSONA_FILE" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  . "$PERSONA_FILE"
-  set +a
-fi
 PERSONA_USER="${PERSONA_USER:-m.souza}"
 PERSONA_FULLNAME="${PERSONA_FULLNAME:-Mariana Souza}"
 PERSONA_ORG="${PERSONA_ORG:-Meridian Logistics}"
@@ -147,16 +154,16 @@ chmod 600 "$BUILD_DIR/tools/persona.txt"
 
 # Um MAC real (nao 52:54:00) e um UUID fixo para o template. O CPU e o SMBIOS vem de CPU/CPU_FLAGS
 # e SMBIOS; o runner usa o mesmo perfil em QEMU_CPU_MODEL/QEMU_CPU_FLAGS/QEMU_SMBIOS.
-MAC="B8:2A:72:$(printf '%02X:%02X:%02X' $((RANDOM%256)) $((RANDOM%256)) $((RANDOM%256)))"
+MAC="$MAC_PREFIX:$(printf '%02X:%02X:%02X' $((RANDOM%256)) $((RANDOM%256)) $((RANDOM%256)))"
 UUID="$(cat /proc/sys/kernel/random/uuid)"
 
 ARGS=(
   -nodefaults
-  -name "winbuild,process=winbuild"
-  -machine "q35,accel=kvm,smm=on,vmport=off"
+  -name "winbuild-${PROFILE_ID},process=winbuild-${PROFILE_ID}"
+  -machine "${MACHINE},accel=kvm,smm=on,vmport=off"
   -cpu "$CPU_ARG"
-  -smp "8,sockets=1,cores=8,threads=1"
-  -m 4096
+  -smp "${CPUS},sockets=1,cores=${CPUS},threads=1"
+  -m "$MEMORY_MB"
   -uuid "$UUID"
   -rtc base=localtime,clock=host,driftfix=slew
   -boot order=d,menu=off
@@ -170,7 +177,7 @@ ARGS=(
   -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE"
   -drive "if=pflash,format=raw,file=$VARS"
   -drive "file=$DISK,if=none,id=disk0,format=qcow2,cache=writeback,discard=unmap"
-  -device "ide-hd,drive=disk0,bus=ide.0,model=Samsung SSD 870 EVO 500GB,serial=S6PZNS0T912345"
+  -device "ide-hd,drive=disk0,bus=ide.0,model=${DISK_MODEL},serial=${DISK_SERIAL}"
   -drive "file=$WIN_ISO,if=none,id=cd0,media=cdrom,readonly=on"
   -device "ide-cd,drive=cd0,bus=ide.1"
   -drive "file=$TOOLS_ISO,if=none,id=cd1,media=cdrom,readonly=on"

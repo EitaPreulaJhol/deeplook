@@ -1760,7 +1760,9 @@ COOKIE_SECURE=true
 | `QEMU_RUNNER_URL` | URL do runner vista pela API | `http://qemu-runner:8006` |
 | `QEMU_RUNNER_USER` / `QEMU_RUNNER_PASSWORD` | Credenciais do runner (a API autentica e deriva o ticket VNC) | `deeplook` / — |
 | `QEMU_RUNNER_TOKEN` | Token dos endpoints internos de pcap; vazio = a senha | — |
+| `QEMU_PROFILE` | Perfil de hardware ativo (`scripts/qemu-template/profiles/<id>.env`) | `dell-precision-5810` |
 | `QEMU_NODE` / `QEMU_TEMPLATE_VMID` | Nó lógico e VMID do template na API de controle | `qemu` / `1000` |
+| `QEMU_TEMPLATE_PATH` / `QEMU_TEMPLATE_VARS` | Caminhos do template dentro do runner (normalmente definidos pelo bootstrap) | `/var/lib/deeplook/templates/...` |
 | `QEMU_TEMPLATE_PATH` / `QEMU_TEMPLATE_VARS` | qcow2 do template e NVRAM OVMF dentro do runner | `/var/lib/deeplook/templates/windows.qcow2` / `.../OVMF_VARS.fd` |
 | `QEMU_DATA_DIR` | Pasta do host montada em `/var/lib/deeplook` | `./data/qemu` |
 | `QEMU_CPUS` / `QEMU_MEMORY_MB` / `QEMU_RUNNER_MEM_LIMIT` | vCPU, RAM por ambiente e limite de memória do container | `8` / `4096` / `24g` |

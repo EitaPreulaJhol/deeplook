@@ -9,7 +9,7 @@ async function main(): Promise<void> {
   server.listen(config.port, config.host, () => {
     log.info(
       `API de controle em http://${config.host}:${config.port} ` +
-        `(node ${config.node}, template ${config.templateVmid})`,
+        `(perfil ${config.profile}, node ${config.node}, template ${config.templateVmid})`,
     );
     log.info(
       `dados em ${config.dataDir}; template ${config.templatePath}; ` +

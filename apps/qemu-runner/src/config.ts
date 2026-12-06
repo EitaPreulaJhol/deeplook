@@ -42,6 +42,7 @@ export const config = {
   node: text('QEMU_NODE', 'qemu'),
   dataDir,
   templateVmid: integer('QEMU_TEMPLATE_VMID', 1000),
+  profile: text('QEMU_PROFILE', 'dell-precision-5810'),
   templatePath: text('QEMU_TEMPLATE_PATH', join(dataDir, 'templates', 'windows.qcow2')),
   templateVars: text('QEMU_TEMPLATE_VARS', join(dataDir, 'templates', 'OVMF_VARS.fd')),
   isoStorage: text('QEMU_ISO_STORAGE', 'local'),

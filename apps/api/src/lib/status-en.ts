@@ -23,6 +23,7 @@ export const STATUS_EN: readonly (readonly [pt: string, en: string])[] = [
   // Rotulos dos detalhes.
   ['Iniciada em', 'Started at'],
   ['Ambiente', 'Environment'],
+  ['Perfil', 'Profile'],
   ['Usuários ativos', 'Active users'],
   ['Amostras', 'Samples'],
   ['Sessões abertas', 'Open sessions'],

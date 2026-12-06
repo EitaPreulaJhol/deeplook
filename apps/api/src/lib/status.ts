@@ -278,6 +278,7 @@ async function sandboxCheck(): Promise<StatusCheck> {
   const usage = `${total} de ${env.SANDBOX_MAX_ACTIVE}`;
   const details = [
     { label: 'Nó', value: env.SANDBOX_NODE },
+    { label: 'Perfil', value: env.QEMU_PROFILE },
     { label: 'VMs ativas', value: usage },
   ];
   if (sandboxMock) details.push({ label: 'Modo', value: 'simulado (SANDBOX_MOCK)' });
