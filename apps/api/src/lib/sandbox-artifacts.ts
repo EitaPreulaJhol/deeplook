@@ -420,6 +420,7 @@ async function cleanupGuestOnce(sessionId: string, node: string, vmid: number): 
     "Get-ChildItem 'C:\\Windows\\Temp' -Filter 'winsetup*' | Remove-Item -Force",
     "Remove-Item 'C:\\ProgramData\\Microsoft\\Windows\\SystemData\\WindowsMonitor\\Sysmon64.exe' -Force",
     "Remove-Item -LiteralPath 'HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\SCSI\\Disk&Ven_NVMe&Prod_QEMU_NVMe_Ctrl' -Recurse -Force",
+    "Get-ChildItem 'HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\PCI' | Where-Object { $_.PSChildName -match '^(VEN_8086&DEV_(2918|2922|2930|29C0|5845)|VEN_1234&DEV_1111)&SUBSYS_11001AF4' } | Remove-Item -Recurse -Force",
     "foreach ($p in 'SYSMON*','QEMU-GA*','POWERSHELL*','CMD*','SETUP*') { Get-ChildItem 'C:\\Windows\\Prefetch' -Filter $p | Remove-Item -Force }",
     "try { Set-Service -Name 'QEMU-GA' -DisplayName 'Dell Client Management Service' -ErrorAction Stop } catch {}",
     "& wevtutil.exe cl 'Microsoft-Windows-Sysmon/Operational'",

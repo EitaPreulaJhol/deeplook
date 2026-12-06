@@ -175,7 +175,7 @@ The profile in `.env` is the default; the launch dialog lists the installed temp
 another profile for one environment (`profile` field in `POST /api/entries/:id/sandbox`). Several
 templates can coexist. The QEMU chipset remains Q35/ICH9 for every profile: SMBIOS alone does not turn Q35 into C612/X99.
 The `dell-q35-nvme` profile uses an Intel-ID NVMe controller with a Dell subsystem; C612+NVMe was
-tried separately but still hangs during Windows boot.
+tried separately, but the C612 host bridge ID remains a boot blocker (see 9.1).
 
 ### 3.1 Unattended builder
 
@@ -479,8 +479,10 @@ Measured on the development host (Windows 10 LTSC 2021, QEMU 11.1.4):
 | SMBIOS BIOS/CPU/DIMM | `QEMU`/`pc-q35-...` | Dell A34 / Xeon E5-2667 v4 / Samsung DIMM |
 | Chipset | Q35/ICH9 | Q35/ICH9 (C612 attempt breaks Windows boot) |
 | NVMe controller | — | Intel `8086:5845`, model `INTEL SSDPEKKW512G7`, Dell subsystem |
+| ICH9 LPC/SMBus/AHCI subsystem | `1af4:1100` | Intel `8086:2918` / `8086:2930` / `8086:2922` |
+| Host bridge / VGA subsystem | `1af4:1100` | Intel `8086:29c0` / QEMU `1234:1111` |
 | CPU topology | 4 vCPU | 8 vCPU (matches the E5-2667 v4) |
-| VGA PCI ID | `1234:1111` | `1234:1111` (kept for display) |
+| VGA PCI ID | `1234:1111` | `1234:1111` (kept for display; subsystem is `1234:1111`) |
 | VGA option ROM strings | `SeaBIOS ...` | `Dell Inc. ...` |
 | USB HID | `0627:0001` | Logitech `046d:c31c`/`046d:c077` |
 | USB xHCI | `1033:0194` | Intel C612 `8086:8d31`, Dell subsystem |
@@ -497,9 +499,11 @@ Remaining known leaks:
   header and installing the template from scratch with the changed ID. The option ROM is neutral,
   but the ID stays until a custom display device with a matching guest driver (or GPU passthrough)
   is available.
-- The **Q35/ICH9 chipset IDs** remain stock. Changing host bridge/LPC/SATA/SMBus to C612/X99 also
-  made Windows fail to boot/initialize the display. A C612 profile needs a compatible storage
-  driver (or NVMe/passthrough) and a full template install, not just a PCI ID patch.
+- The **Q35/ICH9 chipset IDs** remain stock. The C612 experiment was isolated: the C612 LPC ID
+  (`8086:8d44`) and SMBus ID (`8086:8d22`) boot, but the C612 host bridge ID (`8086:6f00`) makes
+  Windows stop before initializing the display; the SMBus ID also has no driver and shows an error.
+  A full C612/X99 profile needs a correctly emulated host bridge (or passthrough) and a compatible
+  SMBus/storage driver, not just a PCI ID patch.
 - **Timing/KVM exits are not solved.** `rdtsc` around a `cpuid` measures a median of about 2,300
   cycles in the guest, against ~18-21 cycles for a plain `rdtsc` (the host's native `cpuid` is
   ~104 cycles); `+invtsc`, `-pmu` and `kernel_irqchip=on` did not change the median. Pafish flags "RDTSC forcing a VM exit". CPUID is a
@@ -507,7 +511,8 @@ Remaining known leaks:
   a guest/template change. Host tuning (`isolcpus`, `nohz_full`, C-states/performance governor,
   vCPU pinning) can reduce jitter and the worst case, not the median. Do not claim it is fixed.
 - A template built before the switch to the custom QEMU: rebuild it (recommended) or remove the
-  stale device keys with `pnputil`/registry cleanup.
+  stale device keys with `pnputil`/registry cleanup. The API also removes the old
+  `SUBSYS_11001AF4` PCI device keys from each clone before the sample runs.
 
 ### 9.2 Pafish baseline (Windows 10 LTSC 2021)
 

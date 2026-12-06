@@ -175,7 +175,7 @@ O perfil no `.env` é o padrão; o diálogo de início lista os templates instal
 outro perfil para um ambiente (`profile` no `POST /api/entries/:id/sandbox`). Vários templates podem
 coexistir. O chipset do QEMU continua Q35/ICH9 em todos os perfis: SMBIOS sozinho não transforma Q35 em
 C612/X99. O perfil `dell-q35-nvme` usa um controlador NVMe com ID Intel e subsystem Dell; o
-C612+NVMe foi tentado separadamente, mas ainda trava no boot do Windows.
+C612+NVMe foi tentado separadamente, mas o ID da host bridge C612 continua bloqueando o boot (9.1).
 
 ### 3.1 Construtor unattended
 
@@ -473,8 +473,10 @@ Medido no host de desenvolvimento (Windows 10 LTSC 2021, QEMU 11.1.4):
 | SMBIOS BIOS/CPU/DIMM | `QEMU`/`pc-q35-...` | Dell A34 / Xeon E5-2667 v4 / DIMM Samsung |
 | Chipset | Q35/ICH9 | Q35/ICH9 (tentativa C612 quebra o boot do Windows) |
 | Controlador NVMe | — | Intel `8086:5845`, modelo `INTEL SSDPEKKW512G7`, subsystem Dell |
+| Subsystem LPC/SMBus/AHCI do ICH9 | `1af4:1100` | Intel `8086:2918` / `8086:2930` / `8086:2922` |
+| Subsystem da host bridge / VGA | `1af4:1100` | Intel `8086:29c0` / QEMU `1234:1111` |
 | Topologia de CPU | 4 vCPU | 8 vCPU (combina com o E5-2667 v4) |
-| ID PCI da VGA | `1234:1111` | `1234:1111` (mantido para o display) |
+| ID PCI da VGA | `1234:1111` | `1234:1111` (mantido para o display; subsystem `1234:1111`) |
 | Strings da option ROM da VGA | `SeaBIOS ...` | `Dell Inc. ...` |
 | USB HID | `0627:0001` | Logitech `046d:c31c`/`046d:c077` |
 | USB xHCI | `1033:0194` | Intel C612 `8086:8d31`, subsystem Dell |
@@ -490,10 +492,11 @@ Vazamentos conhecidos que ficam:
   inicializar o display, mesmo recompilando a option ROM com o header PCI correspondente e
   instalando o template do zero com o ID trocado. A option ROM é neutra, mas o ID fica até existir
   um dispositivo de display customizado com driver no guest (ou passthrough de GPU).
-- Os **IDs do chipset Q35/ICH9** continuam de estoque. Trocar host bridge/LPC/SATA/SMBus para
-  C612/X99 também fez o Windows falhar no boot/inicialização do display. Um perfil C612 precisa de
-  driver de storage compatível (ou NVMe/passthrough) e instalação nova do template, não só do patch
-  de IDs PCI.
+- Os **IDs do chipset Q35/ICH9** continuam de estoque. O experimento C612 foi isolado: o ID do LPC
+  C612 (`8086:8d44`) e o do SMBus (`8086:8d22`) inicializam, mas o ID da host bridge C612
+  (`8086:6f00`) faz o Windows parar antes de inicializar o display; o SMBus também não tem driver e
+  aparece com erro. Um perfil C612/X99 completo precisa de host bridge emulada corretamente (ou
+  passthrough) e driver compatível de SMBus/storage, não só do patch de IDs PCI.
 - **Timing/exits de KVM não estão resolvidos.** `rdtsc` em volta de um `cpuid` mede mediana de cerca
   de 2.300 ciclos no guest, contra ~18-21 ciclos de um `rdtsc` simples (o `cpuid` nativo do host é
   ~104 ciclos); `+invtsc`, `-pmu` e `kernel_irqchip=on` não mudaram a mediana. O Pafish marca "RDTSC forcing a VM exit". CPUID é um
@@ -501,7 +504,8 @@ Vazamentos conhecidos que ficam:
   guest/template. Ajuste de host (`isolcpus`, `nohz_full`, C-states/governor performance, pinning de
   vCPU) reduz jitter e o pior caso, não a mediana. Não afirme que está resolvido.
 - Template construído antes da troca para o QEMU customizado: reconstrua (recomendado) ou remova as
-  chaves antigas com `pnputil`/registro.
+  chaves antigas com `pnputil`/registro. A API também remove as chaves PCI antigas
+  `SUBSYS_11001AF4` de cada clone antes da amostra.
 
 ### 9.2 Baseline do Pafish (Windows 10 LTSC 2021)
 

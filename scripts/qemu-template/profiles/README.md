@@ -14,4 +14,4 @@ selected values into `.env` as the default; the launch dialog can choose any ins
 a single environment. The active/default profile is shown in the runner and API status.
 
 The chipset IDs are still Q35/ICH9 for every profile. C612/X99 identity needs more than SMBIOS and
-a storage ID; the C612+NVMe experiment still failed during Windows boot and was removed.
+a storage ID; the C612 host bridge ID still stops Windows before display init and was removed.
