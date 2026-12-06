@@ -1,12 +1,12 @@
 # Emulacao de PE e shellcode (plans/novas-analises, item 4): Speakeasy 2.x (MIT), da Mandiant.
 # Python 3.11: o 2.x suporta 3.10 a 3.15; a troca de versao fica para outra rodada.
 # Sem rede, sem root e com a raiz somente leitura no compose; um container por analise (server.py).
-FROM python:3.11-slim AS build
+FROM python:3.15-slim AS build
 COPY requirements.txt /tmp/
 # Wheels de tudo, conferidos pelo hash do lockfile.
 RUN pip wheel --no-cache-dir --require-hashes --wheel-dir /wheels -r /tmp/requirements.txt
 
-FROM python:3.11-slim
+FROM python:3.15-slim
 # As correcoes de seguranca que o Debian ja publicou e a imagem do Python ainda nao tem.
 RUN apt-get update \
   && apt-get upgrade -y --no-install-recommends \
