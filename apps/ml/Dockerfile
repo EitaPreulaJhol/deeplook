@@ -5,6 +5,7 @@
 FROM python:3.11-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates
 COPY requirements-sifter.txt requirements-stringsifter.txt requirements-ember.txt /tmp/
+COPY patch-oscrypto.py /tmp/
 # Um ambiente por modelo (o numpy 1.24 do StringSifter e o 2 do EMBER2024 nao convivem), com os
 # pacotes conferidos pelo hash do lockfile.
 RUN python -m venv /opt/sifter \
@@ -32,6 +33,7 @@ RUN f=/opt/ember/lib/python3.11/site-packages/thrember/features.py \
   && grep -q 'certs = list(signed_data.certificates)$' "$f"
 # Nada de instalar depois daqui: o pip, o setuptools e o wheel dos ambientes saem (o setuptools traz
 # copias velhas de pacotes com CVE, e nada os usa em execucao).
+RUN python3 /tmp/patch-oscrypto.py
 RUN for v in /opt/sifter /opt/ember; do \
     $v/bin/python -m pip uninstall -y -q setuptools wheel pip 2>/dev/null; \
     rm -rf $v/lib/python3.11/site-packages/setuptools $v/lib/python3.11/site-packages/pkg_resources \

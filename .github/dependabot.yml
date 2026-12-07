@@ -37,6 +37,12 @@ updates:
     groups:
       patches:
         update-types: [minor, patch]
+    ignore:
+      # O runner usa Node 24; @types/node 26 e TypeScript 7 ainda nao sao o alvo.
+      - dependency-name: '@types/node'
+        update-types: [version-update:semver-major]
+      - dependency-name: typescript
+        versions: ['>= 7']
 
   - package-ecosystem: npm
     directory: /apps/web
@@ -138,6 +144,9 @@ updates:
       day: monday
     open-pull-requests-limit: 3
     ignore:
+      # Postgres 16 e o LTS testado; a 19 e major e sobe a mao, com migracao.
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
       # So LTS (item 6.3): a major seguinte do Node costuma ser a Current (sem LTS), e
       # a troca para o proximo LTS e manual e deliberada. As tags sao flutuantes (26-slim),
       # entao o patch vem a cada rebuild; o Trivy semanal avisa de base velha.
@@ -161,6 +170,9 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 1
+    ignore:
+      - dependency-name: python
+        versions: ['>= 3.15']
 
   # Configuracao de familias (CAPE-parsers): fica no Python 3.13, porque o yara-python 4.5.4 nao tem
   # wheel para o 3.14 (o build compila e falha sem gcc). Liberar quando sair o wheel cp314.
