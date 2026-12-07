@@ -31,3 +31,6 @@ scan:
     # quebraria o primeiro boot com a pasta do host. A imagem em si continua na varredura
     # (deeplook-db, no job construidas).
     - apps/db/Dockerfile
+    # O ClamAV oficial precisa de root no /init para o chown do volume e o setuid para clamav;
+    # o mesmo DS-0002 do banco. A imagem montada continua na varredura (deeplook-clamav).
+    - apps/clamav/Dockerfile
