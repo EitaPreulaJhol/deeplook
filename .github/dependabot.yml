@@ -38,11 +38,11 @@ updates:
       patches:
         update-types: [minor, patch]
     ignore:
-      # O runner usa Node 24; @types/node 26 e TypeScript 7 ainda nao sao o alvo.
+      # O runner usa Node 24; @types/node 26 e TypeScript 6/7 ainda nao sao o alvo.
       - dependency-name: '@types/node'
         update-types: [version-update:semver-major]
       - dependency-name: typescript
-        versions: ['>= 7']
+        versions: ['>= 6']
 
   - package-ecosystem: npm
     directory: /apps/web
