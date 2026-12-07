@@ -82,9 +82,10 @@ jobs:
       matrix:
         # O egress (item 6.19) sai da pasta do capture, com Dockerfile proprio.
         include:
-          # Banco do compose (item 6.4): base oficial pinada + apk upgrade, porque a imagem
+          # Banco e antivirus do compose: base oficial pinada + apk upgrade, porque a imagem
           # oficial demora a ser refeita depois de uma correcao do Alpine.
           - { app: db, dir: db, dockerfile: Dockerfile }
+          - { app: clamav, dir: clamav, dockerfile: Dockerfile }
           - { app: api, dir: api, dockerfile: Dockerfile }
           - { app: web, dir: web, dockerfile: Dockerfile }
           # Runner QEMU do sandbox (big-bang): QEMU/KVM + Node.

@@ -124,6 +124,7 @@ updates:
     directories:
       # Banco do compose: o FROM pinado por digest, com o apk upgrade por cima (apps/db).
       - /apps/db
+      - /apps/clamav
       - /apps/api
       - /apps/web
       - /apps/capture
