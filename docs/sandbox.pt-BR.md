@@ -1,0 +1,375 @@
+# Sandbox de análise
+
+O sandbox QEMU/KVM: console, artefatos, Sigma, dumps de memória e endpoints.
+
+[← Voltar ao README](../README.pt-BR.md)
+
+## Sandbox de análise (QEMU/KVM)
+
+Uma amostra vira uma **VM isolada por amostra** no **qemu-runner**: o runner cria um **overlay
+qcow2** do template Windows, anexa a amostra como **CD-ROM somente leitura** (uma ISO9660 gerada na
+hora), sobe o QEMU/KVM e o analista abre o **console noVNC** numa janela própria. Ao encerrar — ou
+quando o prazo vence — a VM e o overlay são destruídos e a ISO é apagada. O runner controla o QEMU
+direto e expõe a pequena API de controle usada pelo resto do DeepLook.
+
+```
+Analista -> POST /api/entries/:id/sandbox
+              │
+              ├─ 1. MinIO: baixa a amostra
+              ├─ 2. genisoimage: monta uma ISO só com a amostra (label genérico)
+              ├─ 3. runner: upload da ISO (streaming multipart)
+              ├─ 4. runner: qemu-img cria o overlay do template (backing file qcow2)
+              ├─ 5. runner: config (nome/tags + ide2=<iso>,media=cdrom)
+              └─ 6. runner: start do QEMU/KVM -> status RUNNING (console liberado)
+              └─ 7. guest: copia a amostra para Downloads, ejeta o CD e abre
+```
+
+A pilha também faz **captura de rede** sem MikroTik: o `-object filter-dump` do QEMU grava um pcap
+por ambiente; a API guarda no MinIO e o Suricata lê com as regras ET Open. Sem o runner QEMU, o
+captura opcional RouterOS/TZSP continua usando o MikroTik CHR.
+
+> 📖 Passo a passo completo — requisitos de KVM, build do template (Windows unattended, QGA e
+> Sysmon), `.env`, validação, segurança e troubleshooting: **[`docs/qemu.pt-BR.md`](qemu.pt-BR.md)**.
+
+### Por que ISO (e não pasta compartilhada)?
+
+Uma pasta compartilhada (9p/virtio-fs) é visível para o guest e é mais uma interface do host na
+superfície de ataque; a amostra também ficaria gravável pelo guest. O DeepLook monta uma ISO9660 de
+verdade com o `genisoimage` e a anexa como CD-ROM somente leitura, como um arquivo baixado chegaria.
+Um `.exe` renomeado para `.iso` não monta; a ISO precisa ser real.
+
+### Console: como a janela noVNC funciona
+
+O runner implementa `vncproxy`/`vncwebsocket`: sobe o QEMU com um servidor VNC num socket Unix
+(nunca TCP), define uma senha efêmera e devolve um ticket. A API faz o proxy do WebSocket no backend
+e expõe ao navegador apenas `/api/sandbox/<id>/console/ws`; o ticket nunca chega ao front. O noVNC
+busca a senha efêmera em `GET /api/sandbox/:id/console/credentials` no handshake.
+
+**Janela do console:** a aba *Análise* só gerencia o ambiente; o console abre em uma **janela
+separada** (`/sandbox/entry/:id/console`, via `window.open`) com a **toolbar de controle da VM**:
+estender prazo, capturar tela e descartar ambiente. A janela é reaproveitada pelo nome (clicar de
+novo foca a mesma janela) e entra no console sozinha quando a VM sobe. Se o navegador bloquear o
+pop-up, o painel avisa como liberar.
+
+**Captura de tela:** o botão "Capturar tela" lê o **canvas do noVNC** no navegador; a API também
+serve um `GET /api/sandbox/:id/screenshot` no servidor, pelo `screendump` do QMP, para relatórios e
+evidências.
+
+**Cursor:** como numa máquina física, o cursor do sistema fica visível sobre a tela da VM quando ela
+não manda um cursor próprio, ou manda um transparente.
+
+### Preparando o template
+
+O template QEMU é um **qcow2 desligado** com Windows, as ferramentas de análise, o driver VirtIO
+serial + `qemu-guest-agent` e (recomendado) Sysmon. O repositório tem um construtor unattended:
+
+```bash
+WIN_ISO=/caminho/windows.iso VIRTIO_ISO=/caminho/virtio-win.iso \
+  ./scripts/qemu-template/build-windows.sh
+# resultado: /tmp/winbuild/out/windows.qcow2 e OVMF_VARS.fd
+```
+
+Rode o construtor dentro da imagem `qemu-runner` (ver o [guia do QEMU](qemu.pt-BR.md)) para o
+template ser instalado com o mesmo QEMU/firmware; copie os dois para `data/qemu/templates/` (o runner
+monta `QEMU_DATA_DIR` ali), suba a pilha e valide com `GET /api/sandbox/health`. O script instala o QGA do ISO do VirtIO, configura autologon, instala
+o Sysmon e desliga Windows Update/submissão de amostras do Defender. Detalhes e alternativas manuais
+em [`docs/qemu.pt-BR.md`](qemu.pt-BR.md).
+
+### Estado atual do stealth e limites
+
+- A imagem do runner compila **QEMU 11.1.4, SeaVGABIOS 1.17.0 e OVMF/EDK2 stable-202508** do fonte.
+  O QEMU recebe OEM IDs de ACPI `DELL`/`CBX3` e não expõe `QEMU0002`; o SeaVGABIOS tem strings
+  VBE/debug neutras; o OVMF tem PCDs Dell, logo preto e BGRT `DELL`/`CBX3`/`DELL`.
+- `QEMU_CPU_FLAGS=-hypervisor,kvm=off` esconde o bit de hypervisor e a folha `KVMKVMKVM` no CPUID.
+  O perfil SMBIOS Dell completo combina com o Xeon E5-2667 v4 do host; o MAC usa OUI Dell.
+- **O ID PCI da VGA continua `1234:1111`.** Intel/Matrox/NVIDIA foram testados com o header PCI
+  da option ROM correspondente e até com instalação nova do Windows; o guest deixou de inicializar
+  o display. As strings da option ROM são neutras, mas o ID só muda com driver de display
+  customizado ou passthrough de GPU.
+- **Timing/exits de KVM ainda são detectáveis.** `rdtsc` em volta de `cpuid` mede ~2.300 ciclos no
+  guest (host nativo ~104; `rdtsc` simples ~18-21). `+invtsc`, `-pmu` e `kernel_irqchip=on` não
+  mudaram a mediana. Ver [o guia do QEMU](qemu.pt-BR.md#92-baseline-do-pafish-windows-10-ltsc-2021).
+- **Baseline do Pafish:** QEMU, Bochs, VirtualBox, VMware, Sandboxie e Wine passam; RDTSC,
+  mouse/diálogo (headless) e uptime ficam tracejados. O `al-khaser` fica fora do template de
+  análise; rode numa VM de validação separada, pelo console interativo, para um baseline completo.
+
+### Modo mock (desenvolvimento sem QEMU)
+
+### Artefatos do ambiente
+
+Enquanto o ambiente roda, a API guarda a cada `SANDBOX_ARTIFACT_INTERVAL_S` (padrão 60 s; `0`
+desliga) um **print da tela** da VM e a **lista de processos**, e faz uma última coleta ao
+encerrar. Ficam com a amostra depois que a VM é destruída, para qualquer analista, na aba
+**Análise**: as miniaturas com a hora e os **processos que surgiram** desde a primeira listagem,
+com o processo pai e a linha de comando (a amostra rodando, o PowerShell que ela abriu).
+
+- **Print:** pelo `screendump` do QMP (PNG) e, se a tela da VM estiver ocupada, pelo próprio console
+  VNC: a API faz o que o noVNC faz, pede um quadro da tela e fecha, sem mandar teclado nem mouse, e
+  sem derrubar quem está no console. Até `SANDBOX_ARTIFACT_MAX_SHOTS` por ambiente (padrão 60): o
+  primeiro e os mais recentes. Vão para o MinIO, entram no backup e saem junto com a amostra ao
+  esvaziar a lixeira.
+- **Processos:** pelo `qemu-guest-agent`, que o template já exige: no Windows, o
+  `Get-CimInstance Win32_Process` (com a linha de comando); no Linux, o `ps`. É o que o próprio
+  sistema da VM informa, e um malware pode esconder processos. Sem o agente, ficam só os prints, e
+  o motivo aparece na tela.
+- **Sysmon (opcional):** num template Windows com o Sysmon instalado (passo no
+  [guia do QEMU](qemu.pt-BR.md)), cada coleta lê pelo mesmo
+  agente os eventos **novos** do canal `Microsoft-Windows-Sysmon/Operational` (a partir do último
+  guardado, até 2000 por leitura e 20 000 por ambiente): processos (1), conexões (3), arquivos
+  criados (11), registro (12 a 14) e DNS (22). Assim o comportamento tardio da amostra não cai fora
+  do teto de uma leitura. A tela mostra a **árvore de processos**, as listas e a **linha do tempo da
+  execução**: processos, rede, DNS, arquivos e registro numa sequência só, com as marcas do ambiente
+  (no ar, amostra aberta, prints, fim). Por padrão ela mostra só a amostra e o que ela abriu (a
+  árvore pelo `ParentProcessGuid` do Sysmon, a partir do processo com o nome do arquivo); "Tudo"
+  inclui o ruído do Windows. As horas saem no relógio da API (a VM isolada não sincroniza a hora).
+  Os domínios e os IPs públicos entram nos IOCs sugeridos do relatório. Sem o Sysmon, ou num guest
+  Linux, nada muda, e o motivo aparece na tela.
+- **Execuções anteriores:** cada ambiente que a amostra já teve fica na seção, recolhido, com os
+  próprios prints, processos, Sysmon, linha do tempo e captura (rodar de novo não esconde a anterior).
+- **Comparar execuções:** com duas ou mais execuções, o bloco **Comparar execuções** mostra, para
+  duas delas (a atual entra na escolha), o que só uma fez e o que as duas fizeram: processos,
+  consultas DNS, destinos de rede, arquivos criados, registro, detecções Sigma e alertas do
+  Suricata. Antes da comparação, a API tira o que muda à toa de uma execução para outra: PIDs,
+  GUIDs, o perfil e o SID do usuário (`HKU\S-1-5-21-…` vira `HKCU`), `%TEMP%`/`%APPDATA%` e nomes
+  temporários (`tmp1A2B.tmp`). Por padrão a comparação usa só a amostra e o que ela abriu, e
+  **Tudo** inclui o Windows. Serve para ver o que a amostra faz de diferente com e sem rede, com
+  outro tempo de espera ou em outro template.
+- **Fora da tela:** a linha do tempo sai em **CSV** ou **JSON** com os filtros da tela (o CSV abre
+  no Excel com acentos, e o que viraria fórmula ganha um apóstrofo). Para analistas, a **ficha
+  impressa** e o **Markdown dos relatórios** trazem o resumo da última execução: quando, quem, a
+  execução automática, o Sysmon, os processos da amostra e, sem repetir, DNS, conexões, arquivos e
+  registro. Console e credenciais nunca entram.
+- **Tráfego de rede:** com o runner QEMU, o `-object filter-dump` grava um pcap por ambiente desde
+  o boot. Ao encerrar, o pcap vai para o MinIO e o **Suricata** o lê com as regras **ET Open**
+  (baixadas pela saída controlada, uma vez por dia). A seção "Tráfego de rede" mostra os alertas,
+  as consultas DNS, os pedidos HTTP, as conexões TLS e o download do pcap (registrado na
+  auditoria); os domínios e os IPs entram nos IOCs sugeridos, e um alerta soma na pontuação de
+  risco. Ligue com `QEMU_CAPTURE=true` e `SANDBOX_CAPTURE_MODE=qemu` (ou `auto`); `SURICATA_URL`/
+  `SURICATA_TOKEN` ligam o IDS. O caminho opcional RouterOS/TZSP usa o MikroTik CHR,
+  `COMPOSE_PROFILES=netcap` e as variáveis `MIKROTIK_*`/`NETCAP_*`; nada disso é necessário com o
+  filter-dump do QEMU. O pcap tem o tráfego da amostra, inclusive o que ela baixou: o backup com os
+  arquivos o leva junto.
+
+### Regras Sigma no Sysmon
+
+Com o Sysmon no template, cada coleta passa os eventos **novos** pelas regras Sigma da
+[SigmaHQ](https://github.com/SigmaHQ/sigma), em três coleções:
+
+| Coleção | Origem na release | Situação |
+|---|---|---|
+| Principal | `sigma_core+.zip`: níveis crítico, alto e médio | ligada |
+| Ameaças emergentes | `sigma_emerging_threats_addon.zip`, sem as experimentais | ligada |
+| Caça | a pasta `rules-threat-hunting` no mesmo tag, sem as experimentais | desligada; ligue regra a regra |
+
+A SigmaHQ diz que as regras de caça não são para alertar, por isso vêm desligadas. Entram só as
+regras de Windows que o Sysmon cobre: criação de processo, rede, arquivos,
+registro, DNS, DLL carregada, thread remota, acesso a processo, pipes, WMI, drivers e arquivos
+apagados. Para essas regras, a leitura do Sysmon também traz os eventos 6 a 10, 15, 17 a 21, 23, 25 e
+26. O resumo e a linha do tempo continuam com os cinco tipos de sempre.
+
+- **Onde aparece:** o bloco **Detecções Sigma** de cada execução mostra o nível, a regra, as
+  técnicas ATT&CK (links para o Histórico Global filtrado), o processo, quantas vezes casou e
+  quando. Ao abrir a linha aparecem a descrição, o evento que casou, os falsos positivos conhecidos
+  e o link da regra na versão usada. Por padrão só aparecem os processos da amostra e os que ela
+  abriu, pela mesma árvore da linha do tempo. **Tudo** mostra também o que casou no resto do
+  Windows.
+- **Pontuação de risco:** só as detecções nos processos da amostra contam. Crítico vale 40, alto 30
+  e médio 15, mais 5 por regra a mais, com teto de 50.
+- **Avaliação:** os eventos são avaliados uma vez só. **Avaliar de novo** refaz a execução do zero.
+  Quando as regras mudam (outra release vendorizada), a API reavalia todos os ambientes guardados
+  na subida, em segundo plano.
+- **Avaliador:** fica na própria API (`src/lib/sigma.ts`), sem serviço novo. Cobre:
+  - os modificadores `contains`, `startswith`, `endswith`, `all`, `re`, `base64`, `base64offset`,
+    `wide`, `windash`, `cidr`, `exists`, `gt`/`gte`/`lt`/`lte`, `cased` e `fieldref`;
+  - o valor `null`;
+  - as condições com `and`, `or`, `not`, parênteses, `1 of`/`all of` e `them`.
+
+  Ficam de fora `keywords`, agregações e correlações. Uma regra assim não entra, e o motivo fica no
+  manifesto.
+- **Atualizar as regras:**
+  1. Baixe e extraia o `sigma_core+.zip` e o `sigma_emerging_threats_addon.zip` da release. Faça o
+     checkout do mesmo tag do repositório (basta um sparse checkout de `rules-threat-hunting`); o
+     `LICENSE` usado é o dele.
+  2. Rode `node --import tsx scripts/vendor-sigma.mjs <tag> <LICENSE> <core+> <ameaças emergentes> <repositório>`
+     em `apps/api`.
+  3. O script grava `apps/api/sigma/sigmahq/`, `sigmahq-et/`, `sigmahq-hunting/` e o `manifest.json`
+     (versão, coleções, contagens e exclusões).
+
+  As regras seguem a **DRL 1.1**, e o nome e o link de cada uma aparecem na tela.
+
+#### Regras da equipe e o catálogo (Navegador › Regras Sigma)
+
+Analistas e administradores mantêm as regras próprias da equipe e escolhem quais regras da SigmaHQ
+valem no ambiente:
+- **Regra da equipe:** o YAML da regra, com **Validar** (o mesmo avaliador das detecções diz o que
+  entendeu: título, nível, eventos do Sysmon e técnicas, ou o motivo de não compilar) e **Testar
+  numa execução**. O teste mostra quantos eventos casaram e os primeiros 20, com o processo e se ele
+  é da amostra, e não grava nada. O `title` do YAML é o nome da regra, e o `id` é obrigatório.
+- **Ao salvar, ligar ou desligar:** as detecções da regra são refeitas em segundo plano em todas as
+  execuções guardadas, e a lista mostra "avaliando". Nada conta duas vezes: cada execução é refeita
+  com a coleta travada, e os eventos que ainda não foram avaliados passam pela regra na coleta
+  normal. Desligar ou excluir tira as detecções dela de todas as execuções.
+- **Catálogo SigmaHQ:** busca por título, id, caminho ou técnica, filtro por nível, por coleção e por
+  ligada ou desligada, e quantas execuções cada regra disparou. **Desligar** uma regra que só faz ruído no
+  ambiente tira as detecções dela de todas as execuções. **Ligar** de novo refaz.
+- **Na execução:** a detecção de uma regra da equipe aparece com "da equipe" e leva ao editor, no
+  lugar do link do GitHub. Ela pesa no risco pelo nível, como as outras.
+- **Auditoria:** criar, alterar (inclusive ligar e desligar, também as da SigmaHQ) e excluir.
+
+### Busca nos eventos do sandbox
+
+**Navegador › Busca no sandbox** procura nos eventos do Sysmon de **todas** as execuções guardadas:
+quem rodou um comando, gravou um caminho, consultou um domínio ou carregou uma DLL. É só para
+analistas e administradores.
+- **Filtros** (ficam no endereço da página):
+  - o campo: qualquer um, processo, linha de comando, arquivo, registro, rede, DNS, hash, DLL
+    carregada ou pipe;
+  - o operador: contém, é igual a, começa com, termina com ou expressão regular (a do Postgres, sem
+    diferenciar maiúsculas, até 200 caracteres);
+  - o tipo de evento, o período das execuções e os processos (todos ou só os da amostra).
+- **Resultado por execução**, da mais recente para a mais antiga: a amostra, quando rodou, quantos
+  eventos casaram e os três primeiros. **Ver os eventos** abre a lista paginada dos que casaram.
+  **Abrir a execução** leva à ficha da amostra com aquela execução aberta.
+- **Só os da amostra** usa a mesma árvore de processos da linha do tempo, montada para cada execução.
+  As execuções sem nenhum evento da amostra saem antes de montar a página.
+- **Limites:** as 300 execuções mais recentes que casam (a tela avisa quando chega nele) e 15 s por
+  consulta. Uma regex inválida ou uma busca lenta demais voltam com o motivo. O CSV traz até 10 mil
+  eventos.
+- **Da linha do tempo:** ao passar o mouse num evento, **buscar em outras execuções** abre a busca
+  com o processo, o destino, a consulta DNS, o arquivo ou a chave daquele evento.
+- **Desempenho:** um índice de trigramas (`pg_trgm`) sobre o texto do evento atende os operadores de
+  texto. Com 500 mil eventos em mil execuções, a busca leva cerca de 4 ms com o índice, contra 0,25
+  a 2,6 s sem ele. A expressão regular não usa o índice. Se o usuário do banco não puder criar a
+  extensão, a migração segue sem o índice e a busca funciona, só mais lenta.
+
+### Dump de memória dos processos da amostra
+
+A API não tem caminho do host para a memória da VM: o runner não expõe `pmemsave`. Em vez disso, o
+dump é dos **processos da amostra**, dentro do clone, pelo mesmo agente do Sysmon (QGA):
+
+1. **Processos:** saem da árvore da amostra no Sysmon e são conferidos vivos na lista do agente,
+   pelo nome e pelo processo pai. O Windows reaproveita PIDs: no teste real, um `conhost` que tinha
+   sido da amostra já era o console do próprio agente. O `conhost.exe` nunca é despejado.
+2. **Dump:** `MiniDumpWriteDump` com a memória inteira e as informações das regiões, compactado com
+   gzip em `%TEMP%`.
+3. **Transferência:** o gzip é lido em pedaços de 768 KB (Base64 na saída do agente; com 2 MB o
+   qemu-ga do Windows cai), conferido pelo SHA-256, guardado no MinIO e apagado da VM.
+
+O serviço `extract` então lê o minidump:
+
+- as **regiões privadas executáveis** (código que não veio de um arquivo do disco), com a proteção,
+  a entropia e os primeiros bytes;
+- os **PEs dentro delas** (desempacotados ou injetados), realinhados para o formato de arquivo. Cada
+  um vira **amostra filha** e passa pelo YARA, pelo capa, pela emulação e pela configuração como
+  qualquer envio;
+- as **URLs** da memória privada;
+- a **configuração de famílias** nas regiões (as regras e os extratores do CAPE).
+
+**Como pedir:**
+
+- na janela de abertura, a caixa **Capturar a memória da amostra depois de executá-la** (junto com
+  a execução automática) agenda a captura para `SANDBOX_MEMDUMP_DELAY_S` (padrão 120 s) depois de a
+  amostra rodar;
+- com o ambiente no ar, o botão **Capturar memória agora**, no bloco **Memória dos processos da
+  amostra**.
+
+O bloco mostra cada dump (processo, tamanho, regiões suspeitas, amostras filhas e URLs) e o link do
+`.dmp.gz`. O download fica na auditoria. Tetos: `SANDBOX_MEMDUMP_MAX_MB` (padrão 512 MB por processo;
+`0` desliga) e `SANDBOX_MEMDUMP_MAX_PROCESSES` (padrão 4). No teste real, o dump de um processo
+pequeno levou cerca de 20 s (11 MB, 4 MB com gzip). O Volatility 3 não lê minidump: a busca das
+regiões é a do `malfind`, feita no próprio dump.
+
+### Execução automática da amostra
+
+O ambiente abre pelo botão **"Abrir ambiente isolado"** da barra de ferramentas da amostra (analistas,
+arquivo presente, nenhum ambiente ativo). Ele mostra um diálogo com as opções de início e o botão
+**"Iniciar ambiente"**, que abre a janela do console e leva à aba Análise; um erro (como o limite de
+ambientes) aparece no próprio diálogo. Com um ambiente ativo, o mesmo lugar da barra vira **"Abrir
+console"** (no ar) ou **"Ir para o ambiente"** (subindo ou encerrando). O "Abrir novo ambiente" da
+janela do console usa o mesmo diálogo, e a própria janela passa a mostrar o ambiente novo. O
+diálogo também escolhe a **duração** (de 15 min até `SANDBOX_TTL_MINUTES`, o padrão; o painel ainda
+estende) e, com a captura de rede configurada, se **este ambiente** grava o tráfego (marcada por
+padrão). A caixa **"Executar a amostra automaticamente"** do diálogo
+(lembrada no navegador) pede que o DeepLook rode a amostra sozinho, para uma análise rápida: abrir, esperar e ler os artefatos.
+Depois que o Windows sobe e o Sysmon está no ar, a API, pelo `qemu-guest-agent`, copia a amostra do
+CD para o `Downloads` do usuário logado, ejeta o CD e a abre **na sessão dele**, por uma tarefa
+agendada interativa: ela aparece no console e nos prints, como se o analista a tivesse aberto. A amostra é
+aberta pela associação do Windows; o `.ps1` roda pelo PowerShell e o `.msi` pelo `msiexec`. O painel
+mostra o estado (aguardando, executada às HH:MM na sessão de quem, ou a falha com o motivo), e o
+histórico da amostra registra a execução e quem a pediu.
+
+- Sem o Sysmon no template, a amostra roda depois de 3 minutos de espera, e o painel avisa que a
+  árvore de processos, a rede e o DNS não foram registrados.
+- Sem usuário logado na VM, o pedido falha em vez de rodar como SYSTEM; configure o login automático
+  no template ([guia do QEMU](qemu.pt-BR.md)).
+- Só em VMs Windows. Sem o agente respondendo em 10 minutos, desiste com o motivo.
+- Antes de abrir a amostra, o console do usuário vira o clássico (`conhost`) naquela VM descartável
+  (o template não muda). No Windows 11, o console de um programa vai para o Windows Terminal, e a
+  entrega logo depois da do lançador às vezes se perdia: a amostra ficava parada antes da primeira
+  instrução, e o Sysmon só mostrava o ruído do Windows (visto num teste real com QEMU).
+- Os artefatos (prints, processos, Sysmon, captura) ficam na seção do ambiente depois que ele
+  acaba, também com o arquivo expurgado pela retenção ou com o sandbox desligado.
+- Com a amostra ocupando a VM, o agente demora, e o runner/QGA desiste em uns 10 s ("got timeout"). As
+  leituras (processos, Sysmon, andamento) repetem dentro do prazo delas em vez de perder a coleta;
+  o pedido que executa a amostra não repete (rodaria duas vezes), e a falha manda conferir no console.
+- A lista de processos de referência sai antes da amostra (uma coleta na hora, se ainda não houver
+  nenhuma): "processos que surgiram" compara com ela.
+
+### Limites, TTL e limpeza
+
+- `SANDBOX_MAX_ACTIVE` / `SANDBOX_MAX_PER_USER` limitam quantos ambientes existem.
+- `SANDBOX_TTL_MINUTES` define o prazo; o **reaper** roda a cada minuto e encerra o
+  que venceu.
+- No boot a API marca provisionamentos interrompidos como falha e remove as VMs e ISOs órfãs **que
+  ela criou**: cada instalação guarda no banco um identificador, que vai na etiqueta `dl-<id>` das
+  VMs (além da `SANDBOX_TAG`) e no nome das ISOs (`deeplook-<id>-*`). Com o runner QEMU a VM é um
+  diretório de overlay e um processo; o estado do runner (`data/qemu/state.json`) e os VMIDs ativos
+  são reconciliados com o banco. Duas instalações no mesmo runner/host não apagam mais os ambientes
+  uma da outra; o que é de outra (ou de antes da marca) fica e aparece no log. Um backup restaurado
+  em outro servidor leva o identificador junto.
+- `GET /api/sandbox/health` (admin) mostra o diagnóstico: runner acessível, template, storage da
+  ISO, credenciais do console e limites configurados. O template nunca é escrito; overlays e ISOs
+  são descartados ao final.
+
+### Endpoints
+
+| Método | Rota | Função |
+|---|---|---|
+| GET | `/api/sandbox/health` | Diagnóstico da integração (admin) |
+| GET | `/api/entries/:id/hex` | Bytes do arquivo (`offset`, `length` até 4 KB), em base64 (analistas) |
+| GET | `/api/entries/:id/hex/search` | Busca no arquivo inteiro (`q`, `kind=text\|bytes`): até 200 posições |
+| GET | `/api/entries/:id/sandbox` | Sessão ativa da amostra (usada no painel) |
+| POST | `/api/entries/:id/sandbox` | Abre o ambiente (analista); `{"autoRun":true}` executa a amostra sozinho, `minutes` (5 até `SANDBOX_TTL_MINUTES`) dá a duração e `{"capture":false}` desliga a captura de rede |
+| GET | `/api/sandbox` | Lista ambientes (`?active=true`, `?scope=all` p/ admin) |
+| GET | `/api/sandbox/:id` | Detalhe + estado atual da VM (polling do painel) |
+| POST | `/api/sandbox/:id/extend` | Estende o prazo |
+| POST | `/api/sandbox/:id/power` | Liga/desliga a VM (`{"action":"on"\|"off"}`) |
+| DELETE | `/api/sandbox/:id` | Descarta (destrói a VM e apaga o ISO) |
+| GET | `/api/sandbox/:id/console` | Caminho do WebSocket do console |
+| GET | `/api/sandbox/:id/console/credentials` | Senha efêmera do console (auth VNC no handshake) |
+| GET | `/api/sandbox/:id/console/ws` | WebSocket (proxy autenticado para o runner) |
+| GET | `/api/sandbox/:id/screenshot` | Captura de tela (PNG) pelo `screendump` do QMP; o painel também pode capturar o canvas do noVNC |
+| GET | `/api/sandbox/:id/artifacts` | Artefatos do ambiente: prints, processos, Sysmon, tráfego de rede e Suricata |
+| GET | `/api/sandbox/:id/artifacts/:artifactId` | Um print guardado (PNG) |
+| GET | `/api/sandbox/:id/timeline` | Linha do tempo do Sysmon (`scope=sample\|all`, `kinds`, `page`) e as marcas do ambiente |
+| GET | `/api/sandbox/:id/timeline/export` | A linha do tempo inteira para baixar (`format=csv\|json`, `scope`, `kinds`) |
+| GET | `/api/sandbox/:id/sigma` | Detecções Sigma da execução (regra, nível, ATT&CK, processo, se é da amostra) |
+| POST | `/api/sandbox/:id/sigma/reevaluate` | Avalia de novo, do zero, os eventos da execução |
+| GET/POST | `/api/sigma/rules` | Regras Sigma da equipe (lista, com as execuções que dispararam) e criar |
+| PATCH/DELETE | `/api/sigma/rules/:id` | Editar, ligar/desligar (`{ enabled }`) e excluir uma regra da equipe |
+| POST | `/api/sigma/validate` | Compila o YAML sem salvar |
+| POST | `/api/sigma/test` | Testa o YAML numa execução (`sessionId`), sem gravar |
+| GET | `/api/sigma/catalog` | Regras da SigmaHQ (`q`, `level`, `state=all\|on\|off`, `page`) |
+| PATCH | `/api/sigma/catalog/:ruleId` | Liga ou desliga uma regra da SigmaHQ |
+| GET | `/api/sandbox/hunt` | Busca nos eventos de todas as execuções (`field`, `op`, `value`, `kind`, `scope`, `from`, `to`, `offset`) |
+| GET | `/api/sandbox/hunt/:sessionId` | Os eventos que casam numa execução (os mesmos filtros e `page`) |
+| GET | `/api/sandbox/hunt/export` | O resultado em CSV (até 10 mil eventos) |
+| GET | `/api/sandbox/:id/compare/:other` | Diff entre duas execuções da mesma amostra (`scope=sample\|all`) |
+| GET | `/api/sandbox/:id/memory` | Dumps de memória da execução (processos, regiões, amostras filhas) |
+| POST | `/api/sandbox/:id/memory` | Captura agora a memória dos processos da amostra (ambiente no ar) |
+| GET | `/api/sandbox/:id/memory/:dumpId/download` | O `.dmp.gz` (na auditoria) |
+| GET | `/api/sandbox/:id/summary` | Resumo da execução: processos da amostra, DNS, conexões, arquivos e registro |
+| GET | `/api/entries/:id/sandbox/sessions` | Execuções (ambientes) da amostra, a mais recente primeiro |
+| GET | `/api/sandbox/:id/pcap` | Baixa o pcap do ambiente (registrado na auditoria) |
+
+---

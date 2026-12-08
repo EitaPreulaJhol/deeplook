@@ -34,7 +34,7 @@ Each step says **what to do**, **how to check it** and, when one already exists,
   sysctl user.max_user_namespaces                          # greater than 0
   sysctl kernel.apparmor_restrict_unprivileged_userns 2>/dev/null   # 0, or absent
   ```
-  Details in the README > [Link page capture](../README.md#link-page-capture).
+  Details in the README > [Link page capture](analysis.md#link-page-capture).
 
 ## 1. Code and secrets
 
@@ -97,7 +97,7 @@ Each step says **what to do**, **how to check it** and, when one already exists,
 ## 2. Internet access: Tunnel, secure cookie and Cloudflare Access
 
 - [ ] **Cloudflare Tunnel** on the host pointing to `http://localhost:8080`. Step by step in the
-  README > [Cloudflare Tunnel](../README.md#cloudflare-tunnel-on-the-host-outside-docker).
+  README > [Cloudflare Tunnel](operations.md#cloudflare-tunnel-on-the-host-outside-docker).
 - [ ] **`COOKIE_SECURE=true`** in `.env` (the Tunnel serves HTTPS). Without it, the session cookie
   is sent without `Secure` and without the `__Host-` prefix.
 - [ ] **Cloudflare Access in front** (Zero Trust > Access > Applications > *Self-hosted*,
@@ -179,7 +179,7 @@ owner of the page sees that IP, and your ISP may receive an abuse complaint.
   the time (the calendar shows the upcoming runs) and save.
 - [ ] **Rehearse the restore once**, before inviting anyone. Generate a manual backup and run the
   rehearsal, which restores into a temporary database and bucket, compares the counts with those in
-  `manifest.json` and deletes both (README > [Backup and restore](../README.md#backup-and-restore)):
+  `manifest.json` and deletes both (README > [Backup and restore](operations.md#backup-and-restore)):
   ```bash
   scripts/restore.sh /mnt/externo/deeplook/deeplook-backup-*.zip --rehearsal
   ```
@@ -199,7 +199,7 @@ owner of the page sees that IP, and your ISP may receive an abuse complaint.
 
 - [ ] Sign in with `ADMIN_EMAIL` and change the password (requested on first access).
 - [ ] **Turn on the admin's 2FA** (My Account > 2FA). Details in the
-  README > [2FA](../README.md#two-factor-authentication-2fa).
+  README > [2FA](access.md#two-factor-authentication-2fa).
 - [ ] Decide in **Administration > Settings** whether a regular user only sees their own samples.
 - [ ] **Administration > Activation keys:** one key per person. Testers join as **user**; promote to
   **analyst** only those who will triage and write reports.

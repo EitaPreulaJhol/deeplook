@@ -34,7 +34,7 @@ Cada passo diz **o que fazer**, **como conferir** e, quando já existe, **onde e
   sysctl user.max_user_namespaces                          # maior que 0
   sysctl kernel.apparmor_restrict_unprivileged_userns 2>/dev/null   # 0, ou ausente
   ```
-  Detalhe em README > [Captura da página de um link](../README.pt-BR.md#captura-da-página-de-um-link).
+  Detalhe em README > [Captura da página de um link](analysis.pt-BR.md#captura-da-página-de-um-link).
 
 ## 1. Código e segredos
 
@@ -97,7 +97,7 @@ Cada passo diz **o que fazer**, **como conferir** e, quando já existe, **onde e
 ## 2. Acesso pela internet: Tunnel, cookie seguro e Cloudflare Access
 
 - [ ] **Cloudflare Tunnel** no host apontando para `http://localhost:8080`. Passo a passo em
-  README > [Cloudflare Tunnel](../README.pt-BR.md#cloudflare-tunnel-no-host-fora-do-docker).
+  README > [Cloudflare Tunnel](operations.pt-BR.md#cloudflare-tunnel-no-host-fora-do-docker).
 - [ ] **`COOKIE_SECURE=true`** no `.env` (o Tunnel serve HTTPS). Sem isso o cookie da sessão
   sai sem `Secure` e sem o prefixo `__Host-`.
 - [ ] **Cloudflare Access na frente** (Zero Trust > Access > Applications > *Self-hosted*,
@@ -181,7 +181,7 @@ dono da página vê esse IP, e o seu provedor pode receber denúncia de abuso.
 - [ ] **Ensaie a restauração uma vez**, antes de convidar alguém. Gere um backup manual e rode
   o ensaio, que restaura num banco e num bucket temporários, compara as contagens com as do
   `manifest.json` e apaga os dois (README >
-  [Backup e restauração](../README.pt-BR.md#backup-e-restauração)):
+  [Backup e restauração](operations.pt-BR.md#backup-e-restauração)):
   ```bash
   scripts/restore.sh /mnt/externo/deeplook/deeplook-backup-*.zip --rehearsal
   ```
@@ -201,7 +201,7 @@ dono da página vê esse IP, e o seu provedor pode receber denúncia de abuso.
 
 - [ ] Entre com o `ADMIN_EMAIL` e troque a senha (pedida no primeiro acesso).
 - [ ] **Ligue o 2FA** do admin (Minha Conta > 2FA). Detalhe em
-  README > [2FA](../README.pt-BR.md#autenticação-em-dois-fatores-2fa).
+  README > [2FA](access.pt-BR.md#autenticação-em-dois-fatores-2fa).
 - [ ] Decida em **Administração > Configurações** se o usuário comum só vê as próprias amostras.
 - [ ] **Administração > Chaves de ativação:** uma chave por pessoa. Testadores entram como
   **usuário**; promova a **analista** só quem vai triar e escrever relatório.
