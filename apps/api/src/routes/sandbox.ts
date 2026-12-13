@@ -13,6 +13,7 @@ import { localizeText } from '../lib/data-language';
 import { type Lang, requestLang } from '../lib/error-language';
 import { recordEvent } from '../lib/events';
 import { attachMockVnc } from '../lib/mock-vnc';
+import { markCommonMutexes } from '../lib/mutex';
 import { networkCaptureEnabled } from '../lib/network-capture';
 import { prisma } from '../lib/prisma';
 import { s3 } from '../lib/s3';
@@ -729,6 +730,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
       requested: extra?.memoryDump ?? false,
       dumps: dumps.map((d) => ({
         ...d,
+        result: markCommonMutexes(d.result),
         size: d.size === null ? null : Number(d.size),
         storedSize: d.storedSize === null ? null : Number(d.storedSize),
         error: localizeText(d.error, lang),

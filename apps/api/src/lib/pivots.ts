@@ -34,6 +34,11 @@ export const PIVOT_KINDS = {
   DOC_TOOL: { weight: 10, match: 'exact' },
   /** DocumentID/InstanceID/OriginalDocumentID do XMP: o mesmo modelo, ainda que o conteudo mude. */
   XMP_ID: { weight: 60, match: 'exact' },
+  /**
+   * Mutex aberto pelos processos da amostra no sandbox (stream de handles do minidump; lib/mutex.ts),
+   * sem os do proprio Windows. Costuma ser fixo por familia ou por campanha.
+   */
+  MUTEX: { weight: 55, match: 'exact' },
 } as const satisfies Record<
   string,
   { weight: number; match: 'exact' | 'hamming' | 'tlsh'; max?: number }
@@ -44,7 +49,7 @@ export interface Pivot {
   kind: PivotKind;
   value: string;
 }
-export type PivotSource = 'static' | 'unpack' | 'metadata';
+export type PivotSource = 'static' | 'unpack' | 'metadata' | 'memdump';
 
 /** Exportacoes com nome abaixo disto: tabela generica demais (DllMain, uma funcao so). */
 const MIN_EXPORTS = 3;

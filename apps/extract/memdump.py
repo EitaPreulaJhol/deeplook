@@ -11,7 +11,9 @@ que o malfind do Volatility procura, no dump de um processo so:
   - trechos executaveis sem cabecalho, com a entropia e os primeiros bytes (shellcode).
 
 Em cada regiao suspeita rodam as regras YARA do CAPE e o extrator da familia (config.py). Tambem
-sai a lista de URLs da memoria privada. Nada e executado.
+sai a lista de URLs da memoria privada e os objetos com nome que o processo tinha abertos (o stream
+de handles do minidump, gravado com MiniDumpWithHandleData): mutexes, eventos, secoes, pipes,
+arquivos e chaves do registro. Nada e executado.
 """
 
 import base64
@@ -33,6 +35,25 @@ MAX_REGIONS = 200
 MAX_CARVED = 20
 MAX_CARVED_BYTES = 48 * 1024 * 1024
 MAX_URLS = 300
+MAX_HANDLES = 1000
+MAX_NAME = 400
+# Tipos de objeto que interessam, pelo nome que o kernel da. O resto (Thread, Process, Token,
+# IoCompletion, WaitCompletionPacket...) nao tem nome ou nao diz nada sobre a amostra.
+HANDLE_TYPES = {
+    "Mutant": "mutex",
+    "Event": "event",
+    "Semaphore": "semaphore",
+    "Section": "section",
+    "File": "file",
+    "Key": "key",
+    "ALPC Port": "alpc",
+    "Job": "job",
+    "Timer": "timer",
+}
+# \Sessions\1\BaseNamedObjects\X e o "Local\X" de quem chamou CreateMutex; \BaseNamedObjects\X e
+# o "Global\X". A forma da API e a que aparece em relatorios e regras.
+LOCAL_NS = re.compile(r"^\\Sessions\\\d+\\BaseNamedObjects\\", re.I)
+GLOBAL_NS = re.compile(r"^\\BaseNamedObjects\\", re.I)
 MEM_COMMIT = 0x1000
 MEM_PRIVATE = 0x20000
 MEM_IMAGE = 0x1000000
@@ -81,6 +102,37 @@ def realign(data):
         return bytes(out[: max(end, 0x400)])
     except struct.error:
         return None
+
+
+def object_name(kind, name):
+    """O nome do objeto como o programa o escreveu (Local\\, Global\\), sem NUL nem espaco solto."""
+    name = name.replace("\0", "").strip()
+    if kind in ("mutex", "event", "semaphore", "section", "job", "timer"):
+        # Funcao no lugar do texto: "\\" no fim da substituicao seria um escape incompleto.
+        name = LOCAL_NS.sub(lambda _: "Local\\", name)
+        name = GLOBAL_NS.sub(lambda _: "Global\\", name)
+    return name[:MAX_NAME]
+
+
+def read_handles(mf):
+    """Os objetos com nome do stream de handles: tipo, nome e quantos handles para ele."""
+    stream = getattr(mf, "handles", None)
+    items = getattr(stream, "handles", None) or []
+    named = {}
+    for h in items:
+        kind = HANDLE_TYPES.get(str(getattr(h, "TypeName", "") or ""))
+        raw = getattr(h, "ObjectName", None)
+        if not kind or not raw:
+            continue
+        name = object_name(kind, str(raw))
+        if not name:
+            continue
+        key = (kind, name)
+        named[key] = named.get(key, 0) + 1
+    ordered = sorted(named.items(), key=lambda kv: (kv[0][0] != "mutex", kv[0][0], kv[0][1].lower()))
+    return len(items), [
+        {"type": kind, "name": name, "count": count} for (kind, name), count in ordered[:MAX_HANDLES]
+    ]
 
 
 def pe_offset(data):
@@ -210,6 +262,11 @@ def main():
         regions.append(item)
     fh.close()
 
+    try:
+        handles_total, handles = read_handles(mf)
+    except Exception:  # noqa: BLE001 - stream de handles torto nao derruba o resto
+        handles_total, handles = 0, []
+
     arch = None
     if mf.sysinfo is not None:
         arch = str(getattr(mf.sysinfo, "ProcessorArchitecture", "") or "")[:40] or None
@@ -224,6 +281,9 @@ def main():
         "regions": regions,
         "carved": carved,
         "urls": urls,
+        "handlesTotal": handles_total,
+        "handles": handles,
+        "mutexes": [h["name"] for h in handles if h["type"] == "mutex"],
     }
     sys.stdout.write(json.dumps(out))
 

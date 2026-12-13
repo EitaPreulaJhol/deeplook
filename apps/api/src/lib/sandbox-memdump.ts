@@ -10,6 +10,8 @@ import { type AnalysisService, requestAnalysis, requestFailure } from './analysi
 import { createFileEntry } from './entry-create';
 import { CANCELLED_REASON, isQueuePaused, registerQueueWaker, startJob } from './job-control';
 import { log, reason } from './log';
+import { mutexPivots } from './mutex';
+import { replacePivots } from './pivots';
 import { prisma } from './prisma';
 import { s3 } from './s3';
 import { sampleFileName } from './sandbox';
@@ -404,6 +406,30 @@ export const memdumpResultSchema = z.object({
     .array(z.object({ base: text(20), sha256: text(64), size: z.number().int(), data: z.string() }))
     .max(20),
   urls: z.array(text(400)).max(300),
+  // Objetos com nome do stream de handles (mutexes, eventos, pipes...). Opcionais: os dumps
+  // analisados antes nao tem.
+  handlesTotal: z.number().int().nonnegative().optional(),
+  handles: z
+    .array(
+      z.object({
+        type: z.enum([
+          'mutex',
+          'event',
+          'semaphore',
+          'section',
+          'file',
+          'key',
+          'alpc',
+          'job',
+          'timer',
+        ]),
+        name: text(400),
+        count: z.number().int().positive(),
+      }),
+    )
+    .max(1000)
+    .optional(),
+  mutexes: z.array(text(400)).max(1000).optional(),
 });
 export type MemdumpResult = Omit<z.infer<typeof memdumpResultSchema>, 'carved' | 'ok'>;
 
@@ -546,6 +572,23 @@ async function analyze(id: string, signal: AbortSignal): Promise<void> {
       finishedAt: new Date(),
     },
   });
+  await refreshMutexPivots(dump.session.entryId).catch((err: unknown) =>
+    log.warn(`[memória] pivôs de mutex da amostra ${dump.session.entryId}: ${reason(err)}`),
+  );
+}
+
+/**
+ * Regrava os pivos MUTEX da amostra com os mutexes de todos os dumps analisados (de todas as
+ * execucoes): a aba Relacionadas liga outra amostra que abriu o mesmo mutex.
+ */
+export async function refreshMutexPivots(entryId: string): Promise<void> {
+  const rows = await prisma.sandboxMemoryDump.findMany({
+    where: { session: { entryId }, status: 'DONE' },
+    orderBy: { createdAt: 'asc' },
+    select: { result: true },
+  });
+  const results = rows.map((r) => r.result as { mutexes?: string[] } | null);
+  await replacePivots(prisma, entryId, 'memdump', mutexPivots(results));
 }
 
 // ------------------------------------------------------------------ agendamento

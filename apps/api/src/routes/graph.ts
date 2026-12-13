@@ -104,6 +104,8 @@ function reasonLabel(reason: RelatedReason): string | null {
           return 'mesma ferramenta do documento';
         case 'XMP_ID':
           return 'mesmo modelo de documento (XMP)';
+        case 'MUTEX':
+          return 'mesmo mutex no sandbox';
       }
       return null;
     case 'SHARED_TAGS':

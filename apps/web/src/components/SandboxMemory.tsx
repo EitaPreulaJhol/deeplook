@@ -27,6 +27,79 @@ const STATUS: Record<
   FAILED: { key: 'memFailed', tone: 'orange' },
 };
 
+type DumpResult = NonNullable<SandboxMemoryDump['result']>;
+
+/**
+ * Os objetos com nome que o processo tinha abertos (stream de handles do minidump): os mutexes da
+ * amostra abertos, os do Windows e o resto (eventos, pipes, secoes, chaves) recolhidos.
+ */
+function HandleList({ result }: { result: DumpResult }) {
+  const handles = result.handles ?? [];
+  if (!handles.length) return null;
+  const mutexes = handles.filter((h) => h.type === 'mutex');
+  const own = mutexes.filter((h) => !h.common);
+  const common = mutexes.filter((h) => h.common);
+  const others = handles.filter((h) => h.type !== 'mutex');
+  const names = (list: typeof handles) => (
+    <ul className="dl-runcompare__list">
+      {list.map((h) => (
+        <li key={h.name} className="dl-mono">
+          {h.name}
+          {h.count > 1 && ` (×${h.count})`}
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <>
+      {own.length > 0 && (
+        <details className="dl-static-strings" open>
+          <summary>{t('memMutexes', { n: own.length })}</summary>
+          <p className="dl-hint-muted">{t('memMutexesHelp')}</p>
+          {names(own)}
+        </details>
+      )}
+      {common.length > 0 && (
+        <details className="dl-static-strings">
+          <summary>{t('memMutexesCommon', { n: common.length })}</summary>
+          {names(common)}
+        </details>
+      )}
+      {others.length > 0 && (
+        <details className="dl-static-strings">
+          <summary>
+            {t('memHandles', { n: others.length, total: result.handlesTotal ?? handles.length })}
+          </summary>
+          <table
+            className="dl-risk__reasons"
+            aria-label={t('memHandles', {
+              n: others.length,
+              total: result.handlesTotal ?? handles.length,
+            })}
+          >
+            <thead>
+              <tr>
+                <th scope="col">{t('memHandleType')}</th>
+                <th scope="col">{t('memHandleName')}</th>
+                <th scope="col">{t('memHandleCount')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {others.map((h) => (
+                <tr key={`${h.type}:${h.name}`}>
+                  <td>{h.type}</td>
+                  <td className="dl-mono">{h.name}</td>
+                  <td>{h.count}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
+    </>
+  );
+}
+
 function DumpRow({ sessionId, dump }: { sessionId: string; dump: SandboxMemoryDump }) {
   const status = STATUS[dump.status];
   const r = dump.result;
@@ -102,6 +175,7 @@ function DumpRow({ sessionId, dump }: { sessionId: string; dump: SandboxMemoryDu
           </tbody>
         </table>
       )}
+      {r && <HandleList result={r} />}
       {(r?.urls.length ?? 0) > 0 && (
         <details className="dl-static-strings">
           <summary>{t('memUrls', { n: r!.urls.length })}</summary>

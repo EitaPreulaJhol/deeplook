@@ -8,7 +8,21 @@ import { readFileSync } from 'node:fs';
  *   - 0x10000: privada RWX com um PE mapeado (o PE de teste, cada secao no endereco virtual dela);
  *   - 0x30000: privada RX com "shellcode" (sem cabecalho) e uma URL;
  *   - 0x400000: imagem (MEM_IMAGE), que nao entra na busca.
+ *
+ * E o stream de handles (HandleDataStream, descritor 2), como o MiniDumpWithHandleData grava:
+ * dois handles para o mutex da amostra, o mutex comum do Windows, um evento global, um pipe e
+ * uma thread (sem nome, fica de fora).
  */
+
+/** Os handles do stream: tipo e nome como o kernel da (nome vazio = objeto sem nome). */
+export const FIXTURE_HANDLES: [string, string][] = [
+  ['Mutant', '\\Sessions\\1\\BaseNamedObjects\\DLK-7f3a9c-RUN'],
+  ['Mutant', '\\Sessions\\1\\BaseNamedObjects\\DLK-7f3a9c-RUN'],
+  ['Mutant', '\\Sessions\\1\\BaseNamedObjects\\SM0:4410:304:WilStaging_02'],
+  ['Event', '\\BaseNamedObjects\\DLK-ready'],
+  ['File', '\\Device\\NamedPipe\\dlk-c2-pipe'],
+  ['Thread', ''],
+];
 
 const u32 = (n: number) => {
   const b = Buffer.alloc(4);
@@ -77,15 +91,51 @@ export function syntheticMinidump(pePath: string): Buffer {
   ]);
   const mem64Head = 16 + regions.length * 16;
 
-  // Cabecalho (32) + diretorio (4 x 12) + streams + memoria.
+  // Cabecalho (32) + diretorio (5 x 12) + streams + memoria.
   const dirRva = 32;
-  let at = dirRva + 4 * 12;
+  let at = dirRva + 5 * 12;
   const sysRva = at;
   at += sysinfo.length;
   const modRva = at;
   at += modules.length;
   const infoRva = at;
   at += memInfo.length;
+  // Handles: cabecalho (16), descritores de 40 bytes e depois os MINIDUMP_STRING (tamanho em bytes
+  // + UTF-16LE com o NUL), apontados por RVA absoluta.
+  const handleRva = at;
+  const descriptorsEnd = handleRva + 16 + FIXTURE_HANDLES.length * 40;
+  const strings: Buffer[] = [];
+  let stringAt = descriptorsEnd;
+  const str = (text: string) => {
+    const rva = stringAt;
+    const body = Buffer.from(`${text}\0`, 'utf16le');
+    const item = Buffer.concat([u32(body.length - 2), body]);
+    strings.push(item);
+    stringAt += item.length;
+    return rva;
+  };
+  const descriptors = FIXTURE_HANDLES.map(([type, name], i) =>
+    Buffer.concat([
+      u64(0x100 + i * 4),
+      u32(str(type)),
+      u32(name ? str(name) : 0),
+      u32(0),
+      u32(0x1f0001),
+      u32(1),
+      u32(1),
+      u32(0), // ObjectInfoRva
+      u32(0),
+    ]),
+  );
+  const handleStream = Buffer.concat([
+    u32(16),
+    u32(40),
+    u32(FIXTURE_HANDLES.length),
+    u32(0),
+    ...descriptors,
+    ...strings,
+  ]);
+  at += handleStream.length;
   const mem64Rva = at;
   const dataRva = mem64Rva + mem64Head;
   const mem64 = Buffer.concat([
@@ -96,7 +146,7 @@ export function syntheticMinidump(pePath: string): Buffer {
   const header = Buffer.concat([
     Buffer.from('MDMP'),
     u32(0xa793),
-    u32(4),
+    u32(5),
     u32(dirRva),
     u32(0),
     u32(0),
@@ -115,6 +165,9 @@ export function syntheticMinidump(pePath: string): Buffer {
     u32(9),
     u32(mem64.length),
     u32(mem64Rva),
+    u32(12), // HandleDataStream
+    u32(handleStream.length),
+    u32(handleRva),
   ]);
   return Buffer.concat([
     header,
@@ -122,6 +175,7 @@ export function syntheticMinidump(pePath: string): Buffer {
     sysinfo,
     modules,
     memInfo,
+    handleStream,
     mem64,
     ...regions.map((r) => r.data),
   ]);

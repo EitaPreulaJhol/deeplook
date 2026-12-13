@@ -164,6 +164,59 @@ async function main() {
     first?.result?.urls?.includes('http://deeplook-memoria.top/beacon'),
     first?.result?.urls,
   );
+  // Stream de handles: os nomes na forma da API (Local\, Global\), contados, sem a thread sem nome,
+  // e o mutex do Windows marcado como comum na leitura.
+  const handles = (first?.result?.handles ?? []) as {
+    type: string;
+    name: string;
+    count: number;
+    common?: boolean;
+  }[];
+  ok(
+    'handles: mutexes, evento global e pipe, sem o objeto sem nome',
+    first?.result?.handlesTotal === 6 &&
+      handles.length === 4 &&
+      handles.some(
+        (h) =>
+          h.type === 'mutex' &&
+          h.name === 'Local\\DLK-7f3a9c-RUN' &&
+          h.count === 2 &&
+          h.common === false,
+      ) &&
+      handles.some(
+        (h) => h.type === 'mutex' && h.name.endsWith('WilStaging_02') && h.common === true,
+      ) &&
+      handles.some((h) => h.type === 'event' && h.name === 'Global\\DLK-ready') &&
+      handles.some((h) => h.type === 'file' && h.name === '\\Device\\NamedPipe\\dlk-c2-pipe'),
+    first?.result,
+  );
+  const pivots = await prisma.entryPivot.findMany({
+    where: { entryId: entry.id, source: 'memdump' },
+    select: { kind: true, value: true },
+  });
+  ok(
+    'pivô MUTEX da amostra, sem o mutex do Windows',
+    pivots.length === 1 &&
+      pivots[0].kind === 'MUTEX' &&
+      pivots[0].value === 'Local\\DLK-7f3a9c-RUN',
+    pivots,
+  );
+  const twin = await prisma.entry.create({
+    data: { type: 'FILE', title: 'outra.exe', originalFilename: 'outra.exe', ownerId: ana.id },
+  });
+  await prisma.entryPivot.create({
+    data: { entryId: twin.id, kind: 'MUTEX', value: 'Local\\DLK-7f3a9c-RUN', source: 'memdump' },
+  });
+  const related = (await get(`/api/entries/${entry.id}/related`)).json();
+  ok(
+    'a aba Relacionadas liga a outra amostra pelo mesmo mutex',
+    related.items?.some(
+      (r: { entry: { id: string }; reasons: { kind: string; detail?: { pivot?: string } }[] }) =>
+        r.entry.id === twin.id &&
+        r.reasons.some((x) => x.kind === 'SAME_PIVOT' && x.detail?.pivot === 'MUTEX'),
+    ),
+    related,
+  );
   ok(
     'os bytes do PE não ficam no resultado',
     !JSON.stringify(first?.result ?? {}).includes('"data"'),

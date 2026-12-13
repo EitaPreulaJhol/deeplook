@@ -261,6 +261,14 @@ The `extract` service then reads the minidump:
 - the **PEs inside them** (unpacked or injected), realigned to file layout. Each one becomes a
   **child sample** and goes through YARA, capa, emulation and configuration like any upload;
 - the **URLs** in private memory;
+- the **named objects** the process had open, from the dump's handle stream: **mutexes**,
+  events, semaphores, sections, pipes and files, registry keys and ALPC ports, with the kernel's
+  `\Sessions\N\BaseNamedObjects\` written as `Local\` (and `\BaseNamedObjects\` as `Global\`),
+  the way the program created them. The sample's mutexes come first; the ones every Windows process
+  opens (WinINet, WIL, MSCTF, URLMon zones...) are listed apart, as Windows' own (`src/lib/mutex.ts`).
+  The sample's mutexes become a **pivot** in the **Related** tab: another sample that opened the same
+  mutex is linked (weight 55), even with another hash. Dumps analyzed before this get it on the next
+  capture;
 - **family configuration** in the regions (the CAPE rules and extractors).
 
 **How to request it:**

@@ -263,6 +263,14 @@ O serviço `extract` então lê o minidump:
   um vira **amostra filha** e passa pelo YARA, pelo capa, pela emulação e pela configuração como
   qualquer envio;
 - as **URLs** da memória privada;
+- os **objetos com nome** que o processo tinha abertos, pelo stream de handles do dump: **mutexes**,
+  eventos, semáforos, seções, pipes e arquivos, chaves do registro e portas ALPC, com o
+  `\Sessions\N\BaseNamedObjects\` do kernel escrito como `Local\` (e o `\BaseNamedObjects\` como
+  `Global\`), do jeito que o programa os criou. Os mutexes da amostra vêm primeiro; os que todo
+  processo do Windows abre (WinINet, WIL, MSCTF, zonas do URLMon...) ficam à parte, como do próprio
+  Windows (`src/lib/mutex.ts`). Os mutexes da amostra viram **pivô** na aba **Relacionadas**: outra
+  amostra que abriu o mesmo mutex aparece ligada (peso 55), mesmo com outro hash. Dumps analisados
+  antes disto ganham isso na próxima captura;
 - a **configuração de famílias** nas regiões (as regras e os extratores do CAPE).
 
 **Como pedir:**

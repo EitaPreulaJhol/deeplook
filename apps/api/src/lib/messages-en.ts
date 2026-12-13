@@ -496,6 +496,7 @@ export const MESSAGES_EN: readonly (readonly [pt: string, en: string])[] = [
   ['mesmo autor do documento', 'same document author'],
   ['mesma ferramenta do documento', 'same document tool'],
   ['mesmo modelo de documento (XMP)', 'same document template (XMP)'],
+  ['mesmo mutex no sandbox', 'same mutex in the sandbox'],
   ['código em comum', 'shared code'],
   [
     'As duas amostras precisam da análise do Ghidra concluída (com o BinExport).',

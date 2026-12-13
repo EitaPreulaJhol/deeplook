@@ -16,7 +16,7 @@ ILSpy/CFR/pycdc, Speakeasy, unpack). A lacuna está quase toda no **dinâmico**:
 | Dump de processo e config da família | ✅ MiniDump via QGA + `extract` (malfind-like, CAPE) |
 | Screenshots | ✅ |
 | **Arquivos dropados (download)** | ❌ só o evento 11, o arquivo em si fica na VM |
-| **Mutexes / handles** | ❌ (o minidump já traz o stream de handles, ninguém lê) |
+| **Mutexes / handles** | ✅ stream de handles do minidump (item 1.1) |
 | **Script desofuscado em execução** (PowerShell 4104, AMSI) | ❌ |
 | **Internet simulada** (DNS/HTTP respondendo) | ❌ sem egress a amostra não acha o C2 e costuma sair |
 | **HTTPS descriptografado / URLs completas** | ❌ |
@@ -28,7 +28,11 @@ ILSpy/CFR/pycdc, Speakeasy, unpack). A lacuna está quase toda no **dinâmico**:
 
 ## Prioridade 1 — ganho alto, esforço baixo (template + leitura via QGA)
 
-### 1.1 Mutexes e handles a partir do minidump que já existe
+### 1.1 Mutexes e handles a partir do minidump que já existe ✅ feito
+
+Implementado: `extract/memdump.py` lê o stream, `lib/mutex.ts` separa os mutexes do Windows,
+o pivô `MUTEX` liga amostras na aba Relacionadas e o bloco de memória mostra os objetos. Falta
+levar o mutex para os IOCs do relatório (pede um tipo novo em `IocKind`).
 
 `sandbox-memdump.ts` chama `MiniDumpWriteDump` com `0x1826`, que inclui `MiniDumpWithHandleData`
 (0x4). O `extract/memdump.py` lê regiões e PEs, mas ignora o `HandleDataStream` (stream 12).
@@ -209,7 +213,7 @@ são o formato para isso; faltam os eventos que não são do Sysmon (1.3, 1.4, 2
 
 | Ordem | Item | Onde mexe | Esforço |
 |---|---|---|---|
-| 1 | 1.1 mutexes/handles do minidump | `extract`, API, web | P |
+| 1 | ~~1.1 mutexes/handles do minidump~~ (feito) | `extract`, API, web | P |
 | 2 | 1.3 PowerShell 4104 (+ Sigma `ps_script`) | template, API | P |
 | 3 | 1.4 canais extras do Windows | template, API | P |
 | 4 | 2.3 JA3/JA4, file-store, mais tipos do eve | `suricata`, API | P |

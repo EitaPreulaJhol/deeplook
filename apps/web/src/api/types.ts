@@ -1721,7 +1721,8 @@ export type PivotKind =
   | 'GO_MODULE'
   | 'DOC_AUTHOR'
   | 'DOC_TOOL'
-  | 'XMP_ID';
+  | 'XMP_ID'
+  | 'MUTEX';
 
 /** Linha de GET /api/entries/:id/related (da mais relevante para a menos). */
 export interface RelatedEntry {
@@ -2036,6 +2037,16 @@ export interface SandboxMemoryDump {
       configs?: { family: string; config: unknown }[];
     }[];
     urls: string[];
+    /** Stream de handles do minidump (ausente nos dumps analisados antes). */
+    handlesTotal?: number;
+    handles?: {
+      type: 'mutex' | 'event' | 'semaphore' | 'section' | 'file' | 'key' | 'alpc' | 'job' | 'timer';
+      name: string;
+      count: number;
+      /** Mutex do proprio Windows (so nos mutexes). */
+      common?: boolean;
+    }[];
+    mutexes?: string[];
   } | null;
   children: { entryId: string; sha256: string; base: string }[] | null;
   createdAt: string;

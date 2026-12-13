@@ -403,6 +403,19 @@ export const messages = {
   memEntropy: ['Entropia', 'Entropy'],
   memFirstBytes: ['Primeiros bytes', 'First bytes'],
   memUrls: ['URLs na memória ({n})', 'URLs in memory ({n})'],
+  memMutexes: ['Mutexes da amostra ({n})', 'Sample mutexes ({n})'],
+  memMutexesHelp: [
+    'Os nomes que o processo tinha abertos. O mesmo mutex em outra amostra aparece na aba Relacionadas.',
+    'The names the process had open. The same mutex in another sample shows in the Related tab.',
+  ],
+  memMutexesCommon: ['Mutexes do próprio Windows ({n})', 'Windows’ own mutexes ({n})'],
+  memHandles: [
+    'Outros objetos com nome ({n} de {total} handles)',
+    'Other named objects ({n} of {total} handles)',
+  ],
+  memHandleType: ['Tipo', 'Type'],
+  memHandleName: ['Nome', 'Name'],
+  memHandleCount: ['Handles', 'Handles'],
   // Diff entre execucoes (plans/novas-analises, item 8)
   compareTitle: ['Comparar execuções', 'Compare runs'],
   compareRun: ['Execução {name}:', 'Run {name}:'],

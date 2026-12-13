@@ -92,6 +92,8 @@ function describePivot(pivot: PivotKind, value: string, distance?: number): stri
       return t('rDocTool', { value });
     case 'XMP_ID':
       return t('rXmpId', { value });
+    case 'MUTEX':
+      return t('rMutex', { value });
   }
 }
 
