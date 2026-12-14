@@ -2,7 +2,7 @@
 # (Apache-2.0, Mandiant) ordena strings, e o modelo de PE do EMBER2024 (Apache-2.0) da uma pontuacao
 # informativa. Sem rede, sem root e com a raiz somente leitura no compose; um container por pedido.
 # Python 3.11: o StringSifter fixa o numpy 1.24, que nao tem wheel para versoes mais novas.
-FROM python:3.11-slim AS build
+FROM python:3.13-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates
 COPY requirements-sifter.txt requirements-stringsifter.txt requirements-ember.txt /tmp/
 COPY patch-oscrypto.py /tmp/
@@ -44,7 +44,7 @@ ADD --checksum=sha256:4252027863492ac138785c8c18576f43dad77d00faddc14e8c0072e8db
   https://huggingface.co/joyce8/EMBER2024-benchmark-models/resolve/e5b945dd90e1a1a1ec0cc07b3a17b52e9ba2d0c2/EMBER2024_PE.model \
   /opt/ember-models/EMBER2024_PE.model
 
-FROM python:3.11-slim
+FROM python:3.13-slim
 # O LightGBM pede o OpenMP; as correcoes de seguranca que o Debian ja publicou.
 RUN apt-get update \
   && apt-get upgrade -y --no-install-recommends \
