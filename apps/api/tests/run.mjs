@@ -515,7 +515,7 @@ ensure(
   'MINIO_ROOT_PASSWORD=deeplook123',
   '-p',
   '127.0.0.1:59000:9000',
-  'pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329',
+  'pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f',
   'server',
   '/data',
 );
