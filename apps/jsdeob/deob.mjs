@@ -16,10 +16,11 @@ const MAX_MODULES = 300;
 const raw = readFileSync(process.argv[2]);
 let text = raw.toString('utf8').replace(/^﻿/, '');
 let scripts = 0;
-// HTML ou HTA: os scripts embutidos (sem src), um depois do outro.
+// HTML ou HTA: os scripts embutidos (sem src), um depois do outro. O fechamento e tolerante como o
+// do navegador (</script foo>), igual ao htmlScripts da API (delivery-formats.ts).
 if (/^\s*<|<script[\s>]/i.test(text.slice(0, 4096))) {
-  const blocks = [...text.matchAll(/<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi)]
-    .map((m) => m[1].replace(/^\s*<!--|-->\s*$/g, ''))
+  const blocks = [...text.matchAll(/<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script(?:[\s/][^>]*)?(?:>|$)/gi)]
+    .map((m) => m[1].replace(/^\s*<!--|--!?>\s*$/g, ''))
     .filter((b) => b.trim());
   scripts = blocks.length;
   if (!scripts) {

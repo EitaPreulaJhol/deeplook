@@ -190,12 +190,12 @@ describe('runNote e runSummaryMarkdown', () => {
   it('tabela com "|" escapado, o aviso e as listas em bloco de código', () => {
     const md = runSummaryMarkdown(
       summary({
-        session: { ...summary().session, analyst: 'Ana | Souza' },
+        session: { ...summary().session, analyst: 'Ana \\| Souza' },
         sample: { name: 'a.exe', found: false, processes: 0 },
       }),
     ).join('\n');
     expect(md.startsWith('## Ambiente isolado: última execução\n\n| | |\n|---|---|')).toBe(true);
-    expect(md).toContain('| Aberto por | Ana \\| Souza |');
+    expect(md).toContain('| Aberto por | Ana \\\\\\| Souza |');
     expect(md).toContain('A amostra (a.exe) não aparece no Sysmon');
     expect(md).toContain(
       '**Consultas DNS**\n\n```\nc2.evil.example → 203.0.113.7\nnada.example\n```',

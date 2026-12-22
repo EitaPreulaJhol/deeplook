@@ -8,9 +8,9 @@ function fmtDate(iso?: string | null): string {
   return iso ? new Date(iso).toLocaleString(intlLocale()) : '—';
 }
 
-/** Celula de tabela Markdown: sem quebras de linha e com "|" escapado. */
+/** Celula de tabela Markdown: sem quebras de linha e com "\" e "|" escapados. */
 export function cell(value: string | null | undefined): string {
-  return (value ?? '—').replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
+  return (value ?? '—').replace(/\r?\n/g, ' ').replace(/[\\|]/g, '\\$&');
 }
 
 /** Bloco de texto livre em Markdown (cerca de codigo: preserva quebras e IOCs). */

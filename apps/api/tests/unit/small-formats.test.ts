@@ -36,6 +36,11 @@ test('.msc GrimResource, .sct e .settingcontent-ms', () => {
   );
   assert.equal(sct.format, 'sct');
   assert.match(sct.script ?? '', /WScript\.Shell/);
+  const evasive = one(
+    '<?XML version="1.0"?><scriptlet><script language="JScript">new ActiveXObject("WScript.Shell")</script foo></scriptlet>',
+    'x.sct',
+  );
+  assert.match(evasive.script ?? '', /WScript\.Shell/);
   const settings = one(
     '<?xml version="1.0"?><PCSettings><SearchableContent><ApplicationInformation><DeepLink>%windir%\\system32\\cmd.exe /c calc</DeepLink></ApplicationInformation></SearchableContent></PCSettings>',
     'x.settingcontent-ms',

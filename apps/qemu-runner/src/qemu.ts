@@ -13,12 +13,14 @@ import { QmpClient } from './qmp';
 import { Tasks } from './tasks';
 import {
   ensureDir,
+  randomHex,
   randomMac,
   randomUuid,
   readJson,
   removeFile,
   safeName,
   sleep,
+  vncPassword,
   writeJsonAtomic,
 } from './util';
 
@@ -88,14 +90,6 @@ interface State {
 }
 
 const TICKET_PREFIX = 'SANDBOXVNC:qemu:';
-
-function vncPassword(): string {
-  // O VNC do QEMU aceita ate 8 caracteres.
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-  let out = '';
-  for (let i = 0; i < 8; i++) out += alphabet[Math.floor(Math.random() * alphabet.length)];
-  return out;
-}
 
 function isAlive(pid: number | null): boolean {
   if (!pid) return false;
@@ -876,7 +870,7 @@ export class QemuRunner {
     const vm = this.get(vmid);
     if (vm.status !== 'running') throw new VmError('a VM nao esta rodando', 409);
     const qmp = await this.qmp(vm);
-    vm.vncTicket = `${TICKET_PREFIX}${Date.now().toString(16)}:${Math.random().toString(36).slice(2)}`;
+    vm.vncTicket = `${TICKET_PREFIX}${Date.now().toString(16)}:${randomHex(24)}`;
     vm.vncPassword = vncPassword();
     await qmp.execute(
       'set_password',

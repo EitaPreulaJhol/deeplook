@@ -361,7 +361,9 @@ export function htmlScripts(buf: Buffer, max = 2 * 1024 * 1024): string | null {
   const text = buf.toString('utf8', 0, Math.min(buf.length, MAX_INPUT));
   const parts: string[] = [];
   let total = 0;
-  for (const m of text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)) {
+  // O navegador aceita espaco, "/" e atributos no fechamento (</script foo>). O fim do texto tambem
+  // fecha: sem ele, muitos "</script " sem ">" custariam tempo quadratico.
+  for (const m of text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script(?:[\s/][^>]*)?(?:>|$)/gi)) {
     const code = m[1].trim();
     if (!code) continue;
     parts.push(code);
