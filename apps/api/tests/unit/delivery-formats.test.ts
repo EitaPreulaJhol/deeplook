@@ -117,6 +117,24 @@ test('HTML: lista de bytes e data: URI; imagem e texto curto ficam de fora', () 
   );
 });
 
+test('htmlScripts: fechamento tolerante, como no navegador', () => {
+  for (const end of [
+    '</script>',
+    '</SCRIPT >',
+    '</script foo>',
+    '</script\t\n bar="1">',
+    '</script/>',
+  ]) {
+    assert.equal(htmlScripts(Buffer.from(`<script>a()${end}<p>x</p>`)), 'a()', end);
+  }
+  // Outra tag que so comeca igual nao fecha.
+  assert.equal(htmlScripts(Buffer.from('<script>a("</scripts>")</script>')), 'a("</scripts>")');
+  // Fechamentos sem ">" nao podem custar tempo quadratico.
+  const started = performance.now();
+  htmlScripts(Buffer.from('<script>' + '</script '.repeat(200_000)));
+  assert.ok(performance.now() - started < 2000);
+});
+
 test('MSI: nomes de stream decodificados', () => {
   // "!_StringPool" como o Windows Installer grava (0x4840 = "!", pares em 0x3800..0x47ff).
   const enc = (name: string) => {

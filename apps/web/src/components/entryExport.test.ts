@@ -16,6 +16,11 @@ describe('cell (célula de tabela Markdown)', () => {
     expect(cell('linha 1\r\nlinha 2\nlinha 3')).toBe('linha 1 linha 2 linha 3');
   });
 
+  it('escapa a contrabarra, que anularia o escape da barra', () => {
+    expect(cell('a\\|b')).toBe('a\\\\\\|b');
+    expect(cell('C:\\Temp')).toBe('C:\\\\Temp');
+  });
+
   it('vazio vira travessão', () => {
     expect(cell(null)).toBe('—');
     expect(cell(undefined)).toBe('—');

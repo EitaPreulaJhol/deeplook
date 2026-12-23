@@ -224,7 +224,10 @@ export function analyzeSmallFormat(buf: Buffer, filename?: string | null): Small
         targets.add(m[0]);
       break;
     case 'sct':
-      script = [...text.matchAll(/<script[^>]*>([\s\S]{0,200000}?)<\/script>/gi)]
+      // O mesmo fechamento tolerante do htmlScripts (delivery-formats.ts).
+      script = [
+        ...text.matchAll(/<script[^>]*>([\s\S]{0,200000}?)<\/script(?:[\s/][^>]*)?(?:>|$)/gi),
+      ]
         .map((m) => m[1].replace(/^\s*<!\[CDATA\[|\]\]>\s*$/g, ''))
         .join('\n');
       alerts.push({

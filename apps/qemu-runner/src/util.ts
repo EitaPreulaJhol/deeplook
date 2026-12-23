@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -7,6 +7,14 @@ export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve
 
 export function randomHex(bytes = 8): string {
   return randomBytes(bytes).toString('hex');
+}
+
+/** Senha do VNC, do gerador criptografico: o VNC do QEMU aceita ate 8 caracteres. */
+export function vncPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  let out = '';
+  for (let i = 0; i < 8; i++) out += alphabet[randomInt(alphabet.length)];
+  return out;
 }
 
 /** UUID v4 sem depender de modulo. */

@@ -134,11 +134,11 @@ async function main() {
     again?.layers.map((l: { method: string }) => l.method),
   );
 
-  // ---- 3. O mesmo script dentro de um HTML.
+  // ---- 3. O mesmo script dentro de um HTML, com um fechamento que so o navegador tolera.
   const html = Buffer.concat([
     Buffer.from('<html><body><p>Fatura</p><script>'),
     file('obfuscatorio.js'),
-    Buffer.from('</script></body></html>'),
+    Buffer.from('</script foo></body></html>'),
   ]);
   const htmlId = await upload('fatura.html', html);
   await servicesIdle();

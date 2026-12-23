@@ -2,6 +2,7 @@ import { api } from '../api/client';
 import type { SandboxRun, SandboxRunSummary } from '../api/types';
 import { intlLocale } from '../i18n';
 import { t } from '../i18n/sandbox';
+import { cell } from './entryExport';
 import { SANDBOX_STATUS_LABELS } from './sandboxStatus';
 
 /**
@@ -103,7 +104,6 @@ export function runNote(s: SandboxRunSummary): string | null {
 
 /** O resumo em Markdown (exportacao dos relatorios). */
 export function runSummaryMarkdown(s: SandboxRunSummary): string[] {
-  const cell = (v: string) => v.replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
   const lines = [`## ${t('runTitle')}`, '', '| | |', '|---|---|'];
   for (const [label, value] of runFacts(s)) lines.push(`| ${cell(label)} | ${cell(value)} |`);
   lines.push('');
