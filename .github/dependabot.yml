@@ -58,6 +58,11 @@ updates:
       # npm install falha (ERESOLVE). Liberar quando o typescript-eslint aceitar o 7.
       - dependency-name: typescript
         versions: ['>= 7']
+      # O Carbon (sass ^1.33) e o Vite (sass ^1.70) ainda nao aceitam o Sass 2: o build passa, mas o
+      # npm para no conflito de peer (ERESOLVE) e nenhuma outra dependencia do web atualiza, nem as
+      # correcoes de seguranca. Liberar quando os dois aceitarem o 2.
+      - dependency-name: sass
+        versions: ['>= 2']
 
   - package-ecosystem: npm
     directory: /apps/capture
