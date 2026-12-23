@@ -1,4 +1,4 @@
-import type { SandboxNetwork as Network } from '../api/types';
+import type { NetworkOwner, SandboxNetwork as Network } from '../api/types';
 import { intlLocale } from '../i18n';
 import { t } from '../i18n/sandbox';
 import { HpsmMessage } from './messages';
@@ -11,9 +11,16 @@ const fmtDate = (iso: string | null | undefined) =>
 const fmtBytes = (n: number | null) =>
   n === null
     ? '—'
-    : n < 1024 * 1024
-      ? `${Math.max(1, Math.round(n / 1024))} KB`
-      : `${(n / 1048576).toLocaleString(intlLocale(), { maximumFractionDigits: 1 })} MB`;
+    : n < 1024
+      ? `${n} B`
+      : n < 1024 * 1024
+        ? `${Math.max(1, Math.round(n / 1024))} KB`
+        : `${(n / 1048576).toLocaleString(intlLocale(), { maximumFractionDigits: 1 })} MB`;
+/** O processo da VM que fez a conexao; "—" quando o Sysmon nao a registrou. */
+const owner = (by: NetworkOwner[] | undefined) =>
+  by?.length
+    ? by.map((o) => (o.sample ? t('idsSampleOwner', { image: o.image }) : o.image)).join(', ')
+    : '—';
 const SEVERITY: Record<number, 'sevHigh' | 'sevMedium' | 'sevLow'> = {
   1: 'sevHigh',
   2: 'sevMedium',
@@ -72,19 +79,51 @@ export function SandboxNetwork({ sessionId, network }: { sessionId: string; netw
           </p>
           <ArtifactTable
             label={t('idsAlerts')}
-            head={[t('idsSeverity'), t('idsSignature'), t('idsFlow'), t('idsCount')]}
+            head={[t('idsSeverity'), t('idsSignature'), t('process'), t('idsFlow'), t('idsCount')]}
             rows={result.alerts.map((a) => [
               a.severity && SEVERITY[a.severity] ? t(SEVERITY[a.severity]) : '—',
               a.signature,
+              owner(a.by),
               `${a.proto ?? ''} ${a.src ?? '?'} → ${a.dst ?? '?'}`.trim(),
               String(a.count),
             ])}
           />
           <ArtifactTable
+            label={t('idsFlows')}
+            head={[
+              t('process'),
+              t('idsApp'),
+              t('idsCount'),
+              t('idsSent'),
+              t('idsReceived'),
+              t('sysmonDestination'),
+            ]}
+            rows={(result.flows ?? []).map((f) => [
+              owner(f.by),
+              [f.proto, f.app].filter(Boolean).join(' · ') || '—',
+              String(f.count),
+              fmtBytes(f.sent),
+              fmtBytes(f.received),
+              f.dst,
+            ])}
+          />
+          <ArtifactTable
+            label={t('idsFiles')}
+            head={[t('idsFile'), t('process'), t('idsSize'), t('idsFrom'), 'SHA-256']}
+            rows={(result.files ?? []).map((f) => [
+              f.name || '—',
+              owner(f.by),
+              fmtBytes(f.size),
+              f.host ? `${f.host} (${f.src ?? '?'})` : (f.src ?? '—'),
+              f.sha256 ?? (f.complete ? '—' : t('idsIncomplete')),
+            ])}
+          />
+          <ArtifactTable
             label={t('idsDns')}
-            head={[t('sysmonQuery'), t('idsType'), t('idsCount'), t('idsAnswers')]}
+            head={[t('sysmonQuery'), t('process'), t('idsType'), t('idsCount'), t('idsAnswers')]}
             rows={result.dns.map((d) => [
               d.name,
+              owner(d.by),
               d.type ?? '—',
               String(d.count),
               d.answers.join(', ') || '—',
@@ -92,8 +131,15 @@ export function SandboxNetwork({ sessionId, network }: { sessionId: string; netw
           />
           <ArtifactTable
             label={t('idsHttp')}
-            head={[t('idsMethod'), t('idsStatus'), t('sysmonDestination'), t('idsUrl')]}
+            head={[
+              t('process'),
+              t('idsMethod'),
+              t('idsStatus'),
+              t('sysmonDestination'),
+              t('idsUrl'),
+            ]}
             rows={result.http.map((h) => [
+              owner(h.by),
               h.method ?? '—',
               h.status !== null && h.status !== undefined ? String(h.status) : '—',
               h.dst ?? '—',
@@ -102,8 +148,14 @@ export function SandboxNetwork({ sessionId, network }: { sessionId: string; netw
           />
           <ArtifactTable
             label={t('idsTls')}
-            head={[t('sysmonDestination'), t('idsIssuer'), t('idsSni')]}
-            rows={result.tls.map((s) => [s.dst ?? '—', s.issuer ?? '—', s.sni ?? '—'])}
+            head={[t('process'), t('sysmonDestination'), t('idsJa3'), t('idsIssuer'), t('idsSni')]}
+            rows={result.tls.map((s) => [
+              owner(s.by),
+              s.dst ?? '—',
+              [s.ja3, s.ja3s].filter(Boolean).join(' / ') || '—',
+              s.issuer ?? '—',
+              s.sni ?? '—',
+            ])}
           />
         </>
       )}

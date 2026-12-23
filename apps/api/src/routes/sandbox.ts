@@ -15,6 +15,7 @@ import { type Lang, requestLang } from '../lib/error-language';
 import { recordEvent } from '../lib/events';
 import { attachMockVnc } from '../lib/mock-vnc';
 import { networkCaptureEnabled } from '../lib/network-capture';
+import { networkOwners, withOwners } from '../lib/network-owners';
 import { prisma } from '../lib/prisma';
 import { s3 } from '../lib/s3';
 import { sampleTree } from '../lib/sample-tree';
@@ -559,6 +560,14 @@ export async function sandboxRoutes(app: FastifyInstance) {
     const processes = (last?.processes ?? []) as GuestProcess[];
     const lang = requestLang(req);
     const sysmonNow = sysmon ? await sysmonView(session.id, sysmon.sysmon, lang) : null;
+    // Pronto so depois do fim do ambiente: a tela em andamento nao paga o cruzamento.
+    const idsResult =
+      capture?.idsStatus === 'DONE' && capture.idsResult
+        ? withOwners(
+            capture.idsResult as object,
+            await networkOwners(session.id, (await sampleOf(session.id)).tree),
+          )
+        : null;
     return reply.send({
       status: session.status,
       note: localizeText(session.artifactsNote, lang),
@@ -593,7 +602,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
                   error: localizeText(capture.idsError, lang),
                   ms: capture.idsMs,
                   finishedAt: capture.idsFinishedAt,
-                  result: capture.idsStatus === 'DONE' ? capture.idsResult : null,
+                  result: idsResult,
                 }
               : null,
           }

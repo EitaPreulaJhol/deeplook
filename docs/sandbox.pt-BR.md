@@ -160,8 +160,11 @@ com o processo pai e a linha de comando (a amostra rodando, o PowerShell que ela
 - **Tráfego de rede:** com o runner QEMU, o `-object filter-dump` grava um pcap por ambiente desde
   o boot. Ao encerrar, o pcap vai para o MinIO e o **Suricata** o lê com as regras **ET Open**
   (baixadas pela saída controlada, uma vez por dia). A seção "Tráfego de rede" mostra os alertas,
-  as consultas DNS, os pedidos HTTP, as conexões TLS e o download do pcap (registrado na
-  auditoria); os domínios e os IPs entram nos IOCs sugeridos, e um alerta soma na pontuação de
+  as consultas DNS, os pedidos HTTP, as conexões TLS (com **JA3** e **JA3S**), os **bytes enviados
+  e recebidos por destino**, os **arquivos transferidos** sem criptografia, com o SHA-256 dos que
+  chegaram inteiros (até 64 MB), e o download do pcap (registrado na auditoria). Cada linha diz
+  **qual processo** da VM fez a conexão, cruzando o destino com os eventos 3 e 22 do Sysmon ("—"
+  quando ele não a registrou). Análises antigas não têm esses campos novos; os domínios e os IPs entram nos IOCs sugeridos, e um alerta soma na pontuação de
   risco. Ligue com `QEMU_CAPTURE=true` e `SANDBOX_CAPTURE_MODE=qemu` (ou `auto`); `SURICATA_URL`/
   `SURICATA_TOKEN` ligam o IDS. O caminho opcional RouterOS/TZSP usa o MikroTik CHR,
   `COMPOSE_PROFILES=netcap` e as variáveis `MIKROTIK_*`/`NETCAP_*`; nada disso é necessário com o

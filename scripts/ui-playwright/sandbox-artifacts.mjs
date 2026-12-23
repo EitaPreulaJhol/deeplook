@@ -50,12 +50,17 @@ const network = {
       version: '7.0.10 RELEASE',
       rules: { count: 53477, updatedAt: t(0) },
       alerts: [
-        { sid: 2027865, signature: 'ET MALWARE Possible Cobalt Strike Beacon', severity: 1, proto: 'TCP', src: '10.10.0.2:49711', dst: '203.0.113.7:443', count: 2 },
+        { sid: 2027865, signature: 'ET MALWARE Possible Cobalt Strike Beacon', severity: 1, proto: 'TCP', src: '10.10.0.2:49711', dst: '203.0.113.7:443', count: 2, by: [{ image: 'powershell.exe', sample: true }] },
         { sid: 2013028, signature: 'ET POLICY curl User-Agent Outbound', severity: 3, proto: 'TCP', src: '10.10.0.2:49712', dst: '198.51.100.4:80', count: 1 },
       ],
       dns: [{ name: 'c2.evil.example', type: 'A', answers: ['203.0.113.7'], count: 4 }],
       http: [{ host: 'evil.example', method: 'GET', url: '/stage2.bin', status: 200, dst: '198.51.100.4:80', count: 1 }],
-      tls: [{ sni: 'c2.evil.example', issuer: 'CN=Fake CA', dst: '203.0.113.7:443', count: 3 }],
+      flows: [{ proto: 'TCP', app: 'tls', dst: '203.0.113.7:443', sent: 5242880, received: 900, count: 3, by: [{ image: 'powershell.exe', sample: true }] }],
+      files: [
+        { name: '/stage2.bin', size: 73802, sha256: 'ab'.repeat(32), complete: true, host: 'evil.example', src: '198.51.100.4:80', dst: '10.10.0.2:49712', count: 1, by: [{ image: 'powershell.exe', sample: true }] },
+        { name: '/grande.iso', size: 90000000, sha256: null, complete: false, host: null, src: '198.51.100.4:80', dst: '10.10.0.2:49713', count: 1, by: [] },
+      ],
+      tls: [{ sni: 'c2.evil.example', issuer: 'CN=Fake CA', ja3: '284deaeae14ea5ddc96c5d7e59855422', dst: '203.0.113.7:443', count: 3 }],
     },
   },
 };
@@ -222,10 +227,14 @@ expect('pcap: pacotes e tamanho', netSummary.includes('1532 pacote(s), 2,3 MB'),
 expect('link de download do pcap', (await net.locator('a[download]').getAttribute('href')) === '/api/sandbox/sb-e1/pcap');
 expect('resumo do Suricata com as regras', netSummary.includes('Suricata: 3 alerta(s).') && netSummary.includes('Regras ET Open: 53477'), netSummary);
 const alertRows = (await net.locator('table[aria-label="Alertas do Suricata"] tbody tr').allInnerTexts()).map((r) => r.replace(/\s+/g, ' ').trim());
-expect('alerta de severidade alta primeiro, com o fluxo', alertRows[0]?.startsWith('alta ET MALWARE Possible Cobalt Strike Beacon TCP 10.10.0.2:49711 → 203.0.113.7:443 2'), alertRows.join(' || '));
+expect('alerta de severidade alta primeiro, com o fluxo', alertRows[0]?.startsWith('alta ET MALWARE Possible Cobalt Strike Beacon powershell.exe (amostra) TCP 10.10.0.2:49711 → 203.0.113.7:443 2'), alertRows.join(' || '));
 const netTable = async (label) => (await net.locator(`table[aria-label="${label}"] tbody`).innerText()).replace(/\s+/g, ' ');
-expect('DNS com a resposta', (await netTable('Consultas DNS no tráfego')).includes('c2.evil.example A 4 203.0.113.7'));
+expect('DNS com a resposta', (await netTable('Consultas DNS no tráfego')).includes('c2.evil.example — A 4 203.0.113.7'));
 expect('HTTP com host e caminho', (await netTable('Pedidos HTTP')).includes('evil.example/stage2.bin'));
+const flowTable = await netTable('Conexões por destino');
+expect('bytes por destino, com o processo da amostra', flowTable.includes('powershell.exe (amostra) TCP · tls 3 5 MB 900 B 203.0.113.7:443'), flowTable);
+const fileTable = await netTable('Arquivos transferidos');
+expect('arquivo inteiro com SHA-256; o cortado sem hash', fileTable.includes(`evil.example (198.51.100.4:80) ${'ab'.repeat(32)}`) && fileTable.includes('chegou incompleto'), fileTable);
 expect('TLS com o SNI e o emissor', (await netTable('Conexões TLS')).includes('CN=Fake CA c2.evil.example'));
 await block.scrollIntoViewIfNeeded();
 await page.screenshot({ path: `${OUT}/sandbox-artefatos.png`, fullPage: true });

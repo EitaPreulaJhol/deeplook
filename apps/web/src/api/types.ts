@@ -1161,6 +1161,12 @@ export interface SandboxNetwork {
   } | null;
 }
 
+/** Processo da VM que fez a conexao (Sysmon cruzado com o pcap). */
+export interface NetworkOwner {
+  image: string;
+  sample: boolean;
+}
+
 export interface SuricataResult {
   alertsTotal: number;
   version: string | null;
@@ -1174,8 +1180,15 @@ export interface SuricataResult {
     src?: string | null;
     dst?: string | null;
     count: number;
+    by?: NetworkOwner[];
   }[];
-  dns: { name: string; type?: string | null; answers: string[]; count: number }[];
+  dns: {
+    name: string;
+    type?: string | null;
+    answers: string[];
+    count: number;
+    by?: NetworkOwner[];
+  }[];
   http: {
     host?: string | null;
     method?: string | null;
@@ -1183,8 +1196,38 @@ export interface SuricataResult {
     status?: number | null;
     dst?: string | null;
     count: number;
+    by?: NetworkOwner[];
   }[];
-  tls: { sni?: string | null; issuer?: string | null; dst?: string | null; count: number }[];
+  tls: {
+    sni?: string | null;
+    issuer?: string | null;
+    ja3?: string | null;
+    ja3s?: string | null;
+    dst?: string | null;
+    count: number;
+    by?: NetworkOwner[];
+  }[];
+  /** Ausentes numa analise antiga. */
+  flows?: {
+    proto?: string | null;
+    dst: string;
+    app?: string | null;
+    sent: number;
+    received: number;
+    count: number;
+    by?: NetworkOwner[];
+  }[];
+  files?: {
+    name?: string | null;
+    size: number;
+    sha256?: string | null;
+    complete: boolean;
+    host?: string | null;
+    src?: string | null;
+    dst?: string | null;
+    count: number;
+    by?: NetworkOwner[];
+  }[];
 }
 
 export interface SysmonProcess {

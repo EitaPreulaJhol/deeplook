@@ -68,6 +68,36 @@ const tlsSchema = z.object({
   issuer: text(500).nullable().optional(),
   version: text(20).nullable().optional(),
   notAfter: text(40).nullable().optional(),
+  // Impressao digital do cliente (JA3) e do servidor (JA3S).
+  ja3: z.string().length(32).nullable().optional(),
+  ja3s: z.string().length(32).nullable().optional(),
+  dst: endpoint,
+  time: text(40).nullable().optional(),
+  count: z.number().int().nonnegative(),
+});
+const flowSchema = z.object({
+  proto: text(10).nullable().optional(),
+  src: endpoint,
+  dst: text(80),
+  app: text(20).nullable().optional(),
+  sent: z.number().int().nonnegative(),
+  received: z.number().int().nonnegative(),
+  time: text(40).nullable().optional(),
+  count: z.number().int().nonnegative(),
+});
+const fileSchema = z.object({
+  name: text(255).nullable().optional(),
+  size: z.number().int().nonnegative(),
+  /** So de arquivo que chegou inteiro. */
+  sha256: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .nullable()
+    .optional(),
+  complete: z.boolean(),
+  app: text(20).nullable().optional(),
+  host: text(255).nullable().optional(),
+  src: endpoint,
   dst: endpoint,
   time: text(40).nullable().optional(),
   count: z.number().int().nonnegative(),
@@ -87,6 +117,8 @@ const resultSchema = z.object({
   dns: z.array(dnsSchema).max(500).optional(),
   http: z.array(httpSchema).max(500).optional(),
   tls: z.array(tlsSchema).max(500).optional(),
+  flows: z.array(flowSchema).max(500).optional(),
+  files: z.array(fileSchema).max(500).optional(),
   alertsTotal: z.number().int().nonnegative().optional(),
   ms: z.number().int().nonnegative().optional(),
 });
@@ -94,6 +126,9 @@ const resultSchema = z.object({
 export type SuricataResult = Required<
   Pick<z.infer<typeof resultSchema>, 'alerts' | 'dns' | 'http' | 'tls' | 'alertsTotal'>
 > & {
+  /** Ausentes numa analise anterior a estes campos. */
+  flows?: z.infer<typeof flowSchema>[];
+  files?: z.infer<typeof fileSchema>[];
   version: string | null;
   rules: { count: number; updatedAt: string | null } | null;
 };
@@ -303,6 +338,8 @@ async function analyzeJob(
     dns: r.dns ?? [],
     http: r.http ?? [],
     tls: r.tls ?? [],
+    flows: r.flows ?? [],
+    files: r.files ?? [],
     alertsTotal: r.alertsTotal ?? 0,
     version: r.version ?? null,
     rules: r.rules ? { count: r.rules.count, updatedAt: r.rules.updatedAt } : null,

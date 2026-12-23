@@ -15,6 +15,10 @@ ENV HOME=/tmp \
   PYTHONDONTWRITEBYTECODE=1 \
   PYTHONUNBUFFERED=1 \
   PORT=3800
+# O eve.json traz o SHA-256 dos arquivos transferidos (o padrao do pacote nao calcula nenhum). A
+# construcao falha se o pacote mudar a linha.
+RUN sed -i 's/^\( *\)#force-hash: \[md5\]/\1force-hash: [sha256]/' /etc/suricata/suricata.yaml \
+  && grep -q '^ *force-hash: \[sha256\]' /etc/suricata/suricata.yaml
 COPY server.py deeplook.rules /app/
 
 USER suricata

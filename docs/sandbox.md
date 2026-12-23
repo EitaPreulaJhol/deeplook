@@ -158,8 +158,11 @@ command line (the sample running, the PowerShell it opened).
 - **Network traffic:** with the QEMU runner, `-object filter-dump` records one pcap per environment
   from boot. On closing, the pcap goes to MinIO and **Suricata** reads it with the **ET Open** rules
   (downloaded through the controlled way out, once a day). The "Network traffic" section shows the
-  alerts, DNS queries, HTTP requests, TLS connections and the pcap download (recorded in the audit
-  log); domains and IPs go into the suggested IOCs, and an alert adds to the risk score. Enable it
+  alerts, DNS queries, HTTP requests, TLS connections (with **JA3** and **JA3S**), the **bytes sent and
+  received per destination**, the **files transferred** in the clear, with the SHA-256 of those that
+  arrived whole (up to 64 MB), and the pcap download (recorded in the audit log). Each row says **which
+  process** in the VM made the connection, matching the destination with Sysmon events 3 and 22 ("—"
+  when it did not record it). Older analyses do not have these new fields; domains and IPs go into the suggested IOCs, and an alert adds to the risk score. Enable it
   with `QEMU_CAPTURE=true` and `SANDBOX_CAPTURE_MODE=qemu` (or `auto`); `SURICATA_URL`/`SURICATA_TOKEN`
   turn the IDS on. The optional RouterOS/TZSP path uses `COMPOSE_PROFILES=netcap` and the
   `MIKROTIK_*`/`NETCAP_*` variables; none of that is needed with QEMU's filter-dump. The pcap holds

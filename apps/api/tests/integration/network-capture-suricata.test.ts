@@ -120,6 +120,7 @@ async function main() {
   const { PutObjectCommand, HeadObjectCommand } = await import('@aws-sdk/client-s3');
   const { env } = await import('../../src/env');
   const { hashPassword } = await import('../../src/lib/crypto');
+  const { sysmonRow } = await import('../../src/lib/sysmon');
   const { prisma } = await import('../../src/lib/prisma');
   const { ensureBucket, s3 } = await import('../../src/lib/s3');
   const { mockMac, mockReset } = await import('../../src/lib/sandbox-mock');
@@ -294,6 +295,38 @@ async function main() {
         (h: { host: string; url: string }) => h.host === 'evil.example' && h.url === '/stage2.bin',
       ),
     { dns: result.dns, http: result.http },
+  );
+  // O processo de cada conexao: o Sysmon da VM cruzado com o pcap pelo destino e pelo nome.
+  const at = '2026-11-13T12:00:00.000Z';
+  const D = { ProcessGuid: 'a', Image: 'D:\\fatura.exe', ProcessId: '9' };
+  await prisma.sandboxSysmonEvent.createMany({
+    data: [
+      sysmonRow({ id: 1, rec: 9001, time: at, data: { ...D, CommandLine: 'D:\\fatura.exe' } }),
+      sysmonRow({
+        id: 3,
+        rec: 9002,
+        time: at,
+        data: { ...D, DestinationIp: '203.0.113.7', DestinationPort: '80' },
+      }),
+      sysmonRow({ id: 22, rec: 9003, time: at, data: { ...D, QueryName: 'c2.evil.example' } }),
+    ].map((row) => ({ sessionId, ...row })),
+  });
+  const owned = (await get(`/api/sandbox/${sessionId}/artifacts`)).json().network.ids.result;
+  const isSample = (row?: { by: { image: string; sample: boolean }[] }) =>
+    row?.by.some((o) => o.image === 'fatura.exe' && o.sample);
+  type Flow = { dst: string; app: string; sent: number; by: { image: string; sample: boolean }[] };
+  const webFlow = owned.flows.find((f: Flow) => f.dst === '203.0.113.7:80');
+  ok(
+    'fluxo com os bytes e o processo da amostra',
+    webFlow?.app === 'http' && webFlow.sent > 0 && isSample(webFlow),
+    owned.flows,
+  );
+  ok(
+    'DNS e HTTP com o processo; o que o Sysmon não viu fica sem dono',
+    isSample(owned.dns.find((d: { name: string }) => d.name === 'c2.evil.example')) &&
+      isSample(owned.http[0]) &&
+      owned.dns.find((d: { name: string }) => d.name === 'deeplook-teste.invalid')?.by.length === 0,
+    owned.dns,
   );
   const indicators = (await get(`/api/entries/${entry.id}/sandbox`)).json().networkIndicators;
   ok(

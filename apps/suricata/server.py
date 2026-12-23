@@ -2,7 +2,8 @@
 
 Recebe POST /analyze (corpo = o pcap gravado pelo netcap, com o token da API), roda o Suricata em
 modo offline (`suricata -r`) num processo filho com tempo-limite e devolve o eve.json resumido: os
-alertas, as consultas DNS, os pedidos HTTP e as conexoes TLS (SNI e certificado).
+alertas, as consultas DNS, os pedidos HTTP, as conexoes TLS (SNI, certificado, JA3 e JA3S), os
+fluxos (destino e bytes de cada lado) e os arquivos transferidos, com o SHA-256.
 
 As regras sao as ET Open (Proofpoint, licenca GPLv2/BSD), baixadas com o suricata-update na subida
 e uma vez por dia, pela saida controlada do compose (o proxy `egress`, em HTTPS_PROXY). A analise em
@@ -92,6 +93,9 @@ RULES = "/var/lib/suricata/rules/suricata.rules"
 LOCAL_RULES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "deeplook.rules")
 CONFIG = "/etc/suricata/suricata.yaml"
 MIN_UPTIME_S = 10.5
+# Ate onde um arquivo transferido e remontado (o padrao do Suricata corta em 100 KB, e o SHA-256
+# seria o do pedaco).
+FILE_DEPTH = "64mb"
 # Tetos do resumo.
 MAX_ITEMS = 500
 MAX_ALERTS = 200
@@ -193,12 +197,81 @@ def endpoint(ev, side):
     return f"{ip}:{port}" if isinstance(port, int) else ip
 
 
+def fingerprint(value):
+    """O hash do JA3/JA3S (MD5 em hexadecimal)."""
+    found = value.get("hash") if isinstance(value, dict) else None
+    return found if isinstance(found, str) and len(found) == 32 else None
+
+
+def size_of(value):
+    return value if isinstance(value, int) and value >= 0 else 0
+
+
+def add_flow(flows, ev):
+    """Soma as conexoes de uma origem ao mesmo destino (a porta de origem muda a cada uma)."""
+    f = ev.get("flow") or {}
+    dst = endpoint(ev, "dest")
+    if not dst:
+        return
+    key = (ev.get("proto"), ev.get("src_ip"), dst)
+    item = flows.get(key)
+    if not item:
+        # O corte em MAX_ITEMS e so no fim, pelos maiores; aqui um teto para a memoria.
+        if len(flows) >= MAX_ITEMS * 20:
+            return
+        item = flows[key] = {
+            "proto": clip(ev.get("proto"), 10),
+            "src": clip(ev.get("src_ip"), 80),
+            "dst": dst,
+            "app": None,
+            "sent": 0,
+            "received": 0,
+            "time": clip(f.get("start"), 40),
+            "count": 0,
+        }
+    app = ev.get("app_proto")
+    if not item["app"] and app not in (None, "failed", "unknown"):
+        item["app"] = clip(app, 20)
+    item["sent"] += size_of(f.get("bytes_toserver"))
+    item["received"] += size_of(f.get("bytes_toclient"))
+    item["count"] += 1
+
+
+def add_file(files, ev, when):
+    """Um arquivo transferido. O SHA-256 so vale se ele chegou inteiro: o Suricata tambem calcula o
+    de um arquivo cortado ou com pacote perdido, que nao bate com arquivo nenhum."""
+    f = ev.get("fileinfo") or {}
+    whole = f.get("state") == "CLOSED" and not f.get("gaps")
+    sha = f.get("sha256") if whole else None
+    name = clip(f.get("filename"), 255)
+    src, dst = endpoint(ev, "src"), endpoint(ev, "dest")
+    key = (name, sha, ev.get("src_ip"), ev.get("dest_ip"))
+    item = files.get(key)
+    if item:
+        item["count"] += 1
+    elif len(files) < MAX_ITEMS:
+        files[key] = {
+            "name": name,
+            "size": size_of(f.get("size")),
+            "sha256": sha if isinstance(sha, str) and len(sha) == 64 else None,
+            "complete": whole,
+            "app": clip(ev.get("app_proto"), 20),
+            "host": clip((ev.get("http") or {}).get("hostname"), 255),
+            # Quem mandou e quem recebeu.
+            "src": src,
+            "dst": dst,
+            "time": when,
+            "count": 1,
+        }
+
+
 def summarize(eve_path):
     """O eve.json em listas curtas, agrupadas (o mesmo nome consultado 50 vezes vira uma linha)."""
-    alerts, dns, http, tls = {}, {}, {}, {}
+    alerts, dns, http, tls, flows, files = {}, {}, {}, {}, {}, {}
     total_alerts = 0
     if not os.path.exists(eve_path):
-        return {"alerts": [], "dns": [], "http": [], "tls": [], "alertsTotal": 0}
+        empty = ("alerts", "dns", "http", "tls", "flows", "files")
+        return {**{k: [] for k in empty}, "alertsTotal": 0}
     with open(eve_path, encoding="utf-8", errors="replace") as f:
         for line in f:
             try:
@@ -274,7 +347,8 @@ def summarize(eve_path):
             elif kind == "tls":
                 t = ev.get("tls") or {}
                 sni = clip(t.get("sni"), 255)
-                key = (sni, endpoint(ev, "dest"))
+                ja3 = fingerprint(t.get("ja3"))
+                key = (sni, endpoint(ev, "dest"), ja3)
                 item = tls.get(key)
                 if item:
                     item["count"] += 1
@@ -285,16 +359,25 @@ def summarize(eve_path):
                         "issuer": clip(t.get("issuerdn")),
                         "version": clip(t.get("version"), 20),
                         "notAfter": clip(t.get("notafter"), 40),
+                        "ja3": ja3,
+                        "ja3s": fingerprint(t.get("ja3s")),
                         "dst": endpoint(ev, "dest"),
                         "time": when,
                         "count": 1,
                     }
+            elif kind == "flow":
+                add_flow(flows, ev)
+            elif kind == "fileinfo":
+                add_file(files, ev, when)
     ordered = sorted(alerts.values(), key=lambda a: (a["severity"] or 9, -a["count"]))
     return {
         "alerts": ordered,
         "dns": list(dns.values()),
         "http": list(http.values()),
         "tls": list(tls.values()),
+        # Os maiores primeiro: exfiltracao e download aparecem no topo.
+        "flows": sorted(flows.values(), key=lambda f: -(f["sent"] + f["received"]))[:MAX_ITEMS],
+        "files": list(files.values()),
         "alertsTotal": total_alerts,
     }
 
@@ -323,6 +406,14 @@ def analyze(data, work):
         LOCAL_RULES,
         "--set",
         "logging.outputs.1.file.enabled=no",
+        "--set",
+        "app-layer.protocols.tls.ja3-fingerprints=yes",
+        "--set",
+        f"stream.reassembly.depth={FILE_DEPTH}",
+        "--set",
+        f"app-layer.protocols.http.libhtp.default-config.request-body-limit={FILE_DEPTH}",
+        "--set",
+        f"app-layer.protocols.http.libhtp.default-config.response-body-limit={FILE_DEPTH}",
     ]
     try:
         proc = run_watched(command, TIMEOUT, cwd=work)
