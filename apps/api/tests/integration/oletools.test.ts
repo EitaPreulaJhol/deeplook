@@ -259,6 +259,12 @@ async function main() {
       return res.end('{"ok":true,"state":"livre"}');
     }
     req.resume();
+    // A fila de metadados (ExifTool) usa o mesmo OLETOOLS_URL, em /metadata, e corre em paralelo:
+    // so o /analyze e da fila testada aqui.
+    if (req.url?.split('?')[0] !== '/analyze') {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      return res.end('{"ok":false,"error":"rota desconhecida"}');
+    }
     req.on('end', () => {
       posts++;
       res.writeHead(reply.status, { 'content-type': 'application/json' });
