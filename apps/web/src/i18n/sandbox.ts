@@ -321,6 +321,22 @@ export const messages = {
   kindDns: ['DNS', 'DNS'],
   kindFile: ['arquivo', 'file'],
   kindRegistry: ['registro', 'registry'],
+  behaviorTitle: ['O que a amostra fez', 'What the sample did'],
+  behaviorWhat: ['Comportamento', 'Behavior'],
+  behaviorEvidence: ['provas: {n}', 'evidence: {n}'],
+  behaviorNone: [
+    'Nenhum comportamento conhecido nos eventos da amostra. Isso não quer dizer que ela seja inofensiva.',
+    'No known behavior in the sample events. That does not mean it is harmless.',
+  ],
+  behaviorNoSample: [
+    'O processo "{name}" não apareceu no Sysmon: sem ele não dá para separar o que é da amostra.',
+    'The process "{name}" did not show up in Sysmon: without it there is no telling what belongs to the sample.',
+  ],
+  behaviorMatrix: ['Técnicas do ATT&CK nesta execução', 'ATT&CK techniques in this run'],
+  behaviorMatrixNote: [
+    'Soma os comportamentos acima e as regras Sigma. Uma técnica pode servir a mais de uma tática.',
+    'Combines the behaviors above and the Sigma rules. A technique can serve more than one tactic.',
+  ],
   injThread: ['thread remota em {target}', 'remote thread in {target}'],
   injAccess: ['acesso a {target}', 'access to {target}'],
   injTamper: ['imagem do processo adulterada', 'process image tampered'],

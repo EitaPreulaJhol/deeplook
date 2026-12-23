@@ -123,6 +123,12 @@ command line (the sample running, the PowerShell it opened).
   Windows noise. Times come in the API clock (the isolated VM does not sync its time). Domains and
   public IPs go into the report's suggested IOCs. Without Sysmon, or on a Linux guest, nothing changes,
   and the reason shows on screen.
+- **What the sample did:** the first block of the run turns the Sysmon events into sentences ("deletes
+  Windows backups", "sets itself to start with Windows"), most serious first. Each one opens the events
+  that prove it and points to the MITRE ATT&CK technique. Below, the run's **ATT&CK matrix** combines
+  these behaviors with the Sigma rules. The sentences also go into the printed sheet and the Markdown.
+  Limits: only what Sysmon records counts, and it does not record file reads (a stealer that reads the
+  browser vault without copying it does not show up). An empty list does not mean the sample is harmless.
 - **Processes linked to the sample:** the parent-child tree is not enough, because malware often steps
   out of it. These also count as the sample's, each with the reason on screen:
   - a process that **received a remote thread** from it (event 8), only from the injection onwards;

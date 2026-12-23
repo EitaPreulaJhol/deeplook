@@ -5,6 +5,7 @@ import type { SandboxArtifacts as Artifacts } from '../api/types';
 import { intlLocale } from '../i18n';
 import { t } from '../i18n/sandbox';
 import { HpsmMessage } from './messages';
+import { SandboxBehavior } from './SandboxBehavior';
 import { SandboxMemory } from './SandboxMemory';
 import { SandboxNetwork } from './SandboxNetwork';
 import { SandboxSigma } from './SandboxSigma';
@@ -46,6 +47,9 @@ export function SandboxArtifacts({ sessionId, running }: { sessionId: string; ru
       <h4>{t('artifactsTitle')}</h4>
       {data.note && (
         <HpsmMessage kind="warning">{t('processesNote', { note: data.note })}</HpsmMessage>
+      )}
+      {data.sysmon?.available && (
+        <SandboxBehavior sessionId={sessionId} running={running} intervalS={data.intervalS} />
       )}
       {shown.length > 0 && (
         <ul className="dl-sandbox-artifacts__shots" aria-label={t('vmShotsAria')}>

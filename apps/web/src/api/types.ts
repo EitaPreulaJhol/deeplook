@@ -1990,6 +1990,24 @@ export interface SandboxTimeline {
   markers: SandboxTimelineMarker[];
 }
 
+export interface SandboxBehaviorItem {
+  /** Chave da frase em i18n/behavior.ts. */
+  id: string;
+  level: 'high' | 'medium' | 'low';
+  techniques: string[];
+  /** Provas diferentes; `evidence` traz as primeiras. */
+  count: number;
+  evidence: { time: string; image: string | null; pid: number | null; text: string }[];
+}
+
+/** GET /api/sandbox/:id/behavior. */
+export interface SandboxBehavior {
+  sample: { name: string; found: boolean };
+  behaviors: SandboxBehaviorItem[];
+  /** Tecnicas da execucao e de onde cada uma veio. */
+  attack: { id: string; behaviors: string[]; sigma: string[] }[];
+}
+
 /** GET /api/sandbox/:id/summary: o que a amostra fez numa execucao (ficha impressa, Markdown). */
 export interface SandboxRunSummary {
   session: {
@@ -2017,6 +2035,7 @@ export interface SandboxRunSummary {
   network: { destination: string; protocol: string | null }[];
   files: string[];
   registry: { key: string; action: string | null; details: string | null }[];
+  behaviors?: SandboxBehaviorItem[];
   /** Thread remota e imagem adulterada (sem os simples acessos a processo). */
   injections?: { type: string; image: string | null; target: string | null }[];
   appeared: { pid: number; ppid: number | null; name: string; cmd: string | null }[];

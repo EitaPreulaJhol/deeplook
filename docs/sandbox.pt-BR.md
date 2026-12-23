@@ -124,6 +124,13 @@ com o processo pai e a linha de comando (a amostra rodando, o PowerShell que ela
   inclui o ruído do Windows. As horas saem no relógio da API (a VM isolada não sincroniza a hora).
   Os domínios e os IPs públicos entram nos IOCs sugeridos do relatório. Sem o Sysmon, ou num guest
   Linux, nada muda, e o motivo aparece na tela.
+- **O que a amostra fez:** o primeiro bloco da execução traduz os eventos do Sysmon em frases ("apaga as
+  cópias de segurança do Windows", "passa a iniciar junto com o Windows"), da mais grave para a mais
+  leve. Cada frase abre os eventos que a provam e aponta a técnica do MITRE ATT&CK. Abaixo dela, a
+  **matriz do ATT&CK** da execução junta esses comportamentos e as regras Sigma. As frases também saem
+  na ficha impressa e no Markdown. Limites: só entra o que o Sysmon registra, e ele não registra
+  leitura de arquivo (um ladrão de senhas que lê o cofre do navegador sem copiar não aparece). Uma
+  lista vazia não quer dizer que a amostra é inofensiva.
 - **Processos ligados à amostra:** a árvore de pai e filho não basta, porque malware costuma sair dela.
   Também contam como da amostra, cada um com o motivo na tela:
   - o processo que **recebeu uma thread remota** dela (evento 8), só a partir da injeção;

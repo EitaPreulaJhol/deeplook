@@ -1,6 +1,7 @@
 import { api } from '../api/client';
 import type { SandboxRun, SandboxRunSummary } from '../api/types';
 import { intlLocale } from '../i18n';
+import { behaviorLabel } from '../i18n/behavior';
 import { t } from '../i18n/sandbox';
 import { cell } from './entryExport';
 import { SANDBOX_STATUS_LABELS } from './sandboxStatus';
@@ -58,6 +59,10 @@ export function runFacts(s: SandboxRunSummary): [string, string][] {
 /** As listas do que a amostra fez, em texto (so as que tem itens). */
 export function runSections(s: SandboxRunSummary): { title: string; items: string[] }[] {
   const sections = [
+    {
+      title: t('behaviorTitle'),
+      items: (s.behaviors ?? []).map((b) => `${behaviorLabel(b.id)} (${b.techniques.join(', ')})`),
+    },
     {
       title: t('runProcesses'),
       items: s.processes.map(

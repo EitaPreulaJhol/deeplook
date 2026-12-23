@@ -9,6 +9,7 @@ import { env, sandboxEnabled, sandboxMock } from '../env';
 import type { Prisma } from '../generated/prisma/client';
 import { audit } from '../lib/audit';
 import { isAnalyst, loadUser, requireUser } from '../lib/auth';
+import { attackMatrix, sessionBehaviors } from '../lib/behavior';
 import { localizeText } from '../lib/data-language';
 import { type Lang, requestLang } from '../lib/error-language';
 import { recordEvent } from '../lib/events';
@@ -843,6 +844,25 @@ export async function sandboxRoutes(app: FastifyInstance) {
     });
   });
 
+  // ---- Resumo do comportamento em linguagem clara e matriz do ATT&CK (lib/behavior.ts) ----
+  app.get('/api/sandbox/:id/behavior', async (req, reply) => {
+    const session = await artifactSession(req, reply);
+    if (!session) return;
+    const { tree, name } = await sampleOf(session.id);
+    const [behaviors, hits] = await Promise.all([
+      sessionBehaviors(session.id, tree),
+      sigmaHitsView(session.id, tree),
+    ]);
+    return reply.send({
+      sample: { name, found: tree.size > 0 },
+      behaviors,
+      attack: attackMatrix(
+        behaviors,
+        hits.filter((h) => h.sample),
+      ),
+    });
+  });
+
   // ---- Regras Sigma sobre o Sysmon (plans/novas-analises, item 1) ----
   app.get('/api/sandbox/:id/sigma', async (req, reply) => {
     const session = await artifactSession(req, reply);
@@ -961,6 +981,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
             events: sysmon.events ?? null,
           }
         : null,
+      behaviors: await sessionBehaviors(session.id, tree),
       ...(await sampleRunLists(session.id, tree)),
       appeared: lists.length > 1 ? newProcesses(first, last) : [],
       screenshots: shots,

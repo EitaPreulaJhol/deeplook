@@ -376,6 +376,22 @@ async function main() {
     linkedSum.injections?.length === 1 && linkedSum.injections[0].target === EXP,
     linkedSum.injections,
   );
+  const linkedDid = (await get(`/api/sandbox/${linkedRun.id}/behavior`, cAna)).json();
+  ok(
+    'o que a amostra fez: injeção, arquivo gravado e aberto, com a prova e a matriz do ATT&CK',
+    linkedDid.sample.found &&
+      ['injectThread', 'runDropped', 'dropExecutable'].every((id) =>
+        linkedDid.behaviors.some((b: { id: string }) => b.id === id),
+      ) &&
+      linkedDid.behaviors[0].evidence[0].text === EXP &&
+      linkedDid.attack.some((x: { id: string }) => x.id === 'T1055') &&
+      linkedSum.behaviors.length === linkedDid.behaviors.length,
+    linkedDid,
+  );
+  ok(
+    'o que a amostra fez: usuário comum não vê',
+    (await get(`/api/sandbox/${linkedRun.id}/behavior`, cUser)).statusCode === 403,
+  );
   await prisma.sandboxSession.delete({ where: { id: linkedRun.id } });
 
   // Historico de execucoes (fase 1): todas as sessoes da amostra, a mais recente primeiro.

@@ -6,7 +6,7 @@
 // o pcap para baixar, o que o Suricata achou e o motivo quando a captura falha.
 import { chromium } from 'playwright';
 
-import { createState, entries, ORIGIN, OUT, runningSandbox, setupMock, watchErrors } from './mock-api.mjs';
+import { ATTACK, createState, entries, ORIGIN, OUT, runningSandbox, setupMock, watchErrors } from './mock-api.mjs';
 
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -69,6 +69,24 @@ state.sandboxArtifacts = {
 // do Windows (um svchost), com as marcas do ambiente.
 const at = (min, sec) => new Date(Date.UTC(2026, 10, 12, 15, min, sec)).toISOString();
 const ev = (min, sec, kind, image, pid, sample, detail) => ({ time: at(min, sec), kind, image, pid, sample, detail });
+ATTACK.tactics.splice(2, 0, { id: 'persistence', name: 'Persistence' }, { id: 'command-and-control', name: 'Command and Control' });
+ATTACK.techniques.push(
+  { id: 'T1105', name: 'Ingress Tool Transfer', tactics: ['command-and-control'] },
+  { id: 'T1547.001', name: 'Registry Run Keys / Startup Folder', tactics: ['persistence'] },
+);
+state.sandboxBehaviors = {
+  'sb-e1': {
+    sample: { name: 'fatura.exe', found: true },
+    behaviors: [
+      { id: 'autorun', level: 'high', techniques: ['T1547.001'], count: 1, evidence: [{ time: at(5, 0), image: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', pid: 4512, text: 'HKU\\S-1-5-21\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\upd = C:\\Users\\Public\\stage2.dll' }] },
+      { id: 'dropExecutable', level: 'medium', techniques: ['T1105'], count: 1, evidence: [{ time: at(4, 0), image: null, pid: null, text: 'C:\\Users\\Public\\stage2.dll' }] },
+    ],
+    attack: [
+      { id: 'T1105', behaviors: ['dropExecutable'], sigma: [] },
+      { id: 'T1547.001', behaviors: ['autorun'], sigma: ['CurrentVersion Autorun Keys'] },
+    ],
+  },
+};
 state.sandboxTimelines = {
   'sb-e1': {
     sample: {
@@ -135,6 +153,22 @@ expect('consulta DNS com a resposta', (await tableText('Consultas DNS')).include
 expect('arquivo criado', (await tableText('Arquivos criados')).includes('C:\\Users\\Public\\stage2.dll'));
 expect('chave de inicialização', (await tableText('Registro alterado')).includes('CurrentVersion\\Run\\upd = C:'));
 // 1f. Linha do tempo da execucao (fase 3): por padrao so a amostra, com as marcas do ambiente.
+const behavior = block.locator('details.dl-behavior');
+await behavior.locator('tbody details summary').first().click();
+expect(
+  'o que a amostra fez: a frase, a prova ao abrir e a mais grave primeiro',
+  (await behavior.locator('tbody tr').count()) === 2 &&
+    (await behavior.locator('tbody tr').first().innerText()).includes('Passa a iniciar junto com o Windows') &&
+    (await behavior.locator('tbody tr code').first().isVisible()),
+  await behavior.innerText(),
+);
+expect(
+  'matriz do ATT&CK: as técnicas por tática, com a origem',
+  (await behavior.locator('.dl-behavior__matrix > div').allInnerTexts()).join('|').replace(/\s+/g, ' ') ===
+    'Persistence T1547.001 Registry Run Keys / Startup Folder Passa a iniciar junto com o Windows; Sigma: CurrentVersion Autorun Keys|Command and Control T1105 Ingress Tool Transfer Grava programas ou scripts no disco',
+  await behavior.locator('.dl-behavior__matrix').innerText(),
+);
+await behavior.screenshot({ path: `${OUT}/sandbox-comportamento.png` });
 const timeline = block.locator('details.dl-timeline');
 expect('linha do tempo recolhida, sem pedir nada antes de abrir', !(await timeline.evaluate((d) => d.open)) && !(state.timelineQueries ?? []).length);
 await timeline.locator('summary').click();
@@ -235,14 +269,14 @@ state.sandboxArtifacts['sb-e1-old'] = { status: 'EXPIRED', note: null, intervalS
 await page.goto(ORIGIN + '/entries/e1?tab=analise', { waitUntil: 'networkidle' });
 const history = page.locator('.dl-sandbox-history');
 await history.waitFor();
-const runSummary = (await history.locator('summary').innerText()).replace(/\s+/g, ' ');
+const runSummary = (await history.locator('summary').last().innerText()).replace(/\s+/g, ' ');
 expect(
   'execuções anteriores: só a outra, com quem abriu, a situação e a execução automática',
   (await history.locator('h4').innerText()) === 'Execuções anteriores (1)' && runSummary.includes('Bruno Lima') && runSummary.includes('amostra aberta automaticamente às'),
   runSummary,
 );
 expect('artefatos da anterior só ao abrir', (await history.locator('.dl-sandbox-artifacts').count()) === 0);
-await history.locator('summary').click();
+await history.locator('summary').last().click();
 await history.locator('.dl-sandbox-artifacts__shots li').first().waitFor();
 expect('a anterior mostra os próprios prints', (await history.locator('.dl-sandbox-artifacts__shots li').count()) === 3);
 await page.locator('.hpsm-section:has(.dl-sandbox-history)').screenshot({ path: `${OUT}/sandbox-historico.png` });
