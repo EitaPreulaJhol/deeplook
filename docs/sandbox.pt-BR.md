@@ -316,7 +316,10 @@ padrão). A caixa **"Executar a amostra automaticamente"** do diálogo
 Depois que o Windows sobe e o Sysmon está no ar, a API, pelo `qemu-guest-agent`, copia a amostra do
 CD para o `Downloads` do usuário logado, ejeta o CD e a abre **na sessão dele**, por uma tarefa
 agendada interativa: ela aparece no console e nos prints, como se o analista a tivesse aberto. A amostra é
-aberta pela associação do Windows; o `.ps1` roda pelo PowerShell e o `.msi` pelo `msiexec`. O painel
+aberta pela associação do Windows; o `.ps1` roda pelo PowerShell, o `.msi` pelo `msiexec` e a `.dll`
+pelo `rundll32`, na **função** escolhida no diálogo (o nome ou `#ordinal`; sem escolha, a primeira). O
+diálogo também aceita **argumentos** da linha de comando, para o programa que só age com `/install` ou
+com uma senha; com eles, o arquivo é aberto direto, e não pelo `explorer.exe`. O painel
 mostra o estado (aguardando, executada às HH:MM na sessão de quem, ou a falha com o motivo), e o
 histórico da amostra registra a execução e quem a pediu.
 
@@ -361,7 +364,7 @@ histórico da amostra registra a execução e quem a pediu.
 | GET | `/api/entries/:id/hex` | Bytes do arquivo (`offset`, `length` até 4 KB), em base64 (analistas) |
 | GET | `/api/entries/:id/hex/search` | Busca no arquivo inteiro (`q`, `kind=text\|bytes`): até 200 posições |
 | GET | `/api/entries/:id/sandbox` | Sessão ativa da amostra (usada no painel) |
-| POST | `/api/entries/:id/sandbox` | Abre o ambiente (analista); `{"autoRun":true}` executa a amostra sozinho, `minutes` (5 até `SANDBOX_TTL_MINUTES`) dá a duração e `{"capture":false}` desliga a captura de rede |
+| POST | `/api/entries/:id/sandbox` | Abre o ambiente (analista); `{"autoRun":true}` executa a amostra sozinho, com `args` e `dllExport` opcionais, `minutes` (5 até `SANDBOX_TTL_MINUTES`) dá a duração e `{"capture":false}` desliga a captura de rede |
 | GET | `/api/sandbox` | Lista ambientes (`?active=true`, `?scope=all` p/ admin) |
 | GET | `/api/sandbox/:id` | Detalhe + estado atual da VM (polling do painel) |
 | POST | `/api/sandbox/:id/extend` | Estende o prazo |

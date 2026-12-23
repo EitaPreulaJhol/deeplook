@@ -387,6 +387,13 @@ export const MESSAGES_EN: readonly (readonly [pt: string, en: string])[] = [
   ],
   ['Texto longo demais para a busca.', 'Text too long for the search.'],
   ['use até {0} minutos', 'use up to {0} minutes'],
+  ['use até 300 caracteres', 'use up to 300 characters'],
+  ['use até 200 caracteres', 'use up to 200 characters'],
+  [
+    'não use quebras de linha nem caracteres de controle',
+    'do not use line breaks or control characters',
+  ],
+  ['informe o nome da função ou #ordinal', 'enter the function name or #ordinal'],
   ['Só arquivos têm análise estática.', 'Only files have static analysis.'],
   ['Nao foi possivel ler o arquivo no armazenamento.', 'Could not read the file in storage.'],
   ['Não foi possível analisar este arquivo.', 'Could not analyze this file.'],

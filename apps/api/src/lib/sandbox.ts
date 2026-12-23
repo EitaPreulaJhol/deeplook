@@ -179,6 +179,8 @@ export async function createSession(
     minutes = env.SANDBOX_TTL_MINUTES,
     capture = true,
     memoryDump = false,
+    args,
+    dllExport,
     profile = env.QEMU_PROFILE,
   }: {
     autoRun?: boolean;
@@ -188,6 +190,9 @@ export async function createSession(
     capture?: boolean;
     /** Dump de memoria da amostra depois da execucao automatica (plans/novas-analises, item 3). */
     memoryDump?: boolean;
+    /** Argumentos da amostra e funcao da DLL, na execucao automatica. */
+    args?: string;
+    dllExport?: string;
     /** Perfil de hardware/template do clone (templates/<id>). */
     profile?: string;
   } = {},
@@ -238,6 +243,7 @@ export async function createSession(
       ...(autoRun ? { autoRun: 'PENDING' as const } : {}),
       ...(capture ? {} : { captureOff: true }),
       ...(autoRun && memoryDump && env.SANDBOX_MEMDUMP_MAX_MB > 0 ? { memoryDump: true } : {}),
+      ...(autoRun ? { autoRunArgs: args || null, autoRunExport: dllExport || null } : {}),
     },
   });
 

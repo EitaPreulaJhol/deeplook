@@ -51,6 +51,10 @@ export function runFacts(s: SandboxRunSummary): [string, string][] {
     ],
     [t('runBy'), s.session.analyst ?? '—'],
     [t('runAutoRun'), autoRun],
+    ...(s.session.autoRunExport
+      ? [[t('runExport'), s.session.autoRunExport] as [string, string]]
+      : []),
+    ...(s.session.autoRunArgs ? [[t('runArgs'), s.session.autoRunArgs] as [string, string]] : []),
     ['Sysmon', sysmon],
     [t('runShots'), String(s.screenshots)],
   ];

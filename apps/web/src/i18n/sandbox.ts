@@ -260,6 +260,18 @@ export const messages = {
     'Depois que o Windows subir e o Sysmon estiver no ar, a amostra roda sozinha na sessão do usuário da VM, e você a vê no console.',
     "After Windows starts and Sysmon is running, the sample runs on its own in the VM user's session, and you see it in the console.",
   ],
+  runArgs: ['Argumentos', 'Arguments'],
+  runExport: ['Função da DLL', 'DLL function'],
+  argsLabel: ['Argumentos da linha de comando (opcional)', 'Command-line arguments (optional)'],
+  argsHelp: [
+    'Alguns programas só agem com o argumento certo, como /install ou uma senha.',
+    'Some programs only act with the right argument, such as /install or a password.',
+  ],
+  dllExportLabel: ['Função da DLL (opcional)', 'DLL function (optional)'],
+  dllExportHelp: [
+    'O rundll32 carrega a DLL e chama esta função: o nome ou #número. Vazio: a primeira.',
+    'rundll32 loads the DLL and calls this function: its name or #number. Empty: the first one.',
+  ],
   autoRunPending: [
     'Execução automática: aguardando o Windows e o Sysmon…',
     'Automatic run: waiting for Windows and Sysmon…',

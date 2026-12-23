@@ -15,7 +15,8 @@ import { agentBusy, collectArtifacts, guestIsWindows, guestRun } from './sandbox
  * (LogonType Interactive, sem senha) leva a execucao para a sessao do usuario do console; e o
  * mesmo caminho validado contra o runner real (scripts/sandbox-real-check.mjs). A amostra e
  * copiada do CD para o Downloads do usuario, o CD e ejetado e o arquivo e aberto pela associacao do
- * Windows (o .ps1 pelo PowerShell e o .msi pelo msiexec: o padrao seria abrir num editor). Sem
+ * Windows (o .ps1 pelo PowerShell e o .msi pelo msiexec: o padrao seria abrir num editor; a .dll
+ * pelo rundll32). Sem
  * usuario logado, o pedido falha: a amostra nunca roda como SYSTEM/sessao 0.
  *
  * So Windows. Sem o Sysmon no template, roda depois de uma espera, e a tela avisa.
@@ -61,11 +62,44 @@ export function sysmonProbeCommand(): string[] {
   );
 }
 
+/** Como abrir a amostra, alem do padrao da extensao. */
+export interface LaunchHow {
+  /** Argumentos da linha de comando. */
+  args?: string | null;
+  /** Funcao exportada que o rundll32 chama (nome ou #ordinal). */
+  dllExport?: string | null;
+}
+
+/** Sem funcao escolhida, a primeira da DLL; carregar a DLL ja roda o DllMain. */
+const DLL_DEFAULT_EXPORT = '#1';
+
 /**
  * O que roda na sessao do usuario: acha a amostra no CD, copia para o Downloads do perfil,
  * ajusta os timestamps, ejeta a midia e abre o arquivo. Sai com 3 se a amostra nao estiver no CD.
  */
-export function launcherScript(fileName: string): string {
+export function launcherScript(fileName: string, how: LaunchHow = {}): string {
+  // Em Base64: o PowerShell aceita tambem as aspas tipograficas como fim de texto.
+  const text = (value: string) =>
+    `[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(value, 'utf8').toString('base64')}'))`;
+  const args = how.args?.trim();
+  const dll = how.dllExport?.trim() || (/\.dll$/i.test(fileName) ? DLL_DEFAULT_EXPORT : '');
+  const quoted = `'"' + $dst + '"'`;
+  const tail = args ? " + ' ' + $extra" : '';
+  const open = dll
+    ? [
+        `$export = ${text(dll)}`,
+        `Start-Process rundll32.exe -WorkingDirectory $dir -ArgumentList (${quoted} + ',' + $export${tail})`,
+      ]
+    : [
+        'switch ([IO.Path]::GetExtension($dst).ToLower()) {',
+        `  '.ps1' { Start-Process powershell.exe -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File ' + ${quoted}${tail}) }`,
+        `  '.msi' { Start-Process msiexec.exe -ArgumentList ('/i ' + ${quoted}${tail}) }`,
+        // O explorer nao repassa argumentos: com eles, o arquivo e aberto direto, pela associacao.
+        args
+          ? '  default { Start-Process -FilePath $dst -WorkingDirectory $dir -ArgumentList $extra }'
+          : `  default { Start-Process -FilePath 'explorer.exe' -ArgumentList (${quoted}) }`,
+        '}',
+      ];
   return [
     `$name = ${psQuote(fileName)}`,
     '$src = Get-PSDrive -PSProvider FileSystem | ForEach-Object { Join-Path $_.Root $name } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1',
@@ -79,11 +113,8 @@ export function launcherScript(fileName: string): string {
     '(Get-Item -LiteralPath $dst).LastWriteTime = $when',
     '$root = [IO.Path]::GetPathRoot($src)',
     "try { (New-Object -ComObject Shell.Application).Namespace(17).ParseName($root).InvokeVerb('Eject') } catch {}",
-    'switch ([IO.Path]::GetExtension($dst).ToLower()) {',
-    "  '.ps1' { Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('\"' + $dst + '\"') }",
-    "  '.msi' { Start-Process msiexec.exe -ArgumentList '/i', ('\"' + $dst + '\"') }",
-    "  default { Start-Process -FilePath 'explorer.exe' -ArgumentList ('\"' + $dst + '\"') }",
-    '}',
+    ...(args ? [`$extra = ${text(args)}`] : []),
+    ...open,
   ].join('\n');
 }
 
@@ -92,8 +123,8 @@ export function launcherScript(fileName: string): string {
  * dispara, espera o lancador terminar (ele so copia e abre; a amostra segue rodando) e apaga a
  * tarefa. Responde AUTORUN_OK|<usuario>, AUTORUN_SEM_AMOSTRA ou AUTORUN_FALHOU|<codigo>.
  */
-export function autoRunCommand(fileName: string): string[] {
-  const launcher = encode(launcherScript(fileName));
+export function autoRunCommand(fileName: string, how: LaunchHow = {}): string[] {
+  const launcher = encode(launcherScript(fileName, how));
   const args = `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ${launcher}`;
   return powershell(
     [
@@ -139,6 +170,8 @@ type Waiting = {
   startedAt: Date | null;
   createdAt: Date;
   memoryDump: boolean;
+  autoRunArgs: string | null;
+  autoRunExport: string | null;
   entry: { originalFilename: string | null };
 };
 
@@ -202,7 +235,7 @@ async function step(s: Waiting, now: number): Promise<void> {
     out = await guestRun(
       s.node,
       s.vmid,
-      autoRunCommand(sampleFileName(s.entry)),
+      autoRunCommand(sampleFileName(s.entry), { args: s.autoRunArgs, dllExport: s.autoRunExport }),
       'a execução da amostra',
       // Nunca repete o pedido: o agente pode te-lo recebido, e a amostra rodaria duas vezes.
       { retryStart: false },
@@ -281,6 +314,8 @@ export async function autoRunTick(now = Date.now()): Promise<void> {
         startedAt: true,
         createdAt: true,
         memoryDump: true,
+        autoRunArgs: true,
+        autoRunExport: true,
         entry: { select: { originalFilename: true } },
       },
     });

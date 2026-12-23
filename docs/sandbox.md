@@ -316,7 +316,10 @@ After Windows starts and Sysmon is running, the API, through the `qemu-guest-age
 sample from the CD to the logged-in user's `Downloads`, ejects the CD and opens it **in that user's
 session**, through an interactive scheduled task: it shows in the console and in the screenshots,
 as if the analyst had opened it. The sample is opened by its Windows association; `.ps1` runs through
-PowerShell and `.msi` through `msiexec`. The panel shows the state (waiting, run at HH:MM in whose
+PowerShell, `.msi` through `msiexec` and `.dll` through `rundll32`, calling the **function** picked in
+the dialog (its name or `#ordinal`; the first one if none is picked). The dialog also takes
+command-line **arguments**, for a program that only acts with `/install` or a password; with them, the
+file is opened directly instead of through `explorer.exe`. The panel shows the state (waiting, run at HH:MM in whose
 session, or the failure with the reason), and the sample history records the run and who asked for
 it.
 
@@ -362,7 +365,7 @@ it.
 | GET | `/api/entries/:id/hex` | File bytes (`offset`, `length` up to 4 KB), in base64 (analysts) |
 | GET | `/api/entries/:id/hex/search` | Search the whole file (`q`, `kind=text\|bytes`): up to 200 positions |
 | GET | `/api/entries/:id/sandbox` | Active session of the sample (used in the panel) |
-| POST | `/api/entries/:id/sandbox` | Opens the environment (analyst); `{"autoRun":true}` runs the sample by itself, `minutes` (5 up to `SANDBOX_TTL_MINUTES`) sets the duration and `{"capture":false}` turns network capture off |
+| POST | `/api/entries/:id/sandbox` | Opens the environment (analyst); `{"autoRun":true}` runs the sample by itself, with optional `args` and `dllExport`, `minutes` (5 up to `SANDBOX_TTL_MINUTES`) sets the duration and `{"capture":false}` turns network capture off |
 | GET | `/api/sandbox` | Lists environments (`?active=true`, `?scope=all` for admin) |
 | GET | `/api/sandbox/:id` | Details + current VM state (panel polling) |
 | POST | `/api/sandbox/:id/extend` | Extends the deadline |

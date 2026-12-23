@@ -16,6 +16,7 @@ import { recordEvent } from '../lib/events';
 import { attachMockVnc } from '../lib/mock-vnc';
 import { networkCaptureEnabled } from '../lib/network-capture';
 import { networkOwners, withOwners } from '../lib/network-owners';
+import type { PeInfo } from '../lib/pe-analysis';
 import { prisma } from '../lib/prisma';
 import { s3 } from '../lib/s3';
 import { sampleTree } from '../lib/sample-tree';
@@ -140,6 +141,20 @@ function localizeSession<T extends { autoRunError?: string | null }>(session: T,
     : session;
 }
 
+/** Funcoes exportadas que o dialogo sugere. */
+const DLL_EXPORTS_MAX = 200;
+
+/** As funcoes que a DLL exporta (o nome ou #ordinal); null se a amostra nao e uma DLL. */
+async function dllExportsOf(entryId: string): Promise<string[] | null> {
+  const entry = await prisma.entry.findUnique({
+    where: { id: entryId },
+    select: { originalFilename: true, staticInfo: true },
+  });
+  const symbols = (entry?.staticInfo as { pe?: PeInfo | null } | null)?.pe?.exports?.symbols ?? [];
+  if (!/\.dll$/i.test(entry?.originalFilename ?? '')) return null;
+  return symbols.slice(0, DLL_EXPORTS_MAX).map((s) => s.name ?? `#${s.ordinal}`);
+}
+
 /** Opcoes de inicio do ambiente (dialogo "Abrir ambiente isolado"; ajustes, item 5). */
 const LaunchBody = z.object({
   autoRun: z.boolean().optional(),
@@ -155,6 +170,20 @@ const LaunchBody = z.object({
   capture: z.boolean().optional(),
   /** Dump de memoria depois da execucao automatica (plans/novas-analises, item 3). */
   memoryDump: z.boolean().optional(),
+  /** Argumentos da amostra na execucao automatica (uma linha). */
+  args: z
+    .string()
+    .trim()
+    .max(300, 'use até 300 caracteres')
+    .regex(/^[^\p{Cc}]*$/u, 'não use quebras de linha nem caracteres de controle')
+    .optional(),
+  /** Funcao exportada da DLL: o nome ou #ordinal. */
+  dllExport: z
+    .string()
+    .trim()
+    .max(200, 'use até 200 caracteres')
+    .regex(/^(#\d{1,5}|[\w?@$.<>:~-]+)?$/, 'informe o nome da função ou #ordinal')
+    .optional(),
   /** Perfil de hardware/template construido no runner. */
   profile: z
     .string()
@@ -307,6 +336,8 @@ export async function sandboxRoutes(app: FastifyInstance) {
           select: { idsResult: true },
         })
       : [];
+    // DLL: as funcoes exportadas, para escolher qual o rundll32 chama. Null = nao e DLL.
+    const dllExports = isAnalyst(user) ? await dllExportsOf(id) : null;
     return reply.send({
       enabled: sandboxEnabled,
       consoleEnabled: env.SANDBOX_CONSOLE_ENABLED === 'true',
@@ -315,6 +346,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
       captureEnabled: networkCaptureEnabled(),
       // Dump de memoria depois da execucao automatica (plans/novas-analises, item 3).
       memoryDumpEnabled: memdumpEnabled(),
+      dllExports,
       session: session ? localizeSession(session, requestLang(req)) : null,
       sysmonIndicators: sysmonFound,
       networkIndicators: [
@@ -349,6 +381,8 @@ export async function sandboxRoutes(app: FastifyInstance) {
         autoRunUser: true,
         autoRunSysmon: true,
         autoRunError: true,
+        autoRunArgs: true,
+        autoRunExport: true,
         analyst: { select: { id: true, displayName: true } },
       },
     });
@@ -951,6 +985,8 @@ export async function sandboxRoutes(app: FastifyInstance) {
           autoRunAt: true,
           autoRunUser: true,
           autoRunSysmon: true,
+          autoRunArgs: true,
+          autoRunExport: true,
           analyst: { select: { displayName: true } },
         },
       }),
@@ -981,6 +1017,8 @@ export async function sandboxRoutes(app: FastifyInstance) {
         autoRunAt: row?.autoRunAt ?? null,
         autoRunUser: row?.autoRunUser ?? null,
         autoRunSysmon: row?.autoRunSysmon ?? null,
+        autoRunArgs: row?.autoRunArgs ?? null,
+        autoRunExport: row?.autoRunExport ?? null,
       },
       sample: { name, found: tree.size > 0, processes: tree.size },
       sysmon: sysmon

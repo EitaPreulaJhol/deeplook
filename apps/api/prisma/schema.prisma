@@ -465,6 +465,10 @@ model SandboxSession {
   /// O Sysmon estava no ar quando a amostra rodou.
   autoRunSysmon Boolean?
   autoRunError  String?
+  /// Argumentos da linha de comando da amostra, pedidos ao abrir.
+  autoRunArgs   String?
+  /// Funcao exportada da DLL que o rundll32 chama (nome ou #ordinal).
+  autoRunExport String?
 
   expiresAt DateTime
   startedAt DateTime?

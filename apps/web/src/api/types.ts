@@ -2064,6 +2064,8 @@ export interface SandboxRunSummary {
     autoRunAt: string | null;
     autoRunUser: string | null;
     autoRunSysmon: boolean | null;
+    autoRunArgs?: string | null;
+    autoRunExport?: string | null;
   };
   sample: { name: string; found: boolean; processes: number };
   sysmon: { available: boolean; reason: string | null; events: number | null } | null;

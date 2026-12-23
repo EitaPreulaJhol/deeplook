@@ -60,6 +60,9 @@ export interface LaunchOptions {
   memoryDump?: boolean;
   /** Perfil de hardware/template instalado no runner. */
   profile?: string;
+  /** Argumentos da linha de comando e funcao da DLL, na execucao automatica. */
+  args?: string;
+  dllExport?: string;
 }
 
 /** Resultado de abrir o ambiente: o aviso, quando houver (popup bloqueado ou erro da API). */
@@ -74,7 +77,7 @@ export function useOpenSandbox(entryId: string) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const open = async (
-    { autoRun = readAutoRun(), minutes, capture, profile }: LaunchOptions = {},
+    { autoRun = readAutoRun(), minutes, capture, profile, ...rest }: LaunchOptions = {},
     withConsole = true,
   ): Promise<OpenResult> => {
     // Dentro da propria janela do console, nao: abri-la pelo nome dela a recarregaria e cancelaria
@@ -82,7 +85,13 @@ export function useOpenSandbox(entryId: string) {
     const opened = withConsole ? openConsoleWindow(entryId) : true;
     setBusy(true);
     try {
-      await api.post(`/entries/${entryId}/sandbox`, { autoRun, minutes, capture, profile });
+      await api.post(`/entries/${entryId}/sandbox`, {
+        autoRun,
+        minutes,
+        capture,
+        profile,
+        ...rest,
+      });
       // Abrir entra no historico da amostra; o painel e o indicador da aba se atualizam.
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['sandbox', 'entry', entryId] }),

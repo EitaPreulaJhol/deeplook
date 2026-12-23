@@ -1,4 +1,4 @@
-import { Checkbox, Select, SelectItem } from '@carbon/react';
+import { Checkbox, Select, SelectItem, TextInput } from '@carbon/react';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 
 import { api } from '../api/client';
@@ -30,6 +30,7 @@ export function SandboxLaunchDialog({
   ttlMinutes,
   captureEnabled = false,
   memoryDumpEnabled = false,
+  dllExports = null,
 }: {
   entryId: string;
   sampleName: string;
@@ -39,6 +40,8 @@ export function SandboxLaunchDialog({
   captureEnabled?: boolean;
   /** O dump de memoria esta ligado no servidor (plans/novas-analises, item 3). */
   memoryDumpEnabled?: boolean;
+  /** Funcoes que a DLL exporta; null = a amostra nao e uma DLL. */
+  dllExports?: string[] | null;
   /** Abre a janela do console ao iniciar (false dentro da propria janela do console). */
   openConsole?: boolean;
   onClose: () => void;
@@ -52,6 +55,8 @@ export function SandboxLaunchDialog({
   const [minutes, setMinutes] = useState<number | undefined>(ttlMinutes);
   const [capture, setCapture] = useState(true);
   const [memoryDump, setMemoryDump] = useState(true);
+  const [args, setArgs] = useState('');
+  const [dllExport, setDllExport] = useState('');
   const [profiles, setProfiles] = useState<{ id: string; active: boolean }[]>([]);
   const [profile, setProfile] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -92,6 +97,8 @@ export function SandboxLaunchDialog({
         capture: captureEnabled ? capture : undefined,
         memoryDump: memoryDumpEnabled && autoRun ? memoryDump : undefined,
         profile,
+        args: autoRun && args.trim() ? args.trim() : undefined,
+        dllExport: autoRun && dllExports && dllExport.trim() ? dllExport.trim() : undefined,
       },
       openConsole,
     );
@@ -132,6 +139,42 @@ export function SandboxLaunchDialog({
                 saveAutoRun(checked);
               }}
             />
+            {autoRun && dllExports && (
+              <>
+                <TextInput
+                  id={`sandbox-export-${entryId}`}
+                  labelText={t('dllExportLabel')}
+                  helperText={t('dllExportHelp')}
+                  size="sm"
+                  maxLength={200}
+                  list={`sandbox-exports-${entryId}`}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={dllExport}
+                  disabled={opener.busy}
+                  onChange={(e) => setDllExport(e.target.value)}
+                />
+                <datalist id={`sandbox-exports-${entryId}`}>
+                  {dllExports.map((name) => (
+                    <option key={name} value={name} />
+                  ))}
+                </datalist>
+              </>
+            )}
+            {autoRun && (
+              <TextInput
+                id={`sandbox-args-${entryId}`}
+                labelText={t('argsLabel')}
+                helperText={t('argsHelp')}
+                size="sm"
+                maxLength={300}
+                autoComplete="off"
+                spellCheck={false}
+                value={args}
+                disabled={opener.busy}
+                onChange={(e) => setArgs(e.target.value)}
+              />
+            )}
             {memoryDumpEnabled && (
               <Checkbox
                 id={`sandbox-memdump-${entryId}`}

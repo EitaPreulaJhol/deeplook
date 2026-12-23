@@ -131,6 +131,7 @@ export function EntryDetailPage() {
         ttlMinutes?: number;
         captureEnabled?: boolean;
         memoryDumpEnabled?: boolean;
+        dllExports?: string[] | null;
         session: SandboxSession | null;
         sysmonIndicators?: string[];
         networkIndicators?: string[];
@@ -603,6 +604,7 @@ export function EntryDetailPage() {
           ttlMinutes={sandboxQuery.data?.ttlMinutes}
           captureEnabled={sandboxQuery.data?.captureEnabled}
           memoryDumpEnabled={sandboxQuery.data?.memoryDumpEnabled}
+          dllExports={sandboxQuery.data?.dllExports}
           onClose={() => setLaunchOpen(false)}
           onStarted={(result) => {
             changeTab('analise');

@@ -55,6 +55,7 @@ export function SandboxConsoleWindowPage() {
         ttlMinutes?: number;
         captureEnabled?: boolean;
         memoryDumpEnabled?: boolean;
+        dllExports?: string[] | null;
         session: SandboxSession | null;
       }>(`/entries/${entryId}/sandbox`),
     refetchInterval: (q) => (isSandboxWorking(q.state.data?.session?.status) ? 2000 : false),
@@ -149,6 +150,7 @@ export function SandboxConsoleWindowPage() {
             ttlMinutes={query.data?.ttlMinutes}
             captureEnabled={query.data?.captureEnabled}
             memoryDumpEnabled={query.data?.memoryDumpEnabled}
+            dllExports={query.data?.dllExports}
             onClose={() => setLaunchOpen(false)}
             onStarted={() => setError(null)}
           />

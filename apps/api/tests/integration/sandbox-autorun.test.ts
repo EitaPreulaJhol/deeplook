@@ -75,13 +75,28 @@ async function main() {
     method: 'POST',
     url: `/api/entries/${e0.id}/sandbox`,
     headers: { cookie },
-    payload: { autoRun: true },
+    payload: { autoRun: true, args: ' /install "a b" ', dllExport: '#2' },
   });
   ok(
     'abrir com a caixa marcada: execução automática pendente',
     asked.statusCode === 201 && asked.json().session.autoRun === 'PENDING',
     asked.json(),
   );
+  ok(
+    'argumentos e função da DLL guardados',
+    asked.json().session.autoRunArgs === '/install "a b"' &&
+      asked.json().session.autoRunExport === '#2',
+    asked.json(),
+  );
+  for (const bad of [{ args: 'a\nb' }, { args: 'a'.repeat(301) }, { dllExport: 'a,b' }]) {
+    const r = await app.inject({
+      method: 'POST',
+      url: `/api/entries/${e0.id}/sandbox`,
+      headers: { cookie },
+      payload: { autoRun: true, ...bad },
+    });
+    ok(`recusado: ${Object.keys(bad)[0]} inválido`, r.statusCode === 400, r.json());
+  }
   const e0b = await mkEntry('sem-pedido.exe');
   const plain = await app.inject({
     method: 'POST',
