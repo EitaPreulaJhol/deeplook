@@ -11,6 +11,7 @@ const fmtDate = (iso: string) => new Date(iso).toLocaleString(intlLocale());
 
 const CATEGORIES: { id: SandboxCompareCategory; label: Parameters<typeof t>[0] }[] = [
   { id: 'process', label: 'compareProcess' },
+  { id: 'injection', label: 'compareInjection' },
   { id: 'dns', label: 'compareDns' },
   { id: 'network', label: 'compareNetwork' },
   { id: 'file', label: 'compareFile' },

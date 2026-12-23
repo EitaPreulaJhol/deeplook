@@ -2395,7 +2395,7 @@ export async function setupMock(context, state) {
         const scope = params.get('scope') ?? (tl.sample.found ? 'sample' : 'all');
         const kinds = params.get('kinds')
           ? params.get('kinds').split(',')
-          : ['process', 'network', 'dns', 'file', 'registry'];
+          : ['process', 'injection', 'network', 'dns', 'file', 'registry'];
         const page = Number(params.get('page') || 1);
         const pageSize = 200;
         const matching = tl.events.filter(

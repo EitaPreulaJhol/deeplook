@@ -115,7 +115,7 @@ command line (the sample running, the PowerShell it opened).
   [QEMU guide](qemu.md)), each collection reads through the same agent
   the **new** events of the `Microsoft-Windows-Sysmon/Operational` channel (from the last one stored, up
   to 2000 per read and 20,000 per environment): processes (1), connections (3), files created (11),
-  registry (12 to 14) and DNS (22). That way the sample's late behavior does not fall outside the cap of
+  registry (12 to 14) and DNS (22), plus injection into other processes (8, 10 and 25). That way the sample's late behavior does not fall outside the cap of
   one read. The screen shows the **process tree**, the lists and the **run timeline**: processes,
   network, DNS, files and registry in a single sequence, with the environment markers (up, sample
   opened, screenshots, end). By default it shows only the sample and what it opened (the tree through
@@ -123,10 +123,21 @@ command line (the sample running, the PowerShell it opened).
   Windows noise. Times come in the API clock (the isolated VM does not sync its time). Domains and
   public IPs go into the report's suggested IOCs. Without Sysmon, or on a Linux guest, nothing changes,
   and the reason shows on screen.
+- **Processes linked to the sample:** the parent-child tree is not enough, because malware often steps
+  out of it. These also count as the sample's, each with the reason on screen:
+  - a process that **received a remote thread** from it (event 8), only from the injection onwards;
+  - whoever **runs a file it wrote** (event 11), no matter which process opened it;
+  - the **command it scheduled, registered as a service or asked WMI for** (`schtasks`, `sc`, `wmic`...),
+    when Windows opens it;
+  - what **WMI** (`WmiPrvSE.exe`) opens after it started, and the **Windows Installer** service that
+    handles an `.msi`.
+
+  This applies to the timeline, Sigma, the risk score, the search, the comparison and the memory dump.
+  It is a deduction from what Sysmon records: for WMI, for example, Sysmon does not say who asked.
 - **Previous runs:** every environment the sample had stays in the section, collapsed, with its own
   screenshots, processes, Sysmon, timeline and capture (running again does not hide the previous one).
 - **Compare runs:** with two or more runs, the **Compare runs** block shows, for two of them (the
-  current one is among the choices), what only one did and what both did: processes, DNS queries,
+  current one is among the choices), what only one did and what both did: processes, injection, DNS queries,
   network destinations, files created, registry, Sigma detections and Suricata alerts. Before
   comparing, the API removes what changes for no reason between runs: PIDs, GUIDs, the user's
   profile and SID (`HKU\S-1-5-21-…` becomes `HKCU`), `%TEMP%`/`%APPDATA%` and temporary names
@@ -249,6 +260,8 @@ covers the **sample processes**, inside the clone, through the same agent as Sys
 1. **Processes:** they come from the sample tree in Sysmon and are checked alive in the agent's
    list, by name and by parent process. Windows reuses PIDs: in the real test, a `conhost` that had
    belonged to the sample was already the agent's own console. `conhost.exe` is never dumped.
+   Processes it injected code into are dumped too, except the critical Windows ones (`lsass.exe`,
+   `csrss.exe`...).
 2. **Dump:** `MiniDumpWriteDump` with the full memory and the region information, compressed with
    gzip under `%TEMP%`.
 3. **Transfer:** the gzip is read in 768 KB chunks (Base64 in the agent output; at 2 MB the Windows

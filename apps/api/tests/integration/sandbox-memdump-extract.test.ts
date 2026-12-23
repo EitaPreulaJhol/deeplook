@@ -28,6 +28,7 @@ async function main() {
   const { collectArtifacts } = await import('../../src/lib/sandbox-artifacts');
   const { captureMemory, memdumpIdle, memdumpTick, memdumpTiming } =
     await import('../../src/lib/sandbox-memdump');
+  const { sysmonRow } = await import('../../src/lib/sysmon');
   const { syntheticMinidump } = await import('./minidump-fixture');
   await ensureBucket(3, 500);
   mockReset();
@@ -218,6 +219,40 @@ async function main() {
 
   await app.close();
   await prisma.$disconnect();
+  // ---- Processo injetado pela amostra: despejado tambem, mesmo sem evento 1 (nasceu antes do
+  // Sysmon); um processo critico do Windows, nunca.
+  const other = await prisma.sandboxSession.update({
+    where: { id: session.id },
+    data: { status: 'RUNNING' },
+    select: { id: true },
+  });
+  const thread = (rec: number, image: string, pid: string) =>
+    sysmonRow({
+      id: 8,
+      rec,
+      time: '2026-11-13T12:00:09.000Z',
+      data: {
+        SourceProcessGuid: '{a0000000-0000-0000-0000-000000004410}',
+        SourceImage: 'D:\\fatura.exe',
+        TargetProcessGuid: `{alvo-${pid}}`,
+        TargetProcessId: pid,
+        TargetImage: image,
+      },
+    });
+  await prisma.sandboxSysmonEvent.createMany({
+    data: [
+      thread(900, 'C:\\Windows\\explorer.exe', '3020'),
+      thread(901, 'C:\\Windows\\System32\\smss.exe', '612'),
+    ].map((row) => ({ sessionId: other.id, ...row })),
+  });
+  mockMemory.dumped = [];
+  await captureMemory(session.id);
+  ok(
+    'injetado: despejado logo depois da amostra; o processo crítico fica de fora',
+    JSON.stringify(mockMemory.dumped) === JSON.stringify([4410, 3020, 4512]),
+    mockMemory.dumped,
+  );
+
   console.log(fails ? `\n${fails} falha(s)` : '\nTudo certo');
   process.exit(fails ? 1 : 0);
 }

@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 
 import { api } from '../api/client';
 import type {
+  SandboxLinkedProcess,
   SandboxTimeline as Timeline,
   SandboxTimelineEvent,
   SandboxTimelineMarker,
@@ -14,9 +15,10 @@ import { intlLocale } from '../i18n';
 import { t } from '../i18n/sandbox';
 import { HpsmLoading } from './messages';
 
-const KINDS: TimelineKind[] = ['process', 'network', 'dns', 'file', 'registry'];
+const KINDS: TimelineKind[] = ['process', 'injection', 'network', 'dns', 'file', 'registry'];
 const KIND_LABEL = {
   process: 'kindProcess',
+  injection: 'kindInjection',
   network: 'kindNetwork',
   dns: 'kindDns',
   file: 'kindFile',
@@ -30,6 +32,14 @@ const MARKER_LABEL = {
   stopped: 'markerStopped',
 } as const;
 
+const LINKED_LABEL = {
+  injection: 'linkedInjection',
+  dropped: 'linkedDropped',
+  command: 'linkedCommand',
+  wmi: 'linkedWmi',
+  msi: 'linkedMsi',
+} as const;
+
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString(intlLocale());
 /** O nome do executavel, sem a pasta. */
 const base = (path: string | null) => (path ? (path.split(/[\\/]/).pop() ?? path) : '?');
@@ -40,6 +50,14 @@ function describe(e: SandboxTimelineEvent): string {
   switch (e.kind) {
     case 'process':
       return String(d.cmd ?? e.image ?? '');
+    case 'injection': {
+      if (d.type === 'tamper') return `${t('injTamper')}${d.info ? `: ${d.info}` : ''}`;
+      const pid = d.targetPid !== null ? ` (PID ${d.targetPid})` : '';
+      const target = `${d.targetImage ?? '?'}${pid}`;
+      return d.type === 'thread'
+        ? t('injThread', { target })
+        : `${t('injAccess', { target })}${d.access ? ` · ${d.access}` : ''}`;
+    }
     case 'network':
       return `${d.protocol ?? ''} ${d.host ?? d.ip ?? '?'}${d.port !== null ? `:${d.port}` : ''}`.trim();
     case 'dns':
@@ -87,6 +105,8 @@ function huntOf(e: SandboxTimelineEvent): { field: string; value: string } | nul
   switch (e.kind) {
     case 'process':
       return pick('process', e.image ? base(e.image) : null);
+    case 'injection':
+      return pick('process', d.targetImage);
     case 'network':
       return pick('network', d.host ?? d.ip);
     case 'dns':
@@ -96,6 +116,30 @@ function huntOf(e: SandboxTimelineEvent): { field: string; value: string } | nul
     case 'registry':
       return pick('registry', d.key);
   }
+}
+
+/** Os processos que nao descendem da amostra mas contam como dela, com o motivo de cada um. */
+function LinkedProcesses({ items }: { items: SandboxLinkedProcess[] }) {
+  if (!items.length) return null;
+  return (
+    <div className="dl-timeline__linked">
+      <strong>{t('linkedTitle', { n: items.length })}</strong>
+      <ul>
+        {items.map((p, i) => (
+          <li key={i}>
+            <time dateTime={p.time}>{fmtTime(p.time)}</time>{' '}
+            <span className="dl-mono" title={p.image ?? undefined}>
+              {base(p.image)}
+            </span>
+            {p.pid !== null && <span className="dl-hint-muted"> PID {p.pid}</span>}
+            {': '}
+            {t(LINKED_LABEL[p.via])}
+            {p.by && <span className="dl-hint-muted"> ({t('linkedBy', { by: base(p.by) })})</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 function EventRow({ event, showSample }: { event: SandboxTimelineEvent; showSample: boolean }) {
@@ -220,6 +264,7 @@ function TimelineBody({ sessionId, running }: { sessionId: string; running: bool
         </fieldset>
       </div>
       {note}
+      <LinkedProcesses items={data.sample.linked ?? []} />
       <div className="dl-timeline__head">
         <p className="dl-timeline__total" aria-live="polite">
           {t('timelineTotal', { n: data.total })}

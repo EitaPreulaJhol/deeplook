@@ -16,6 +16,7 @@ import { attachMockVnc } from '../lib/mock-vnc';
 import { networkCaptureEnabled } from '../lib/network-capture';
 import { prisma } from '../lib/prisma';
 import { s3 } from '../lib/s3';
+import { sampleTree } from '../lib/sample-tree';
 import {
   createSession,
   dispose,
@@ -47,11 +48,12 @@ import { activeSigmaCount, sigmaManifest } from '../lib/sigma-rules';
 import { reevaluateSigma, sigmaHitsView } from '../lib/sigma-store';
 import { suricataIndicators, type SuricataResult } from '../lib/suricata';
 import {
+  apiTime,
   describeEvent,
   entrySysmonIndicators,
   sampleRunLists,
   sampleStart,
-  sampleTree,
+  sysmonOffset,
   sysmonTimeline,
   sysmonTimelineAll,
   sysmonView,
@@ -176,6 +178,9 @@ const CompareQuery = z.object({
   /** sample: so a amostra e o que ela abriu (padrao); all: tudo. */
   scope: z.enum(['sample', 'all']).optional(),
 });
+
+/** Processos ligados a amostra por evidencia (sem ser por parentesco) na resposta. */
+const LINKED_MAX = 50;
 
 const TimelineQuery = z.object({
   /** sample: so a amostra e o que ela abriu; all: tudo (com o ruido do Windows). */
@@ -658,6 +663,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
       kinds: parsed.data.kinds as TimelineKind[],
       page: parsed.data.page,
     });
+    const offsetMs = await sysmonOffset(session.id);
     const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
     const markers = [
       { kind: 'started', time: iso(session.startedAt) },
@@ -671,7 +677,22 @@ export async function sandboxRoutes(app: FastifyInstance) {
       { kind: 'stopped', time: iso(session.stoppedAt) },
     ].filter((m) => m.time);
     return reply.send({
-      sample: { name, found: tree.size > 0, processes: tree.size },
+      sample: {
+        name,
+        found: tree.size > 0,
+        processes: tree.size,
+        // Ligados por injecao, tarefa, servico, WMI...: a tela diz por que contam como da amostra.
+        linked: tree
+          .linked()
+          .slice(0, LINKED_MAX)
+          .map(({ image, pid, via, by, at }) => ({
+            image,
+            pid,
+            via,
+            by,
+            time: apiTime(at, offsetMs),
+          })),
+      },
       scope,
       kinds: parsed.data.kinds,
       page: parsed.data.page,

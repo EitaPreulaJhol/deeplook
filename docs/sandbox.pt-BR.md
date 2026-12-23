@@ -116,7 +116,7 @@ com o processo pai e a linha de comando (a amostra rodando, o PowerShell que ela
   [guia do QEMU](qemu.pt-BR.md)), cada coleta lê pelo mesmo
   agente os eventos **novos** do canal `Microsoft-Windows-Sysmon/Operational` (a partir do último
   guardado, até 2000 por leitura e 20 000 por ambiente): processos (1), conexões (3), arquivos
-  criados (11), registro (12 a 14) e DNS (22). Assim o comportamento tardio da amostra não cai fora
+  criados (11), registro (12 a 14) e DNS (22), além da injeção em outros processos (8, 10 e 25). Assim o comportamento tardio da amostra não cai fora
   do teto de uma leitura. A tela mostra a **árvore de processos**, as listas e a **linha do tempo da
   execução**: processos, rede, DNS, arquivos e registro numa sequência só, com as marcas do ambiente
   (no ar, amostra aberta, prints, fim). Por padrão ela mostra só a amostra e o que ela abriu (a
@@ -124,10 +124,21 @@ com o processo pai e a linha de comando (a amostra rodando, o PowerShell que ela
   inclui o ruído do Windows. As horas saem no relógio da API (a VM isolada não sincroniza a hora).
   Os domínios e os IPs públicos entram nos IOCs sugeridos do relatório. Sem o Sysmon, ou num guest
   Linux, nada muda, e o motivo aparece na tela.
+- **Processos ligados à amostra:** a árvore de pai e filho não basta, porque malware costuma sair dela.
+  Também contam como da amostra, cada um com o motivo na tela:
+  - o processo que **recebeu uma thread remota** dela (evento 8), só a partir da injeção;
+  - quem **roda um arquivo que ela gravou** (evento 11), aberto por qualquer processo;
+  - o **comando que ela agendou, registrou como serviço ou pediu ao WMI** (`schtasks`, `sc`, `wmic`...),
+    quando o Windows o abre;
+  - o que o **WMI** (`WmiPrvSE.exe`) abre depois que ela começou, e o serviço do **Windows Installer**
+    que atende um `.msi`.
+
+  Vale para a linha do tempo, o Sigma, a pontuação de risco, a busca, a comparação e o dump de memória.
+  É uma dedução pelo que o Sysmon registra: no WMI, por exemplo, o Sysmon não diz quem pediu.
 - **Execuções anteriores:** cada ambiente que a amostra já teve fica na seção, recolhido, com os
   próprios prints, processos, Sysmon, linha do tempo e captura (rodar de novo não esconde a anterior).
 - **Comparar execuções:** com duas ou mais execuções, o bloco **Comparar execuções** mostra, para
-  duas delas (a atual entra na escolha), o que só uma fez e o que as duas fizeram: processos,
+  duas delas (a atual entra na escolha), o que só uma fez e o que as duas fizeram: processos, injeção,
   consultas DNS, destinos de rede, arquivos criados, registro, detecções Sigma e alertas do
   Suricata. Antes da comparação, a API tira o que muda à toa de uma execução para outra: PIDs,
   GUIDs, o perfil e o SID do usuário (`HKU\S-1-5-21-…` vira `HKCU`), `%TEMP%`/`%APPDATA%` e nomes
@@ -249,7 +260,8 @@ dump é dos **processos da amostra**, dentro do clone, pelo mesmo agente do Sysm
 
 1. **Processos:** saem da árvore da amostra no Sysmon e são conferidos vivos na lista do agente,
    pelo nome e pelo processo pai. O Windows reaproveita PIDs: no teste real, um `conhost` que tinha
-   sido da amostra já era o console do próprio agente. O `conhost.exe` nunca é despejado.
+   sido da amostra já era o console do próprio agente. O `conhost.exe` nunca é despejado. Os processos em que ela injetou
+   código também entram, menos os críticos do Windows (`lsass.exe`, `csrss.exe`...).
 2. **Dump:** `MiniDumpWriteDump` com a memória inteira e as informações das regiões, compactado com
    gzip em `%TEMP%`.
 3. **Transferência:** o gzip é lido em pedaços de 768 KB (Base64 na saída do agente; com 2 MB o

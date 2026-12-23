@@ -2,8 +2,9 @@ import { z } from 'zod';
 
 import { Prisma } from '../generated/prisma/client';
 import { prisma, type Tx } from './prisma';
+import { type SampleTree, sampleTree } from './sample-tree';
 import { sampleFileName } from './sandbox';
-import { apiTime, sampleTree, sysmonOffset, TIMELINE_KINDS } from './sysmon-store';
+import { apiTime, sysmonOffset, TIMELINE_KINDS } from './sysmon-store';
 
 /**
  * Busca nos eventos do Sysmon de todas as execucoes (plans/caca-e-formatos, item 2): quem rodou um
@@ -15,7 +16,7 @@ import { apiTime, sampleTree, sysmonOffset, TIMELINE_KINDS } from './sysmon-stor
 /** Campo -> chaves do EventData onde procurar. "any" procura em todas. */
 export const HUNT_FIELDS = {
   any: [],
-  process: ['Image', 'OriginalFileName', 'ParentImage'],
+  process: ['Image', 'OriginalFileName', 'ParentImage', 'SourceImage', 'TargetImage'],
   commandline: ['CommandLine', 'ParentCommandLine'],
   file: ['TargetFilename'],
   registry: ['TargetObject', 'Details'],
@@ -30,6 +31,7 @@ export type HuntField = keyof typeof HUNT_FIELDS;
 /** Grupos de evento (os da linha do tempo, mais carga de DLL e pipes). */
 const KIND_IDS: Record<string, number[]> = {
   process: [1],
+  injection: [8, 10, 25],
   network: [3],
   dns: [22],
   file: [11, 23, 26],
@@ -183,12 +185,10 @@ type EventRow = {
 };
 
 /** Os eventos que casam numa execucao (com a arvore da amostra, quando o escopo pede). */
-function sessionCond(q: HuntQuery, sessionId: string, tree: Set<string> | null): Prisma.Sql {
+function sessionCond(q: HuntQuery, sessionId: string, tree: SampleTree | null): Prisma.Sql {
   const parts = [Prisma.sql`e."sessionId" = ${sessionId}`, baseCond(q)];
   if (tree) {
-    parts.push(
-      tree.size ? Prisma.sql`e."processGuid" IN (${Prisma.join([...tree])})` : Prisma.sql`FALSE`,
-    );
+    parts.push(tree.sql());
   }
   return Prisma.join(parts, ' AND ');
 }
@@ -202,6 +202,7 @@ const SUMMARY_KEYS = [
   'DestinationIp',
   'ImageLoaded',
   'PipeName',
+  'TargetImage',
 ];
 /** O que aconteceu, numa linha (a lista mostra; o evento inteiro vem junto). */
 export const summaryOf = (d: Record<string, string | null>) => {
@@ -213,14 +214,14 @@ export const summaryOf = (d: Record<string, string | null>) => {
   return null;
 };
 
-function eventView(row: EventRow, offsetMs: number, tree: Set<string>) {
+function eventView(row: EventRow, offsetMs: number, tree: SampleTree) {
   const pid = Number(row.data.ProcessId ?? row.data.SourceProcessId);
   return {
     time: apiTime(row.time, offsetMs),
     eventId: row.eventId,
     image: row.image,
     pid: Number.isInteger(pid) ? pid : null,
-    sample: Boolean(row.processGuid && tree.has(row.processGuid)),
+    sample: tree.has(row.processGuid, row.time),
     summary: summaryOf(row.data),
     data: row.data,
   };

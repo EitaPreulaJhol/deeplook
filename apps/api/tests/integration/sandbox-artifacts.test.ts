@@ -18,6 +18,7 @@ async function main() {
   const { ensureBucket, s3 } = await import('../../src/lib/s3');
   const { HeadObjectCommand } = await import('@aws-sdk/client-s3');
   const { control } = await import('../../src/lib/sandbox-control');
+  const { sysmonRow } = await import('../../src/lib/sysmon');
   const { mockAgentBusy, mockSysmon, mockReset } = await import('../../src/lib/sandbox-mock');
   const { artifactKeysOf, collectArtifacts, collectRunning } =
     await import('../../src/lib/sandbox-artifacts');
@@ -286,6 +287,97 @@ async function main() {
       (await timeline('?scope=metade')).statusCode === 400 &&
       (await timeline('', cUser)).statusCode === 403,
   );
+  // ---- 1d-bis. Processos ligados a amostra sem parentesco (lib/sample-tree.ts): o explorer que
+  // recebe uma thread remota conta a partir dela, e quem roda o arquivo gravado pela amostra, desde
+  // o inicio. A coluna do processo sai do SourceProcessGuid do evento 8. (Outra sessao, so no banco.)
+  const linkedRun = await prisma.sandboxSession.create({
+    data: {
+      entryId: entry.id,
+      analystId: session.analystId,
+      node: 'control',
+      name: 'dl-ligados',
+      status: 'STOPPED',
+      expiresAt: new Date(),
+      stoppedAt: new Date(),
+      createdAt: new Date(0),
+    },
+  });
+  const EXP = 'C:\\Windows\\explorer.exe';
+  const D = 'D:\\fatura.exe';
+  const UPD = 'C:\\ProgramData\\upd.exe';
+  const raw: [number, number, Record<string, string>][] = [
+    [1, 1, { ProcessGuid: 'e', Image: EXP, CommandLine: EXP, ProcessId: '3020' }],
+    [2, 22, { ProcessGuid: 'e', Image: EXP, QueryName: 'antes.example' }],
+    [3, 1, { ProcessGuid: 'a', ParentProcessGuid: 'e', Image: D, CommandLine: D, ProcessId: '9' }],
+    [
+      4,
+      8,
+      {
+        SourceProcessGuid: 'a',
+        SourceImage: D,
+        SourceProcessId: '9',
+        TargetProcessGuid: 'e',
+        TargetImage: EXP,
+        TargetProcessId: '3020',
+      },
+    ],
+    [5, 22, { ProcessGuid: 'e', Image: EXP, QueryName: 'depois.example' }],
+    [6, 11, { ProcessGuid: 'a', Image: D, TargetFilename: UPD }],
+    [
+      7,
+      1,
+      {
+        ProcessGuid: 'u',
+        ParentProcessGuid: 's',
+        ParentImage: 'C:\\Windows\\System32\\svchost.exe',
+        Image: UPD,
+        CommandLine: UPD,
+        ProcessId: '77',
+      },
+    ],
+  ];
+  await prisma.sandboxSysmonEvent.createMany({
+    data: raw.map(([rec, id, data]) => ({
+      sessionId: linkedRun.id,
+      ...sysmonRow({ id, rec, time: `2026-11-13T12:00:0${rec}.000Z`, data }),
+    })),
+  });
+  const linkedTl = (await get(`/api/sandbox/${linkedRun.id}/timeline`, cAna)).json();
+  ok(
+    'ligados à amostra: o injetado a partir da thread remota, e quem roda o arquivo gravado',
+    linkedTl.events
+      .map((e: { kind: string; detail: { query?: string } }) => e.detail.query ?? e.kind)
+      .join() === 'process,injection,depois.example,file,process' &&
+      linkedTl.sample.linked
+        .map((l: { via: string; pid: number }) => `${l.via}:${l.pid}`)
+        .join() === 'injection:3020,dropped:77',
+    linkedTl,
+  );
+  ok(
+    'injeção na linha do tempo: o processo de origem e o alvo',
+    linkedTl.events[1].image === D &&
+      linkedTl.events[1].pid === 9 &&
+      linkedTl.events[1].detail.type === 'thread' &&
+      linkedTl.events[1].detail.targetImage === EXP,
+    linkedTl.events[1],
+  );
+  const linkedHunt = (
+    await get('/api/sandbox/hunt?field=dns&op=contains&value=.example&scope=sample&kind=dns', cAna)
+  ).json();
+  const huntRun = linkedHunt.runs.find((r: { sessionId: string }) => r.sessionId === linkedRun.id);
+  ok(
+    'busca só nos da amostra: a consulta do explorer antes da injeção não conta',
+    huntRun?.matched === 1 && huntRun.first[0].summary === 'depois.example',
+    linkedHunt,
+  );
+  const linkedSum = (await get(`/api/sandbox/${linkedRun.id}/summary`, cAna)).json();
+  ok(
+    'resumo da execução: a injeção',
+    linkedSum.injections?.length === 1 && linkedSum.injections[0].target === EXP,
+    linkedSum.injections,
+  );
+  await prisma.sandboxSession.delete({ where: { id: linkedRun.id } });
+
   // Historico de execucoes (fase 1): todas as sessoes da amostra, a mais recente primeiro.
   const runs = await get(`/api/entries/${entry.id}/sandbox/sessions`, cAna);
   const runList = runs.json().sessions ?? [];

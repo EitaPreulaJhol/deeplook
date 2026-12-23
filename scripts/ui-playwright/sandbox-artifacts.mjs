@@ -71,7 +71,12 @@ const at = (min, sec) => new Date(Date.UTC(2026, 10, 12, 15, min, sec)).toISOStr
 const ev = (min, sec, kind, image, pid, sample, detail) => ({ time: at(min, sec), kind, image, pid, sample, detail });
 state.sandboxTimelines = {
   'sb-e1': {
-    sample: { name: 'fatura.exe', found: true, processes: 2 },
+    sample: {
+      name: 'fatura.exe',
+      found: true,
+      processes: 2,
+      linked: [{ image: 'C:\\Windows\\explorer.exe', pid: 3020, via: 'injection', by: 'D:\\fatura.exe', time: at(1, 40) }],
+    },
     events: [
       ev(1, 0, 'process', 'D:\\fatura.exe', 4410, true, { cmd: '"D:\\fatura.exe" /silent', parentImage: 'C:\\Windows\\explorer.exe', ppid: 3020, user: null }),
       ev(1, 30, 'process', 'C:\\Windows\\System32\\svchost.exe', 900, false, { cmd: 'svchost.exe -k netsvcs', parentImage: null, ppid: 600, user: null }),
@@ -139,7 +144,7 @@ const tlRows = async () => (await tlItems.allInnerTexts()).map((r) => r.replace(
 let tl = await tlRows();
 expect(
   'só a amostra por padrão: 6 eventos e as 4 marcas intercaladas, sem o svchost',
-  (await timeline.getByLabel('Só a amostra e o que ela abriu').isChecked()) &&
+  (await timeline.getByLabel('Só a amostra e o que ela abriu ou injetou').isChecked()) &&
     tl.length === 10 &&
     tl[0].endsWith('Ambiente no ar') &&
     tl[1].endsWith('Amostra aberta pela execução automática') &&
@@ -164,13 +169,13 @@ expect(
 );
 await timeline.getByLabel('processo').uncheck({ force: true });
 await page.waitForFunction(() => document.querySelectorAll('details.dl-timeline .dl-timeline__list > li').length === 9);
-expect('filtro por tipo vai ao servidor', state.timelineQueries.at(-1).includes('kinds=network%2Cdns%2Cfile%2Cregistry'), state.timelineQueries.at(-1));
+expect('filtro por tipo vai ao servidor', state.timelineQueries.at(-1).includes('kinds=injection%2Cnetwork%2Cdns%2Cfile%2Cregistry'), state.timelineQueries.at(-1));
 // Exportacao (plans/ajustes-usabilidade, item 6): os filtros da tela, sem a pagina.
 const exportLinks = await timeline.locator('.dl-timeline__head a').evaluateAll((as) => as.map((a) => `${a.textContent}=${a.getAttribute('href')}`));
 expect(
   'exportar CSV e JSON com o escopo e os tipos da tela',
   exportLinks.join(' | ') ===
-    'Exportar CSV=/api/sandbox/sb-e1/timeline/export?scope=all&kinds=network%2Cdns%2Cfile%2Cregistry&format=csv | Exportar JSON=/api/sandbox/sb-e1/timeline/export?scope=all&kinds=network%2Cdns%2Cfile%2Cregistry&format=json',
+    'Exportar CSV=/api/sandbox/sb-e1/timeline/export?scope=all&kinds=injection%2Cnetwork%2Cdns%2Cfile%2Cregistry&format=csv | Exportar JSON=/api/sandbox/sb-e1/timeline/export?scope=all&kinds=injection%2Cnetwork%2Cdns%2Cfile%2Cregistry&format=json',
   exportLinks.join(' | '),
 );
 await timeline.screenshot({ path: `${OUT}/sandbox-linha-do-tempo.png` });

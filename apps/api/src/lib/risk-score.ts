@@ -6,8 +6,8 @@ import type { Lang } from './error-language';
 import { channelsOf } from './exfil-store';
 import { prisma } from './prisma';
 import { SERVICE_NAMES, type ServiceId } from './reputation';
+import { type SampleTree, sampleTree } from './sample-tree';
 import { sampleFileName } from './sandbox';
-import { sampleTree } from './sysmon-store';
 import { type Facts, loadFacts } from './triage-rules';
 
 /**
@@ -613,10 +613,11 @@ export async function sampleSigmaHits(
       title: true,
       level: true,
       techniques: true,
+      lastAt: true,
       session: { select: { entry: { select: { originalFilename: true } } } },
     },
   });
-  const trees = new Map<string, Set<string>>();
+  const trees = new Map<string, SampleTree>();
   const out: { title: string; level: string; techniques: string[] }[] = [];
   for (const h of hits) {
     let tree = trees.get(h.sessionId);
@@ -627,7 +628,7 @@ export async function sampleSigmaHits(
       );
       trees.set(h.sessionId, tree);
     }
-    if (h.processGuid && tree.has(h.processGuid)) {
+    if (tree.has(h.processGuid, h.lastAt)) {
       out.push({ title: h.title, level: h.level, techniques: h.techniques });
     }
   }

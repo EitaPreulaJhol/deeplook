@@ -1,6 +1,7 @@
 import { localizeText } from './data-language';
 import type { Lang } from './error-language';
 import { prisma } from './prisma';
+import type { SampleTree } from './sample-tree';
 import type { SysmonStatus } from './sandbox-artifacts';
 import { MAX_ITEMS, summarizeSysmon, sysmonIndicators, type SysmonSummary } from './sysmon';
 
@@ -104,10 +105,19 @@ export async function entrySysmonIndicators(entryId: string): Promise<string[]> 
 
 // ------------------------------------------------------------ linha do tempo (fase 3)
 
-export const TIMELINE_KINDS = ['process', 'network', 'dns', 'file', 'registry'] as const;
+export const TIMELINE_KINDS = [
+  'process',
+  'injection',
+  'network',
+  'dns',
+  'file',
+  'registry',
+] as const;
 export type TimelineKind = (typeof TIMELINE_KINDS)[number];
 const KIND_IDS: Record<TimelineKind, number[]> = {
   process: [1],
+  // Thread remota, acesso a memoria de outro processo e adulteracao (hollowing).
+  injection: [8, 10, 25],
   network: [3],
   dns: [22],
   file: [11],
@@ -118,37 +128,6 @@ const kindOf = (eventId: number): TimelineKind =>
 
 /** Eventos por pagina da linha do tempo. */
 export const TIMELINE_PAGE = 200;
-
-/**
- * Os processos da amostra: os que tem o nome do arquivo dela na imagem ou na linha de comando (o
- * executavel copiado para %TEMP%\deeplook, o powershell -File de um .ps1) e todos os descendentes,
- * pelo ParentProcessGuid do Sysmon (o PID o Windows reaproveita; o GUID, nao).
- */
-export async function sampleTree(sessionId: string, sampleName: string): Promise<Set<string>> {
-  const procs = await prisma.sandboxSysmonEvent.findMany({
-    where: { sessionId, eventId: 1, processGuid: { not: null } },
-    orderBy: { time: 'asc' },
-    select: { processGuid: true, parentGuid: true, data: true },
-  });
-  const needle = sampleName.toLowerCase();
-  const tree = new Set<string>();
-  for (const p of procs) {
-    const d = p.data as Record<string, string | null>;
-    const hay = `${d.Image ?? ''}\n${d.CommandLine ?? ''}`.toLowerCase();
-    if (needle && hay.includes(needle)) tree.add(p.processGuid!);
-  }
-  // Ate parar de crescer: um filho guardado antes do pai (a mesma hora) tambem entra.
-  for (let grew = tree.size > 0; grew;) {
-    grew = false;
-    for (const p of procs) {
-      if (p.parentGuid && tree.has(p.parentGuid) && !tree.has(p.processGuid!)) {
-        tree.add(p.processGuid!);
-        grew = true;
-      }
-    }
-  }
-  return tree;
-}
 
 export interface TimelineEvent {
   /** Hora no relogio da API (ISO). */
@@ -176,6 +155,15 @@ function detailOf(eventId: number, d: Record<string, unknown>): TimelineEvent['d
         parentImage: str(d.ParentImage),
         ppid: num(d.ParentProcessId),
         user: str(d.User),
+      };
+    case 'injection':
+      return {
+        type: { 8: 'thread', 10: 'access', 25: 'tamper' }[eventId] ?? null,
+        targetImage: str(d.TargetImage),
+        targetPid: num(d.TargetProcessId),
+        // Evento 10: os direitos pedidos sobre o outro processo; 25: o que mudou na imagem.
+        access: str(d.GrantedAccess),
+        info: str(d.Type) ?? str(d.StartFunction),
       };
     case 'network':
       return {
@@ -208,13 +196,13 @@ export async function sysmonTimeline(
     sampleOnly,
     kinds,
     page,
-  }: { tree: Set<string>; sampleOnly: boolean; kinds: TimelineKind[]; page: number },
+  }: { tree: SampleTree; sampleOnly: boolean; kinds: TimelineKind[]; page: number },
 ): Promise<{ total: number; events: TimelineEvent[]; next: string | null }> {
   const offsetMs = await sysmonOffset(sessionId);
   const where = {
     sessionId,
     eventId: { in: kinds.flatMap((k) => KIND_IDS[k]) },
-    ...(sampleOnly && { processGuid: { in: [...tree] } }),
+    ...(sampleOnly && tree.where()),
   };
   const [total, rows] = await Promise.all([
     prisma.sandboxSysmonEvent.count({ where }),
@@ -238,8 +226,8 @@ export async function sysmonTimeline(
         time: apiTime(r.time, offsetMs),
         kind: kindOf(r.eventId),
         image: r.image,
-        pid: num(d.ProcessId),
-        sample: Boolean(r.processGuid && tree.has(r.processGuid)),
+        pid: num(d.ProcessId ?? d.SourceProcessId),
+        sample: tree.has(r.processGuid, r.time),
         detail: detailOf(r.eventId, d),
       };
     }),
@@ -247,10 +235,10 @@ export async function sysmonTimeline(
 }
 
 /** Quando o primeiro processo da amostra apareceu no Sysmon (relogio da API), ou null. */
-export async function sampleStart(sessionId: string, tree: Set<string>): Promise<string | null> {
+export async function sampleStart(sessionId: string, tree: SampleTree): Promise<string | null> {
   if (!tree.size) return null;
   const first = await prisma.sandboxSysmonEvent.findFirst({
-    where: { sessionId, eventId: 1, processGuid: { in: [...tree] } },
+    where: { sessionId, eventId: 1, ...tree.where() },
     orderBy: { time: 'asc' },
     select: { time: true },
   });
@@ -265,6 +253,11 @@ export function describeEvent(e: TimelineEvent): string {
   switch (e.kind) {
     case 'process':
       return String(d.cmd ?? e.image ?? '');
+    case 'injection':
+      if (d.type === 'tamper') return `process tampering${d.info ? `: ${d.info}` : ''}`;
+      return `${d.type === 'thread' ? 'remote thread' : 'process access'} -> ${d.targetImage ?? '?'}${
+        d.targetPid !== null ? ` (PID ${d.targetPid})` : ''
+      }${d.access ? ` ${d.access}` : ''}`;
     case 'network':
       return `${d.protocol ?? ''} ${d.host ?? d.ip ?? '?'}${d.port !== null ? `:${d.port}` : ''}`.trim();
     case 'dns':
@@ -281,7 +274,7 @@ export function describeEvent(e: TimelineEvent): string {
 /** Todos os eventos da linha do tempo com os filtros (exportacao), ate o teto do ambiente. */
 export async function sysmonTimelineAll(
   sessionId: string,
-  opts: { tree: Set<string>; sampleOnly: boolean; kinds: TimelineKind[] },
+  opts: { tree: SampleTree; sampleOnly: boolean; kinds: TimelineKind[] },
 ): Promise<TimelineEvent[]> {
   const all: TimelineEvent[] = [];
   for (let page = 1; ; page++) {
@@ -306,6 +299,8 @@ export interface RunSummaryLists {
   network: { destination: string; protocol: string | null }[];
   files: string[];
   registry: { key: string; action: string | null; details: string | null }[];
+  /** Codigo injetado em outros processos (thread remota) e imagens adulteradas. */
+  injections: { type: string; image: string | null; target: string | null }[];
 }
 
 /**
@@ -314,9 +309,16 @@ export interface RunSummaryLists {
  */
 export async function sampleRunLists(
   sessionId: string,
-  tree: Set<string>,
+  tree: SampleTree,
 ): Promise<RunSummaryLists> {
-  const lists: RunSummaryLists = { processes: [], dns: [], network: [], files: [], registry: [] };
+  const lists: RunSummaryLists = {
+    processes: [],
+    dns: [],
+    network: [],
+    files: [],
+    registry: [],
+    injections: [],
+  };
   if (!tree.size) return lists;
   const events = await sysmonTimelineAll(sessionId, {
     tree,
@@ -335,6 +337,11 @@ export async function sampleRunLists(
         ppid: typeof d.ppid === 'number' ? d.ppid : null,
         cmd: (d.cmd as string | null) ?? null,
       });
+    } else if (e.kind === 'injection' && d.type !== 'access') {
+      const target = (d.targetImage as string | null) ?? null;
+      if (lists.injections.length < SUMMARY_ITEMS && once(`inj:${d.type}:${e.image}:${target}`)) {
+        lists.injections.push({ type: String(d.type), image: e.image, target });
+      }
     } else if (e.kind === 'dns' && d.query && lists.dns.length < SUMMARY_ITEMS) {
       if (once(`dns:${d.query}`)) {
         lists.dns.push({ query: String(d.query), results: (d.results as string | null) ?? null });

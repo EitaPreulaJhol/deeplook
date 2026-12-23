@@ -1941,7 +1941,7 @@ export interface SandboxSession {
 }
 
 /** Tipos de evento da linha do tempo de uma execucao (plans/sandbox-execucoes, fase 3). */
-export type TimelineKind = 'process' | 'network' | 'dns' | 'file' | 'registry';
+export type TimelineKind = 'process' | 'injection' | 'network' | 'dns' | 'file' | 'registry';
 
 export interface SandboxTimelineEvent {
   /** Hora no relogio da API (ISO). */
@@ -1961,9 +1961,24 @@ export interface SandboxTimelineMarker {
   id?: string;
 }
 
+export interface SandboxLinkedProcess {
+  image: string | null;
+  pid: number | null;
+  via: 'injection' | 'dropped' | 'command' | 'wmi' | 'msi';
+  /** O processo da amostra que o ligou. */
+  by: string | null;
+  time: string;
+}
+
 /** GET /api/sandbox/:id/timeline. */
 export interface SandboxTimeline {
-  sample: { name: string; found: boolean; processes: number };
+  sample: {
+    name: string;
+    found: boolean;
+    processes: number;
+    /** Processos ligados a amostra sem ser por parentesco, e por que. */
+    linked?: SandboxLinkedProcess[];
+  };
   scope: 'sample' | 'all';
   kinds: TimelineKind[];
   page: number;
@@ -2002,6 +2017,8 @@ export interface SandboxRunSummary {
   network: { destination: string; protocol: string | null }[];
   files: string[];
   registry: { key: string; action: string | null; details: string | null }[];
+  /** Thread remota e imagem adulterada (sem os simples acessos a processo). */
+  injections?: { type: string; image: string | null; target: string | null }[];
   appeared: { pid: number; ppid: number | null; name: string; cmd: string | null }[];
   screenshots: number;
 }
@@ -2054,7 +2071,7 @@ export interface SandboxMemory {
 
 /** GET /api/sandbox/:a/compare/:b (plans/novas-analises, item 8). */
 export type SandboxCompareCategory =
-  'process' | 'dns' | 'network' | 'file' | 'registry' | 'sigma' | 'ids';
+  'process' | 'injection' | 'dns' | 'network' | 'file' | 'registry' | 'sigma' | 'ids';
 
 export interface SandboxCompare {
   a: { id: string; startedAt: string; stoppedAt: string | null };

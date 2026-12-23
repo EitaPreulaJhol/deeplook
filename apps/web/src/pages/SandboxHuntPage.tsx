@@ -27,6 +27,7 @@ const OPS = ['contains', 'equals', 'starts', 'ends', 'regex'] as const;
 const KINDS = [
   'all',
   'process',
+  'injection',
   'network',
   'dns',
   'file',
@@ -58,6 +59,7 @@ const OP_LABEL = {
 const KIND_LABEL = {
   all: 'huntKindAll',
   process: 'kindProcess',
+  injection: 'kindInjection',
   network: 'kindNetwork',
   dns: 'kindDns',
   file: 'kindFile',

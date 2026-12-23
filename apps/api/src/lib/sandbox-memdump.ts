@@ -12,9 +12,9 @@ import { CANCELLED_REASON, isQueuePaused, registerQueueWaker, startJob } from '.
 import { log, reason } from './log';
 import { prisma } from './prisma';
 import { s3 } from './s3';
+import { baseName, sampleTree } from './sample-tree';
 import { sampleFileName } from './sandbox';
 import { agentBusy, guestProcesses, guestRun } from './sandbox-artifacts';
-import { sampleTree } from './sysmon-store';
 
 /**
  * Dump de memoria dos processos da amostra no sandbox (plans/novas-analises, item 3).
@@ -173,11 +173,21 @@ export function parseDumpLine(
 
 /** Nunca despejados: o console (pode ser o do proprio agente, com o PID reaproveitado). */
 const SKIP = new Set(['conhost.exe']);
+/** Injetados que nao sao despejados: parar um processo critico do Windows derruba a VM. */
+const CRITICAL = new Set([
+  'csrss.exe',
+  'lsass.exe',
+  'services.exe',
+  'smss.exe',
+  'wininit.exe',
+  'winlogon.exe',
+]);
 
 /**
  * Os processos da amostra vivos agora: pela arvore do Sysmon, conferidos na lista do agente pelo
  * nome e pelo pai (o Windows reaproveita PIDs: no teste real, o PID de um conhost da amostra ja era
- * o console do proprio agente, e o dump dele derrubou o qemu-ga). O da amostra vem primeiro.
+ * o console do proprio agente, e o dump dele derrubou o qemu-ga). O da amostra vem primeiro, e
+ * depois os injetados por ela.
  */
 async function targets(
   session: { id: string; node: string; vmid: number },
@@ -185,13 +195,22 @@ async function targets(
 ): Promise<{ pid: number; image: string | null; processGuid: string | null }[]> {
   const live = await guestProcesses(session.node, session.vmid, true);
   const alive = new Map(live.map((p) => [p.pid, { name: p.name.toLowerCase(), ppid: p.ppid }]));
-  const base = (path: string | null) => (path?.split(/[\\/]/).pop() ?? '').toLowerCase();
   const tree = await sampleTree(session.id, sampleName);
-  const found: { pid: number; image: string | null; processGuid: string | null; own: boolean }[] =
+  const found: { pid: number; image: string | null; processGuid: string | null; rank: number }[] =
     [];
+  // Os que receberam codigo da amostra (injecao): e neles que a carga desempacotada costuma estar.
+  // Podem ter nascido antes do Sysmon, sem evento 1: o PID e a imagem vem da propria injecao.
+  for (const [processGuid, m] of tree.members) {
+    const name = baseName(m.image);
+    if (m.via !== 'injection' || m.pid === null || CRITICAL.has(name) || SKIP.has(name)) continue;
+    if (alive.get(m.pid)?.name === name) {
+      found.push({ pid: m.pid, image: m.image, processGuid, rank: 1 });
+    }
+  }
   if (tree.size) {
+    const own = tree.guids().filter((g) => tree.members.get(g)?.via !== 'injection');
     const rows = await prisma.sandboxSysmonEvent.findMany({
-      where: { sessionId: session.id, eventId: 1, processGuid: { in: [...tree] } },
+      where: { sessionId: session.id, eventId: 1, processGuid: { in: own } },
       orderBy: { time: 'asc' },
       select: { image: true, processGuid: true, data: true },
     });
@@ -200,7 +219,7 @@ async function targets(
       const pid = Number(d.ProcessId);
       const parent = Number(d.ParentProcessId);
       const now = alive.get(pid);
-      const name = base(r.image);
+      const name = baseName(r.image);
       if (!Number.isInteger(pid) || !now || now.name !== name || SKIP.has(name)) continue;
       // O mesmo pai que o Sysmon viu (quando os dois dizem).
       if (Number.isInteger(parent) && now.ppid !== null && now.ppid !== parent) continue;
@@ -208,19 +227,19 @@ async function targets(
         pid,
         image: r.image,
         processGuid: r.processGuid,
-        own: name === sampleName.toLowerCase(),
+        rank: name === sampleName.toLowerCase() ? 0 : 2,
       });
     }
   } else {
     // Sem o Sysmon: o processo com o nome do arquivo da amostra.
     for (const p of live) {
       if (p.name.toLowerCase() === sampleName.toLowerCase()) {
-        found.push({ pid: p.pid, image: p.name, processGuid: null, own: true });
+        found.push({ pid: p.pid, image: p.name, processGuid: null, rank: 0 });
       }
     }
   }
   const unique = [...new Map(found.map((f) => [f.pid, f])).values()].sort(
-    (a, b) => Number(b.own) - Number(a.own),
+    (a, b) => a.rank - b.rank,
   );
   return unique
     .slice(0, env.SANDBOX_MEMDUMP_MAX_PROCESSES)

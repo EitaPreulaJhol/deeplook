@@ -1,6 +1,7 @@
 import { Prisma } from '../generated/prisma/client';
 import { log, reason } from './log';
 import { prisma } from './prisma';
+import type { SampleTree } from './sample-tree';
 import { readSetting, writeSetting } from './settings';
 import type { SigmaRule } from './sigma';
 import {
@@ -348,7 +349,7 @@ export interface SigmaHitView {
 }
 
 /** As deteccoes do ambiente, do nivel mais alto para o mais baixo, com os dados da regra. */
-export async function sigmaHitsView(sessionId: string, tree: Set<string>): Promise<SigmaHitView[]> {
+export async function sigmaHitsView(sessionId: string, tree: SampleTree): Promise<SigmaHitView[]> {
   const [hits, offsetMs] = await Promise.all([
     prisma.sandboxSigmaHit.findMany({ where: { sessionId } }),
     sysmonOffset(sessionId),
@@ -369,7 +370,7 @@ export async function sigmaHitsView(sessionId: string, tree: Set<string>): Promi
         techniques: h.techniques,
         image: h.image,
         pid: Number.isInteger(pid) ? pid : null,
-        sample: Boolean(h.processGuid && tree.has(h.processGuid)),
+        sample: tree.has(h.processGuid, h.lastAt),
         eventId: h.eventId,
         event,
         count: h.count,

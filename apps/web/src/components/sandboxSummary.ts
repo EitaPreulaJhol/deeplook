@@ -66,6 +66,14 @@ export function runSections(s: SandboxRunSummary): { title: string; items: strin
       ),
     },
     {
+      title: t('runInjections'),
+      items: (s.injections ?? []).map((i) =>
+        i.type === 'thread'
+          ? `${base(i.image)}: ${t('injThread', { target: i.target ?? '?' })}`
+          : `${base(i.image)}: ${t('injTamper')}`,
+      ),
+    },
+    {
       title: t('runDns'),
       items: s.dns.map((d) =>
         d.results ? `${d.query} → ${d.results.replace(/;$/, '')}` : d.query,

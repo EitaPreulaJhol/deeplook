@@ -176,8 +176,9 @@ export function sysmonRow(e: SysmonEvent): SysmonRow {
     recordId: BigInt(e.rec),
     eventId: e.id,
     time: new Date(e.time),
-    image: e.data.Image ?? null,
-    processGuid: e.data.ProcessGuid ?? null,
+    // Thread remota (8) e acesso a processo (10) trazem a origem noutros campos (o 10, com GUID).
+    image: e.data.Image ?? e.data.SourceImage ?? null,
+    processGuid: e.data.ProcessGuid ?? e.data.SourceProcessGuid ?? e.data.SourceProcessGUID ?? null,
     parentGuid: e.data.ParentProcessGuid ?? null,
     data: e.data,
   };

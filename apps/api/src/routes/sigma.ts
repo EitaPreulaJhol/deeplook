@@ -5,6 +5,7 @@ import { Prisma } from '../generated/prisma/client';
 import { audit } from '../lib/audit';
 import { isAnalyst, requireUser } from '../lib/auth';
 import { prisma } from '../lib/prisma';
+import { sampleTree } from '../lib/sample-tree';
 import { sampleFileName } from '../lib/sandbox';
 import { type SigmaRule, SigmaUnsupported } from '../lib/sigma';
 import {
@@ -21,7 +22,7 @@ import {
   TEAM_PREFIX,
 } from '../lib/sigma-rules';
 import { SIGMA_LEVEL_ORDER, sigmaRetroState, sigmaRuleChanged } from '../lib/sigma-store';
-import { apiTime, sampleTree, sysmonOffset } from '../lib/sysmon-store';
+import { apiTime, sysmonOffset } from '../lib/sysmon-store';
 import { sendValidationError } from '../lib/validation';
 
 /**
@@ -310,7 +311,7 @@ export async function sigmaRoutes(app: FastifyInstance) {
             eventId: row.eventId,
             image: row.image,
             pid: Number.isInteger(pid) ? pid : null,
-            sample: Boolean(row.processGuid && tree.has(row.processGuid)),
+            sample: tree.has(row.processGuid, row.time),
             event: data,
           });
         }

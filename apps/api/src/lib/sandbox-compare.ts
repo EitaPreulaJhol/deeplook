@@ -1,6 +1,12 @@
 import { prisma } from './prisma';
+import { sampleTree } from './sample-tree';
 import { sampleFileName } from './sandbox';
-import { sampleTree, sysmonTimelineAll, TIMELINE_KINDS, type TimelineEvent } from './sysmon-store';
+import {
+  describeEvent,
+  sysmonTimelineAll,
+  TIMELINE_KINDS,
+  type TimelineEvent,
+} from './sysmon-store';
 
 /**
  * Diff entre duas execucoes da mesma amostra no sandbox (plans/novas-analises, item 8): o que so
@@ -10,6 +16,7 @@ import { sampleTree, sysmonTimelineAll, TIMELINE_KINDS, type TimelineEvent } fro
 
 export const COMPARE_CATEGORIES = [
   'process',
+  'injection',
   'dns',
   'network',
   'file',
@@ -78,6 +85,14 @@ function itemOf(
         example: cmd || (e.image ?? ''),
       };
     }
+    case 'injection': {
+      const target = base((d.targetImage as string | null) ?? null).toLowerCase();
+      return {
+        category: 'injection',
+        key: `${d.type} ${base(e.image).toLowerCase()} ${target} ${d.access ?? ''}`.trim(),
+        example: `${base(e.image)}: ${describeEvent(e)}`,
+      };
+    }
     case 'dns':
       return d.query
         ? { category: 'dns', key: String(d.query).toLowerCase(), example: String(d.query) }
@@ -127,10 +142,10 @@ async function bagOf(sessionId: string, sampleName: string, sampleOnly: boolean)
   }
   const hits = await prisma.sandboxSigmaHit.findMany({
     where: { sessionId },
-    select: { title: true, level: true, processGuid: true },
+    select: { title: true, level: true, processGuid: true, lastAt: true },
   });
   for (const h of hits) {
-    if (only && !tree.has(h.processGuid)) continue;
+    if (only && !tree.has(h.processGuid, h.lastAt)) continue;
     put('sigma', h.title.toLowerCase(), `${h.title} (${h.level})`);
   }
   const capture = await prisma.networkCapture.findUnique({
