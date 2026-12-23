@@ -79,8 +79,12 @@ const NOT_SENT: [text: string, reason: string][] = [
   ['o processo já terminou', DATA],
   ['dump de {0} MB, acima do teto (SANDBOX_MEMDUMP_MAX_MB)', DATA],
   ['resposta inesperada da VM ao tirar o dump', DATA],
-  ['pedaço do dump com tamanho errado', DATA],
-  ['o dump chegou diferente do que a VM gravou (SHA-256)', DATA],
+  // Arquivos gravados pela amostra (sandbox-dropped.ts): o motivo fica na linha do arquivo.
+  ['o arquivo não existe mais na VM', DATA],
+  ['a VM não deixou ler o arquivo', DATA],
+  ['arquivo de {0} MB, acima do teto (SANDBOX_DROPPED_MAX_MB)', DATA],
+  ['resposta inesperada da VM ao ler o arquivo', DATA],
+  ['é uma cópia da própria amostra', DATA],
   ['o agente da VM não respondeu a tempo (VM ocupada)', DATA],
   [
     'o agente da VM não respondeu a tempo, nem repetindo (a amostra pode estar ocupando a VM)',

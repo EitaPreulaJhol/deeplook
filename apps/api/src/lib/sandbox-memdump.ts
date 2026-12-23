@@ -64,8 +64,11 @@ const extractService = (): AnalysisService => ({
 // ------------------------------------------------------------------ comandos do guest
 
 const encode = (script: string) => Buffer.from(script, 'utf16le').toString('base64');
-const psQuote = (text: string) => `'${text.replace(/'/g, "''")}'`;
-const powershell = (script: string) => [
+/** Texto entre aspas simples. O PowerShell tambem aceita as tipograficas como fim do texto, e o nome
+ * de um arquivo gravado pelo malware pode ter uma: todas dobram. */
+export const psQuote = (text: string) =>
+  `'${text.replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&')}'`;
+export const powershell = (script: string) => [
   'powershell.exe',
   '-NoProfile',
   '-NonInteractive',
@@ -247,11 +250,16 @@ async function targets(
 }
 
 /** Le o arquivo do guest em pedacos e confere o SHA-256. */
-async function pull(
+export async function pull(
   session: { node: string; vmid: number },
   path: string,
   size: number,
   sha256: string,
+  errors = {
+    what: 'a leitura do dump',
+    chunk: 'pedaço do dump com tamanho errado',
+    hash: 'o dump chegou diferente do que a VM gravou (SHA-256)',
+  },
 ): Promise<Buffer> {
   const parts: Buffer[] = [];
   for (let offset = 0; offset < size; offset += CHUNK_BYTES) {
@@ -260,16 +268,16 @@ async function pull(
       session.node,
       session.vmid,
       memReadCommand(path, offset, length),
-      'a leitura do dump',
+      errors.what,
       { waitMs: memdumpTiming.chunkWaitMs },
     );
     const chunk = Buffer.from(out.replace(/\s+/g, ''), 'base64');
-    if (chunk.length !== length) throw new Error('pedaço do dump com tamanho errado');
+    if (chunk.length !== length) throw new Error(errors.chunk);
     parts.push(chunk);
   }
   const data = Buffer.concat(parts);
   if (createHash('sha256').update(data).digest('hex') !== sha256) {
-    throw new Error('o dump chegou diferente do que a VM gravou (SHA-256)');
+    throw new Error(errors.hash);
   }
   return data;
 }

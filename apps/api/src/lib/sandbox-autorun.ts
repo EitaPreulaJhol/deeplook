@@ -276,6 +276,10 @@ async function step(s: Waiting, now: number): Promise<void> {
       autoRunAt: new Date(),
       autoRunUser: user,
       autoRunSysmon: sysmon,
+      // Os arquivos que ela gravar, depois do mesmo tempo (lib/sandbox-dropped.ts).
+      ...(env.SANDBOX_DROPPED_MAX_FILES > 0 && {
+        droppedFilesAt: new Date(Date.now() + env.SANDBOX_MEMDUMP_DELAY_S * 1000),
+      }),
       // Dump de memoria pedido ao abrir (plans/novas-analises, item 3): depois de a amostra rodar
       // um tempo (desempacotar, injetar).
       ...(s.memoryDump && {

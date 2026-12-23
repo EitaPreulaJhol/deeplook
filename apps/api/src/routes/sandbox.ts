@@ -46,6 +46,7 @@ import {
   verifyControlTls,
   waitTask,
 } from '../lib/sandbox-control';
+import { droppedBusy, droppedEnabled, recoverDropped } from '../lib/sandbox-dropped';
 import { captureMemory, memdumpEnabled } from '../lib/sandbox-memdump';
 import { activeSigmaCount, sigmaManifest } from '../lib/sigma-rules';
 import { reevaluateSigma, sigmaHitsView } from '../lib/sigma-store';
@@ -799,6 +800,57 @@ export async function sandboxRoutes(app: FastifyInstance) {
         error: localizeText(d.error, lang),
       })),
     });
+  });
+
+  // ---- Arquivos que a amostra gravou, recuperados da VM (lib/sandbox-dropped.ts) ----
+  app.get('/api/sandbox/:id/dropped', async (req, reply) => {
+    const session = await artifactSession(req, reply);
+    if (!session) return;
+    const [files, extra] = await Promise.all([
+      prisma.sandboxDroppedFile.findMany({
+        where: { sessionId: session.id },
+        orderBy: { createdAt: 'asc' },
+      }),
+      prisma.sandboxSession.findUnique({
+        where: { id: session.id },
+        select: { droppedFilesAt: true },
+      }),
+    ]);
+    const lang = requestLang(req);
+    return reply.send({
+      enabled: droppedEnabled(),
+      busy: droppedBusy(session.id),
+      scheduledAt: extra?.droppedFilesAt?.toISOString() ?? null,
+      files: files.map((f) => ({
+        id: f.id,
+        path: f.path,
+        image: f.image,
+        size: f.size === null ? null : Number(f.size),
+        sha256: f.sha256,
+        childEntryId: f.childEntryId,
+        error: localizeText(f.error, lang),
+      })),
+    });
+  });
+
+  app.post('/api/sandbox/:id/dropped', async (req, reply) => {
+    const session = await artifactSession(req, reply);
+    if (!session) return;
+    if (!droppedEnabled()) {
+      return reply.code(503).send({
+        error: 'A recuperação de arquivos está desligada (SANDBOX_DROPPED_MAX_FILES=0).',
+      });
+    }
+    if (session.status !== 'RUNNING') {
+      return reply.code(409).send({ error: 'O ambiente não está no ar.' });
+    }
+    if (droppedBusy(session.id)) {
+      return reply.code(409).send({ error: 'Já há uma recuperação de arquivos em andamento.' });
+    }
+    void recoverDropped(session.id).catch((err: unknown) =>
+      req.log.warn({ err }, '[arquivos] recuperação falhou'),
+    );
+    return reply.code(202).send({ ok: true });
   });
 
   app.post('/api/sandbox/:id/memory', async (req, reply) => {

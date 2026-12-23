@@ -375,6 +375,9 @@ const EnvSchema = z
     SANDBOX_MEMDUMP_MAX_MB: z.coerce.number().int().min(0).max(4096).default(512),
     SANDBOX_MEMDUMP_MAX_PROCESSES: z.coerce.number().int().min(1).max(20).default(4),
     SANDBOX_MEMDUMP_DELAY_S: z.coerce.number().int().min(0).max(3600).default(120),
+    // Arquivos gravados pela amostra e recuperados da VM, por execucao (0 desliga), e o teto de cada.
+    SANDBOX_DROPPED_MAX_FILES: z.coerce.number().int().min(0).max(50).default(10),
+    SANDBOX_DROPPED_MAX_MB: z.coerce.number().int().min(1).max(256).default(32),
     /**
      * Captura de rede do sandbox (plano pos-revisao, item 5.4): o sniffer do MikroTik CHR, pela API
      * REST do RouterOS 7, manda por TZSP os pacotes de cada VM ao servico netcap. Sem MIKROTIK_URL

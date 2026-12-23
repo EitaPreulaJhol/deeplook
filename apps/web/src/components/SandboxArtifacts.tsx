@@ -6,6 +6,7 @@ import { intlLocale } from '../i18n';
 import { t } from '../i18n/sandbox';
 import { HpsmMessage } from './messages';
 import { SandboxBehavior } from './SandboxBehavior';
+import { SandboxDropped } from './SandboxDropped';
 import { SandboxMemory } from './SandboxMemory';
 import { SandboxNetwork } from './SandboxNetwork';
 import { SandboxSigma } from './SandboxSigma';
@@ -117,6 +118,7 @@ export function SandboxArtifacts({ sessionId, running }: { sessionId: string; ru
         <SandboxSigma sessionId={sessionId} running={running} intervalS={data.intervalS} />
       )}
       {data.sysmon?.available && <SandboxTimeline sessionId={sessionId} running={running} />}
+      <SandboxDropped sessionId={sessionId} running={running} />
       {/* Dump de memoria dos processos da amostra (plans/novas-analises, item 3). */}
       <SandboxMemory sessionId={sessionId} running={running} />
       {data.network && <SandboxNetwork sessionId={sessionId} network={data.network} />}

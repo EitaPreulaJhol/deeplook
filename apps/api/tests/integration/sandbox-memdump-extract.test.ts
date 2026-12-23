@@ -217,7 +217,6 @@ async function main() {
   await prisma.sandboxSession.update({ where: { id: session.id }, data: { status: 'STOPPED' } });
   ok('ambiente encerrado', (await post(`/api/sandbox/${session.id}/memory`)).statusCode === 409);
 
-  await app.close();
   await prisma.$disconnect();
   // ---- Processo injetado pela amostra: despejado tambem, mesmo sem evento 1 (nasceu antes do
   // Sysmon); um processo critico do Windows, nunca.
@@ -253,6 +252,82 @@ async function main() {
     mockMemory.dumped,
   );
 
+  // ---- Arquivos que a amostra gravou: viram amostras filhas; os outros, com o motivo.
+  const { mockFiles } = await import('../../src/lib/sandbox-mock');
+  const { droppedTick, recoverDropped } = await import('../../src/lib/sandbox-dropped');
+  const wrote = (rec: number, path: string) =>
+    sysmonRow({
+      id: 11,
+      rec,
+      time: '2026-11-13T12:00:10.000Z',
+      data: {
+        ProcessGuid: '{a0000000-0000-0000-0000-000000004410}',
+        Image: 'D:\\fatura.exe',
+        TargetFilename: path,
+      },
+    });
+  const P = 'C:\\Users\\Public\\';
+  await prisma.sandboxSysmonEvent.createMany({
+    data: ['stage3.ps1', 'copia.ps1', 'sumiu.exe', 'foto.png'].map((n, i) => ({
+      sessionId: session.id,
+      ...wrote(910 + i, P + n),
+    })),
+  });
+  const stage = Buffer.from('Write-Host "segundo estagio"\r\n'.repeat(40_000));
+  mockFiles.set(`${P}stage3.ps1`, stage);
+  mockFiles.set(`${P}copia.ps1`, stage);
+  await prisma.sandboxSession.update({
+    where: { id: session.id },
+    data: { droppedFilesAt: new Date(Date.now() - 1000) },
+  });
+  await droppedTick();
+  const dropped = (await get(`/api/sandbox/${session.id}/dropped`, cAna)).json();
+  const at = (n: string) =>
+    dropped.files.find((f: { path: string }) => f.path === P + n) as
+      { childEntryId: string | null; error: string | null; sha256: string } | undefined;
+  const stageEntry = await prisma.entry.findUnique({
+    where: { id: at('stage3.ps1')?.childEntryId ?? '' },
+    select: { parentEntryId: true, originalFilename: true, sha256: true, fileSize: true },
+  });
+  ok(
+    'arquivo gravado (em dois pedaços) vira amostra filha, com o nome e o hash',
+    stageEntry?.parentEntryId === entry.id &&
+      stageEntry?.originalFilename === 'stage3.ps1' &&
+      stageEntry.sha256 === at('stage3.ps1')?.sha256 &&
+      Number(stageEntry.fileSize) === stage.length,
+    { stageEntry, dropped },
+  );
+  ok(
+    'o mesmo conteúdo não cria outra; o que sumiu diz por quê; a imagem não é buscada',
+    at('copia.ps1')?.childEntryId === at('stage3.ps1')?.childEntryId &&
+      at('sumiu.exe')?.error === 'o arquivo não existe mais na VM' &&
+      !at('foto.png') &&
+      dropped.scheduledAt === null,
+    dropped,
+  );
+  // De novo: o que tinha sumido voltou, um foi reescrito e outro, apagado.
+  mockFiles.set(`${P}sumiu.exe`, Buffer.from('MZ voltou'));
+  mockFiles.set(`${P}stage3.ps1`, Buffer.from('Write-Host "outra versao"'));
+  mockFiles.delete(`${P}copia.ps1`);
+  await recoverDropped(session.id);
+  const retry = (await get(`/api/sandbox/${session.id}/dropped`, cAna)).json();
+  const now = (n: string): string | null =>
+    retry.files.find((f: { path: string }) => f.path === P + n)?.childEntryId;
+  ok(
+    'de novo: a versão nova entra, e o apagado mantém a amostra já recuperada',
+    retry.files.length === dropped.files.length &&
+      Boolean(now('sumiu.exe')) &&
+      now('stage3.ps1') !== at('stage3.ps1')?.childEntryId &&
+      now('copia.ps1') === at('copia.ps1')?.childEntryId,
+    retry,
+  );
+  ok(
+    'arquivos: usuário comum não vê nem pede',
+    (await get(`/api/sandbox/${session.id}/dropped`, cUser)).statusCode === 403 &&
+      (await post(`/api/sandbox/${session.id}/dropped`, cUser)).statusCode === 403,
+  );
+
+  await app.close();
   console.log(fails ? `\n${fails} falha(s)` : '\nTudo certo');
   process.exit(fails ? 1 : 0);
 }

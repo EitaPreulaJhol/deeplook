@@ -93,6 +93,7 @@ Todas as variáveis de ambiente.
 | `PYDEC_URL` / `PYDEC_TOKEN` | serviço de descompilação de Python (pycdc); URL vazia desliga | `http://pydec:4200` / — |
 | `ML_URL` / `ML_TOKEN` | serviço de modelos de ML (StringSifter e EMBER2024); URL vazia desliga | `http://ml:4300` / — |
 | `JAR_MAX_MB` / `JAR_TIMEOUT_S` / `JAR_DECOMPILE_S` / `JAR_MEM_LIMIT` | maior JAR, teto de uma análise, teto do CFR e memória do contêiner | `30` / `240` / `200` / `2g` |
+| `SANDBOX_DROPPED_MAX_FILES` / `SANDBOX_DROPPED_MAX_MB` | arquivos gravados pela amostra, recuperados como amostras filhas: quantos por execução (`0` desliga) e o teto de cada um | `10` / `32` |
 | `SANDBOX_MEMDUMP_MAX_MB` / `SANDBOX_MEMDUMP_MAX_PROCESSES` / `SANDBOX_MEMDUMP_DELAY_S` | dump de memória: teto por processo (`0` desliga), processos por captura, espera depois da execução automática | `512` / `4` / `120` |
 | `LLM_PROVIDER` | rascunho do relatório por IA: `anthropic`, `openai` (servidor compatível) ou vazio (desligado) | — |
 | `LLM_URL` / `LLM_API_KEY` / `LLM_MODEL` | servidor (obrigatório no `openai`), chave (obrigatória no `anthropic`) e modelo (padrão `claude-opus-5-5` no `anthropic`) | — |

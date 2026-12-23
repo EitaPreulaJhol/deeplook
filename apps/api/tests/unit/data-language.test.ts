@@ -50,6 +50,7 @@ const FILES = [
   'config-extract',
   'service-analysis',
   'sandbox-memdump',
+  'sandbox-dropped',
   // Motivo do trabalho cancelado no Monitoramento (plans/monitoramento).
   'job-control',
   // plans/analise-estatica-ampliada: debug do PE e criptografia (itens 1 e 7).
@@ -163,6 +164,9 @@ const USER_TEXT = new Set([
   // Titulo e descricao do PE achado na memoria do sandbox (plans/novas-analises, item 3).
   '{0} (memória, {1})',
   'PE achado na memória do processo {0} (PID {1}), região {2}, no sandbox de "{3}".',
+  // Titulo e descricao do arquivo gravado pela amostra (sandbox-dropped.ts).
+  '{0} (gravado no sandbox)',
+  'Arquivo gravado em {0} pela execução de "{1}" no sandbox.',
   // Descricao do PE achado na memoria da emulacao (plans/analise-estatica-ampliada, item 16).
   'PE achado na memória da emulação de "{0}", região {1} ({2}).',
 ]);

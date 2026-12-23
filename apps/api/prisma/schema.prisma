@@ -425,50 +425,54 @@ model SandboxSession {
   analystId String
   analyst   User   @relation(fields: [analystId], references: [id], onDelete: Cascade)
 
-  node          String
+  node           String
   /// Perfil de hardware usado no clone (templates/<profile>/).
-  profile       String?
-  vmid          Int?
-  name          String
-  status        SandboxStatus         @default(REQUESTED)
+  profile        String?
+  vmid           Int?
+  name           String
+  status         SandboxStatus         @default(REQUESTED)
   /// Etapa atual do provisionamento (texto curto mostrado na UI).
-  phase         String?
+  phase          String?
   /// Volume do ISO gerado com a amostra (para limpar depois).
-  isoVolume     String?
+  isoVolume      String?
   /// UPID da task do runner em andamento (clone/start/upload).
-  upid          String?
-  ip            String?
-  lastError     String?
+  upid           String?
+  ip             String?
+  lastError      String?
   /// Por que a coleta de processos nao funciona (agente ausente, sem permissao); revisao 3.7.
-  artifactsNote String?
-  artifacts     SandboxArtifact[]
+  artifactsNote  String?
+  artifacts      SandboxArtifact[]
   /// Eventos do Sysmon, lidos aos poucos (plans/sandbox-execucoes, fase 2).
-  sysmonEvents  SandboxSysmonEvent[]
+  sysmonEvents   SandboxSysmonEvent[]
   /// Deteccoes das regras Sigma (plans/novas-analises, item 1).
-  sigmaHits     SandboxSigmaHit[]
+  sigmaHits      SandboxSigmaHit[]
   /// Dumps de memoria dos processos da amostra (plans/novas-analises, item 3).
-  memoryDumps   SandboxMemoryDump[]
+  memoryDumps    SandboxMemoryDump[]
   /// O analista pediu a captura da memoria ao abrir (depois da execucao automatica).
-  memoryDump    Boolean               @default(false)
+  memoryDump     Boolean               @default(false)
   /// Quando capturar (a execucao automatica mais SANDBOX_MEMDUMP_DELAY_S); null = ainda nao.
-  memoryDumpAt  DateTime?
+  memoryDumpAt   DateTime?
+  /// Arquivos que a amostra gravou, recuperados da VM (lib/sandbox-dropped.ts).
+  droppedFiles   SandboxDroppedFile[]
+  /// Quando recupera-los (depois da execucao automatica); null = nada marcado.
+  droppedFilesAt DateTime?
   /// Captura de rede pelo MikroTik (plano pos-revisao, item 5.4).
-  capture       NetworkCapture?
+  capture        NetworkCapture?
   /// O analista desligou a captura de rede ao abrir (plans/ajustes-usabilidade, item 5).
-  captureOff    Boolean               @default(false)
+  captureOff     Boolean               @default(false)
   /// Execucao automatica da amostra (pedida ao abrir): depois do boot e do Sysmon, na sessao do
   /// usuario logado. Null = nao pedida.
-  autoRun       SandboxAutoRunStatus?
-  autoRunAt     DateTime?
+  autoRun        SandboxAutoRunStatus?
+  autoRunAt      DateTime?
   /// Em que conta rodou (DOMINIO\usuario, ou SYSTEM sem usuario logado).
-  autoRunUser   String?
+  autoRunUser    String?
   /// O Sysmon estava no ar quando a amostra rodou.
-  autoRunSysmon Boolean?
-  autoRunError  String?
+  autoRunSysmon  Boolean?
+  autoRunError   String?
   /// Argumentos da linha de comando da amostra, pedidos ao abrir.
-  autoRunArgs   String?
+  autoRunArgs    String?
   /// Funcao exportada da DLL que o rundll32 chama (nome ou #ordinal).
-  autoRunExport String?
+  autoRunExport  String?
 
   expiresAt DateTime
   startedAt DateTime?
@@ -1877,6 +1881,23 @@ enum ServiceAnalysisStatus {
 /// completo tirado na VM pelo agente, guardado com gzip no MinIO e lido pelo servico extract
 /// (regioes suspeitas, PEs fora de imagem, configuracao de familias). Os PEs achados viram amostras
 /// filhas.
+/// Um arquivo que a amostra gravou na VM: a amostra filha criada com ele, ou por que nao deu.
+model SandboxDroppedFile {
+  id           String         @id @default(cuid())
+  sessionId    String
+  session      SandboxSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  path         String
+  /// O processo que o gravou.
+  image        String?
+  size         BigInt?
+  sha256       String?
+  childEntryId String?
+  error        String?
+  createdAt    DateTime       @default(now())
+
+  @@unique([sessionId, path])
+}
+
 model SandboxMemoryDump {
   id          String           @id @default(cuid())
   sessionId   String
@@ -1932,7 +1953,6 @@ model BsimDeletion {
   sha256    String   @id
   createdAt DateTime @default(now())
 }
-
 
 /// Icone de documento (plans/analise-estatica-ampliada, item 2): o admin marca o icone de uma amostra
 /// ja vista (o Word, o PDF de uma campanha) e todo executavel com icone parecido (dHash a ate 4 bits)

@@ -79,6 +79,17 @@ ATTACK.techniques.push(
   { id: 'T1105', name: 'Ingress Tool Transfer', tactics: ['command-and-control'] },
   { id: 'T1547.001', name: 'Registry Run Keys / Startup Folder', tactics: ['persistence'] },
 );
+state.sandboxDropped = {
+  'sb-e1': {
+    enabled: true,
+    busy: false,
+    scheduledAt: null,
+    files: [
+      { id: 'd1', path: 'C:\\Users\\Public\\stage2.dll', image: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', size: 73802, sha256: 'cd'.repeat(32), childEntryId: 'e2', error: null },
+      { id: 'd2', path: 'C:\\Users\\Public\\sumiu.exe', image: null, size: null, sha256: null, childEntryId: null, error: 'o arquivo não existe mais na VM' },
+    ],
+  },
+};
 state.sandboxBehaviors = {
   'sb-e1': {
     sample: { name: 'fatura.exe', found: true },
@@ -174,6 +185,17 @@ expect(
   await behavior.locator('.dl-behavior__matrix').innerText(),
 );
 await behavior.screenshot({ path: `${OUT}/sandbox-comportamento.png` });
+const dropped = block.locator('details.dl-dropped');
+const droppedText = (await dropped.innerText()).replace(/\s+/g, ' ');
+expect(
+  'arquivos gravados: a amostra filha, ou o motivo',
+  (await dropped.locator('a[href="/entries/e2"]').count()) === 1 && droppedText.includes('stage2.dll') && droppedText.includes('o arquivo não existe mais na VM'),
+  droppedText,
+);
+await dropped.locator('button', { hasText: 'Recuperar arquivos agora' }).click();
+await page.waitForTimeout(200);
+expect('recuperar agora pede à API', state.droppedRequests?.join() === 'sb-e1');
+await dropped.screenshot({ path: `${OUT}/sandbox-arquivos.png` });
 const timeline = block.locator('details.dl-timeline');
 expect('linha do tempo recolhida, sem pedir nada antes de abrir', !(await timeline.evaluate((d) => d.open)) && !(state.timelineQueries ?? []).length);
 await timeline.locator('summary').click();

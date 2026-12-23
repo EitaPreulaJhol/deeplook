@@ -608,6 +608,11 @@ export const MESSAGES_EN: readonly (readonly [pt: string, en: string])[] = [
   ],
   ['o modelo respondeu fora do formato pedido', 'the model answered outside the requested format'],
   [
+    'A recuperação de arquivos está desligada (SANDBOX_DROPPED_MAX_FILES=0).',
+    'File recovery is turned off (SANDBOX_DROPPED_MAX_FILES=0).',
+  ],
+  ['Já há uma recuperação de arquivos em andamento.', 'A file recovery is already in progress.'],
+  [
     'O dump de memória está desligado (SANDBOX_MEMDUMP_MAX_MB=0).',
     'The memory dump is turned off (SANDBOX_MEMDUMP_MAX_MB=0).',
   ],

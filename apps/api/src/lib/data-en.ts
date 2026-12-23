@@ -1022,6 +1022,19 @@ export const DATA_EN: readonly (readonly [pt: string, en: string])[] = [
   ['a leitura do dump', 'the dump read'],
   ['o dump de memória', 'the memory dump'],
   ['a limpeza do dump', 'the dump cleanup'],
+  // Arquivos gravados pela amostra (sandbox-dropped.ts)
+  ['a leitura do arquivo gravado', 'the read of the written file'],
+  ['a conferência do arquivo gravado', 'the check of the written file'],
+  ['o arquivo não existe mais na VM', 'the file no longer exists in the VM'],
+  ['a VM não deixou ler o arquivo', 'the VM did not allow reading the file'],
+  ['arquivo vazio', 'empty file'],
+  [
+    'arquivo de {0} MB, acima do teto (SANDBOX_DROPPED_MAX_MB)',
+    '{0} MB file, above the cap (SANDBOX_DROPPED_MAX_MB)',
+  ],
+  ['o arquivo mudou durante a leitura', 'the file changed while being read'],
+  ['é uma cópia da própria amostra', 'it is a copy of the sample itself'],
+  ['resposta inesperada da VM ao ler o arquivo', 'unexpected answer from the VM reading the file'],
   ['o processo já terminou', 'the process has already ended'],
   [
     'dump de {0} MB, acima do teto (SANDBOX_MEMDUMP_MAX_MB)',

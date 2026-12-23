@@ -2239,6 +2239,18 @@ export async function setupMock(context, state) {
         return json(route, 200, { sessions: state.sandboxRuns?.[m[1]] ?? fallback });
       }
       // Resumo de uma execucao (ficha impressa e Markdown; plans/ajustes-usabilidade, item 6).
+      m = p.match(/^\/api\/sandbox\/([\w-]+)\/dropped$/);
+      if (m) {
+        if (req.method() === 'POST') {
+          (state.droppedRequests ??= []).push(m[1]);
+          return json(route, 202, { ok: true });
+        }
+        return json(
+          route,
+          200,
+          state.sandboxDropped?.[m[1]] ?? { enabled: false, busy: false, scheduledAt: null, files: [] },
+        );
+      }
       m = p.match(/^\/api\/sandbox\/([\w-]+)\/behavior$/);
       if (m) {
         return json(

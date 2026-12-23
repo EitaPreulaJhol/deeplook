@@ -299,6 +299,16 @@ process; `0` turns it off) and `SANDBOX_MEMDUMP_MAX_PROCESSES` (default 4). In t
 of a small process took about 20 s (11 MB, 4 MB with gzip). Volatility 3 does not read minidumps: the
 region search is `malfind`'s, done on the dump itself.
 
+### Files written by the sample
+
+The second stage often exists only inside the VM, which is destroyed at the end. DeepLook recovers the
+files the sample wrote (Sysmon event 11) and creates a **child sample** with each one, which goes through
+the same analysis as any upload. This happens once, `SANDBOX_MEMDUMP_DELAY_S` after the automatic run
+(and after the memory dump), and when the analyst clicks **"Recover files now"**. Programs and scripts
+come first, then packages and macro documents, then data files, up to `SANDBOX_DROPPED_MAX_FILES`
+(default 10) of `SANDBOX_DROPPED_MAX_MB` (default 32 MB). What it had already deleted, what is a copy of
+itself and what the VM did not allow reading show up with the reason. It needs Sysmon in the template.
+
 ### Automatic sample run
 
 The environment opens through the **"Open isolated environment"** button in the sample toolbar
@@ -375,6 +385,8 @@ it.
 | GET | `/api/sandbox/:id/console/credentials` | Ephemeral console password (VNC auth in the handshake) |
 | GET | `/api/sandbox/:id/console/ws` | WebSocket (authenticated proxy to the runner) |
 | GET | `/api/sandbox/:id/screenshot` | Screen capture (PNG) from QMP `screendump`; the panel can also capture the noVNC canvas |
+| GET/POST | `/api/sandbox/:id/dropped` | Files the sample wrote: the list and, with the environment up, recovery now |
+| GET | `/api/sandbox/:id/behavior` | What the sample did, with the evidence, and the ATT&CK matrix |
 | GET | `/api/sandbox/:id/artifacts` | Environment artifacts: screenshots, processes, Sysmon, network traffic and Suricata |
 | GET | `/api/sandbox/:id/timeline` | Sysmon timeline (`scope=sample\|all`, `kinds`, `page`) and the environment markers |
 | GET | `/api/sandbox/:id/timeline/export` | The whole timeline as a download (`format=csv\|json`, `scope`, `kinds`) |

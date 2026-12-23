@@ -2088,6 +2088,23 @@ export interface SandboxRunSummary {
 }
 
 /** Uma execucao (sessao) da amostra no historico: GET /api/entries/:id/sandbox/sessions. */
+/** GET /api/sandbox/:id/dropped. */
+export interface SandboxDropped {
+  enabled: boolean;
+  busy: boolean;
+  scheduledAt: string | null;
+  files: {
+    id: string;
+    path: string;
+    image: string | null;
+    size: number | null;
+    sha256: string | null;
+    /** A amostra filha criada com o arquivo. */
+    childEntryId: string | null;
+    error: string | null;
+  }[];
+}
+
 /** GET /api/sandbox/:id/memory (plans/novas-analises, item 3). */
 export interface SandboxMemoryDump {
   id: string;

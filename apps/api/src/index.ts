@@ -25,6 +25,7 @@ import { startRetention } from './lib/retention';
 import { ensureBucket } from './lib/s3';
 import { initSandbox } from './lib/sandbox';
 import { startAutoRun } from './lib/sandbox-autorun';
+import { startDropped } from './lib/sandbox-dropped';
 import { startMemdump } from './lib/sandbox-memdump';
 import { startServiceQueues } from './lib/services';
 import { startSigma } from './lib/sigma-store';
@@ -169,6 +170,7 @@ async function main() {
     // regras mudaram).
     void startSigma().catch((err) => app.log.error({ err }, '[sigma] avaliação na subida'));
     // Dump de memoria dos processos da amostra (plans/novas-analises, item 3).
+    startDropped(app.log);
     void startMemdump(app.log).catch((err) => app.log.error({ err }, '[memória] não subiu'));
     // Execucao automatica da amostra nos ambientes que a pediram.
     void startAutoRun().catch((err) => app.log.error({ err }, '[sandbox] execução automática'));

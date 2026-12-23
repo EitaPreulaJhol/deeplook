@@ -41,7 +41,15 @@ let agentRuns = 0;
 /** O que cada execucao do agente pediu (pid -> tipo), para o exec-status responder certo. */
 const agentJobs = new Map<
   number,
-  'processes' | 'sysmon' | 'probe' | 'autorun' | 'memdump' | 'memread' | 'memclean' | 'clean'
+  | 'processes'
+  | 'sysmon'
+  | 'probe'
+  | 'autorun'
+  | 'memdump'
+  | 'memread'
+  | 'memclean'
+  | 'clean'
+  | 'dropstat'
 >();
 /** O script de cada execucao do agente (o dump de memoria le o deslocamento dele). */
 const agentScripts = new Map<number, string>();
@@ -56,6 +64,8 @@ export const mockMemory = {
   cleaned: [] as string[],
   dumped: [] as number[],
 };
+/** Arquivos que a "VM" tem para a recuperacao, pelo caminho (lib/sandbox-dropped.ts). */
+export const mockFiles = new Map<string, Buffer>();
 /** Execucoes automaticas da amostra que o agente simulado recebeu (os testes conferem). */
 export const mockAutoRuns: { vmid: number; script: string }[] = [];
 /**
@@ -170,6 +180,7 @@ export function mockReset(): void {
   mockSysmon.broken = false;
   mockSysmon.extra = [];
   mockSysmon.clockAheadMs = 0;
+  mockFiles.clear();
   mockMemory.dump = null;
   mockMemory.gz = null;
   mockMemory.cleaned = [];
@@ -360,17 +371,19 @@ export async function controlMock(
         ? raw.includes('WIN_UPDATE_CLEAN')
           ? 'clean'
           : 'processes'
-        : script.includes('WIN_UPDATE_MEMDUMP')
-          ? 'memdump'
-          : script.includes('WIN_UPDATE_MEMREAD')
-            ? 'memread'
-            : script.includes('WIN_UPDATE_MEMCLEAN')
-              ? 'memclean'
-              : script.includes('WIN_UPDATE_AUTORUN')
-                ? 'autorun'
-                : script.includes('WIN_UPDATE_SYSMON_PROBE')
-                  ? 'probe'
-                  : 'sysmon';
+        : script.includes('WIN_UPDATE_DROPSTAT')
+          ? 'dropstat'
+          : script.includes('WIN_UPDATE_MEMDUMP')
+            ? 'memdump'
+            : script.includes('WIN_UPDATE_MEMREAD')
+              ? 'memread'
+              : script.includes('WIN_UPDATE_MEMCLEAN')
+                ? 'memclean'
+                : script.includes('WIN_UPDATE_AUTORUN')
+                  ? 'autorun'
+                  : script.includes('WIN_UPDATE_SYSMON_PROBE')
+                    ? 'probe'
+                    : 'sysmon';
       if (kind === 'autorun' && mockAgentBusy.autorunStart) {
         mockAgentBusy.autorunTries += 1;
         throw new Error(`VM ${vmid} qga command 'guest-exec' failed - got timeout`);
@@ -399,11 +412,25 @@ export async function controlMock(
         'out-data': `DUMP_OK|${mockMemory.dump.length}|${mockMemory.gz.length}|${sha}|${path}\r\n`,
       };
     }
+    if (rest.startsWith('/agent/exec-status') && agentJobs.get(execPid) === 'dropstat') {
+      const path = /-LiteralPath '([^']+)'/.exec(agentScripts.get(execPid) ?? '')?.[1] ?? '';
+      const data = mockFiles.get(path);
+      const sha = data && createHash('sha256').update(data).digest('hex');
+      return {
+        exited: 1,
+        exitcode: 0,
+        'out-data': data ? `DROP_OK|${data.length}|${sha}\r\n` : 'DROP_SUMIU\r\n',
+      };
+    }
     if (rest.startsWith('/agent/exec-status') && agentJobs.get(execPid) === 'memread') {
       const m = /off=(\d+) len=(\d+)/.exec(agentScripts.get(execPid) ?? '');
       const off = Number(m?.[1] ?? 0);
       const len = Number(m?.[2] ?? 0);
-      const part = (mockMemory.gz ?? Buffer.alloc(0)).subarray(off, off + len);
+      const from = /OpenRead\('([^']+)'\)/.exec(agentScripts.get(execPid) ?? '')?.[1] ?? '';
+      const part = (mockFiles.get(from) ?? mockMemory.gz ?? Buffer.alloc(0)).subarray(
+        off,
+        off + len,
+      );
       return { exited: 1, exitcode: 0, 'out-data': `${part.toString('base64')}\r\n` };
     }
     if (rest.startsWith('/agent/exec-status') && agentJobs.get(execPid) === 'clean') {

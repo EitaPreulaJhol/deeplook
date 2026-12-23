@@ -301,6 +301,17 @@ O bloco mostra cada dump (processo, tamanho, regiões suspeitas, amostras filhas
 pequeno levou cerca de 20 s (11 MB, 4 MB com gzip). O Volatility 3 não lê minidump: a busca das
 regiões é a do `malfind`, feita no próprio dump.
 
+### Arquivos gravados pela amostra
+
+O segundo estágio costuma existir só dentro da VM, que é destruída no fim. O DeepLook recupera os
+arquivos que a amostra gravou (evento 11 do Sysmon) e cria uma **amostra filha** com cada um, que passa
+pela análise de qualquer envio. Isso acontece uma vez, `SANDBOX_MEMDUMP_DELAY_S` depois da execução
+automática (e depois do dump de memória), e quando o analista clica em **"Recuperar arquivos agora"**.
+Entram, nesta ordem, programas e scripts, pacotes e documentos com macro, e arquivos de dados, até
+`SANDBOX_DROPPED_MAX_FILES` (padrão 10) de `SANDBOX_DROPPED_MAX_MB` (padrão 32 MB). O que ela já tinha
+apagado, o que é cópia dela mesma e o que a VM não deixou ler aparecem com o motivo. Precisa do Sysmon
+no template.
+
 ### Execução automática da amostra
 
 O ambiente abre pelo botão **"Abrir ambiente isolado"** da barra de ferramentas da amostra (analistas,
@@ -374,6 +385,8 @@ histórico da amostra registra a execução e quem a pediu.
 | GET | `/api/sandbox/:id/console/credentials` | Senha efêmera do console (auth VNC no handshake) |
 | GET | `/api/sandbox/:id/console/ws` | WebSocket (proxy autenticado para o runner) |
 | GET | `/api/sandbox/:id/screenshot` | Captura de tela (PNG) pelo `screendump` do QMP; o painel também pode capturar o canvas do noVNC |
+| GET/POST | `/api/sandbox/:id/dropped` | Arquivos que a amostra gravou: a lista e, com o ambiente no ar, a recuperação agora |
+| GET | `/api/sandbox/:id/behavior` | O que a amostra fez, com as provas, e a matriz do ATT&CK |
 | GET | `/api/sandbox/:id/artifacts` | Artefatos do ambiente: prints, processos, Sysmon, tráfego de rede e Suricata |
 | GET | `/api/sandbox/:id/artifacts/:artifactId` | Um print guardado (PNG) |
 | GET | `/api/sandbox/:id/timeline` | Linha do tempo do Sysmon (`scope=sample\|all`, `kinds`, `page`) e as marcas do ambiente |
