@@ -2,3 +2,4 @@ node_modules
 dist
 tests
 *.log
+gateway/*_test.go

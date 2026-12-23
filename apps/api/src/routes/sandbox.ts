@@ -15,11 +15,12 @@ import { type Lang, requestLang } from '../lib/error-language';
 import { recordEvent } from '../lib/events';
 import { attachMockVnc } from '../lib/mock-vnc';
 import { networkCaptureEnabled } from '../lib/network-capture';
+import { collectNetwork, eventOwners, NETWORK_KINDS, networkEvents } from '../lib/network-events';
 import { networkOwners, withOwners } from '../lib/network-owners';
 import type { PeInfo } from '../lib/pe-analysis';
 import { prisma } from '../lib/prisma';
 import { s3 } from '../lib/s3';
-import { sampleTree } from '../lib/sample-tree';
+import { type SampleTree, sampleTree } from '../lib/sample-tree';
 import {
   createSession,
   dispose,
@@ -48,6 +49,7 @@ import {
 } from '../lib/sandbox-control';
 import { droppedBusy, droppedEnabled, recoverDropped } from '../lib/sandbox-dropped';
 import { captureMemory, memdumpEnabled } from '../lib/sandbox-memdump';
+import { networkOptions } from '../lib/sandbox-network';
 import { activeSigmaCount, sigmaManifest } from '../lib/sigma-rules';
 import { reevaluateSigma, sigmaHitsView } from '../lib/sigma-store';
 import { suricataIndicators, type SuricataResult } from '../lib/suricata';
@@ -185,6 +187,10 @@ const LaunchBody = z.object({
     .max(200, 'use até 200 caracteres')
     .regex(/^(#\d{1,5}|[\w?@$.<>:~-]+)?$/, 'informe o nome da função ou #ordinal')
     .optional(),
+  /** Modo de rede (lib/sandbox-network.ts). */
+  network: z.enum(['isolated', 'fake', 'internet']).optional(),
+  /** Abrir o TLS no modo internet. */
+  tlsInspect: z.boolean().optional(),
   /** Perfil de hardware/template construido no runner. */
   profile: z
     .string()
@@ -211,8 +217,24 @@ const CompareQuery = z.object({
   scope: z.enum(['sample', 'all']).optional(),
 });
 
+/** Com o TLS aberto, o certificado e o JA3S que estao no pcap sao os do gateway, nao os do servidor. */
+const withoutServerTls = (r: SuricataResult): SuricataResult => ({
+  ...r,
+  tls: r.tls.map((s) => ({ ...s, ja3s: null, subject: null, issuer: null, notAfter: null })),
+});
+
 /** Processos ligados a amostra por evidencia (sem ser por parentesco) na resposta. */
 const LINKED_MAX = 50;
+
+const NETWORK_PAGE = 200;
+const NetworkQuery = z.object({
+  kinds: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v.split(',') : [...NETWORK_KINDS]))
+    .pipe(z.array(z.enum(NETWORK_KINDS)).min(1)),
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+});
 
 const TimelineQuery = z.object({
   /** sample: so a amostra e o que ela abriu; all: tudo (com o ruido do Windows). */
@@ -348,6 +370,8 @@ export async function sandboxRoutes(app: FastifyInstance) {
       // Dump de memoria depois da execucao automatica (plans/novas-analises, item 3).
       memoryDumpEnabled: memdumpEnabled(),
       dllExports,
+      // Modos de rede do runner e o que vale sem escolha.
+      network: isAnalyst(user) ? await networkOptions() : null,
       session: session ? localizeSession(session, requestLang(req)) : null,
       sysmonIndicators: sysmonFound,
       networkIndicators: [
@@ -384,6 +408,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
         autoRunError: true,
         autoRunArgs: true,
         autoRunExport: true,
+        network: true,
         analyst: { select: { id: true, displayName: true } },
       },
     });
@@ -416,7 +441,13 @@ export async function sandboxRoutes(app: FastifyInstance) {
     if (!options.success) return sendValidationError(reply, options.error, 'Parâmetros inválidos.');
     const result = await createSession(entry, user.id, options.data);
     if (!result.ok) return reply.code(result.code).send({ error: result.error });
-    await recordEvent(prisma, { entryId: entry.id, actorId: user.id, type: 'SANDBOX_OPENED' });
+    await recordEvent(prisma, {
+      entryId: entry.id,
+      actorId: user.id,
+      type: 'SANDBOX_OPENED',
+      // A saida real para a internet fica no historico da amostra.
+      ...(result.session.network === 'internet' && { detail: 'internet real' }),
+    });
 
     return reply.code(201).send({ session: result.session });
   });
@@ -498,6 +529,10 @@ export async function sandboxRoutes(app: FastifyInstance) {
         { method: 'POST' },
       );
       await waitTask(upid, 120_000);
+      // Ao religar, o gateway da rede nasce de novo, com outra CA.
+      if (action === 'on' && session.tlsInspect) {
+        await prisma.sandboxSession.update({ where: { id }, data: { tlsCaAt: null } });
+      }
     } catch (err) {
       return reply.code(502).send({ error: msg(err) });
     }
@@ -558,7 +593,14 @@ export async function sandboxRoutes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     const session = await prisma.sandboxSession.findUnique({
       where: { id },
-      select: { id: true, status: true, artifactsNote: true, startedAt: true, stoppedAt: true },
+      select: {
+        id: true,
+        status: true,
+        artifactsNote: true,
+        startedAt: true,
+        stoppedAt: true,
+        tlsInspect: true,
+      },
     });
     if (!session) {
       reply.code(404).send({ error: 'Ambiente não encontrado.' });
@@ -599,7 +641,9 @@ export async function sandboxRoutes(app: FastifyInstance) {
     const idsResult =
       capture?.idsStatus === 'DONE' && capture.idsResult
         ? withOwners(
-            capture.idsResult as object,
+            session.tlsInspect
+              ? withoutServerTls(capture.idsResult as unknown as SuricataResult)
+              : (capture.idsResult as object),
             await networkOwners(session.id, (await sampleOf(session.id)).tree),
           )
         : null;
@@ -673,6 +717,99 @@ export async function sandboxRoutes(app: FastifyInstance) {
     return reply
       .header('Content-Type', 'application/vnd.tcpdump.pcap')
       .header('Content-Disposition', `attachment; filename="captura-${session.id}.pcap"`)
+      .header('X-Content-Type-Options', 'nosniff')
+      .header('Cache-Control', 'private, no-store')
+      .send(obj.Body as Readable);
+  });
+
+  // ---- Conversas de rede registradas pelo gateway (lib/network-events.ts) ----
+  app.get('/api/sandbox/:id/network', async (req, reply) => {
+    const session = await artifactSession(req, reply);
+    if (!session) return;
+    const parsed = NetworkQuery.safeParse(req.query);
+    if (!parsed.success) return sendValidationError(reply, parsed.error, 'Parâmetros inválidos.');
+    if (session.status === 'RUNNING') {
+      await collectNetwork(session.id).catch((err: unknown) =>
+        req.log.warn({ err }, '[rede] leitura falhou'),
+      );
+    }
+    const { kinds, page } = parsed.data;
+    const [row, counts, events, { tree }] = await Promise.all([
+      prisma.sandboxSession.findUnique({
+        where: { id: session.id },
+        select: {
+          network: true,
+          tlsInspect: true,
+          tlsCaAt: true,
+          tlsCaError: true,
+          tlsKeysKey: true,
+        },
+      }),
+      prisma.sandboxNetworkEvent.groupBy({
+        by: ['kind'],
+        where: { sessionId: session.id },
+        _count: true,
+      }),
+      networkEvents(session.id, { kinds, skip: (page - 1) * NETWORK_PAGE, take: NETWORK_PAGE }),
+      sampleOf(session.id),
+    ]);
+    const owners = await networkOwners(session.id, tree);
+    const lang = requestLang(req);
+    return reply.send({
+      mode: row!.network,
+      tlsInspect: row!.tlsInspect,
+      ca: { at: row!.tlsCaAt, error: localizeText(row!.tlsCaError, lang) },
+      keys: Boolean(row!.tlsKeysKey),
+      counts: Object.fromEntries(counts.map((c) => [c.kind, c._count])),
+      page,
+      pageSize: NETWORK_PAGE,
+      events: events.map((e) => ({
+        seq: e.seq,
+        time: e.time,
+        kind: e.kind,
+        proto: e.proto,
+        dst: e.dst,
+        dstPort: e.dstPort,
+        host: e.host,
+        tls: e.tls,
+        simulated: e.simulated,
+        by: eventOwners(e, owners),
+        ...e.data,
+        error: localizeText(e.data.error ?? null, lang),
+        cert: e.data.cert && {
+          ...e.data.cert,
+          problem: localizeText(e.data.cert.problem ?? null, lang),
+        },
+      })),
+    });
+  });
+
+  // As chaves das sessoes TLS (formato SSLKEYLOGFILE), para o Wireshark abrir o pcap.
+  app.get('/api/sandbox/:id/network/keys', async (req, reply) => {
+    const session = await artifactSession(req, reply);
+    if (!session) return;
+    const row = await prisma.sandboxSession.findUnique({
+      where: { id: session.id },
+      select: { tlsKeysKey: true, entry: { select: { ownerId: true, title: true } } },
+    });
+    const obj = row?.tlsKeysKey
+      ? await s3
+          .send(new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: row.tlsKeysKey }))
+          .catch(() => null)
+      : null;
+    if (!row || !obj) {
+      return reply.code(404).send({ error: 'Chaves do TLS não encontradas.' });
+    }
+    await audit(prisma, req, {
+      action: 'SANDBOX_PCAP_DOWNLOADED',
+      actorId: session.viewer.id,
+      targetUserId: row.entry.ownerId,
+      targetLabel: row.entry.title,
+      detail: `ambiente ${session.id} · chaves TLS`,
+    });
+    return reply
+      .header('Content-Type', 'text/plain; charset=utf-8')
+      .header('Content-Disposition', `attachment; filename="chaves-tls-${session.id}.log"`)
       .header('X-Content-Type-Options', 'nosniff')
       .header('Cache-Control', 'private, no-store')
       .send(obj.Body as Readable);
@@ -757,6 +894,28 @@ export async function sandboxRoutes(app: FastifyInstance) {
     });
     const name = sampleFileName({ originalFilename: row?.entry.originalFilename ?? null });
     return { name, entryId: row?.entryId ?? '', tree: await sampleTree(sessionId, name) };
+  };
+
+  /** Os pedidos HTTP e envios da amostra, sem repetir, para o resumo da execucao. */
+  const sampleRequests = async (sessionId: string, tree: SampleTree) => {
+    const [events, owners] = await Promise.all([
+      networkEvents(sessionId, { kinds: ['http', 'mail', 'ftp'], take: 5000 }),
+      networkOwners(sessionId, tree),
+    ]);
+    const lines = events
+      // O que o Sysmon atribui a outro processo (o Windows) fica de fora.
+      .filter((e) => {
+        const by = eventOwners(e, owners);
+        return by.some((o) => o.sample) || (!by.length && e.kind !== 'http');
+      })
+      .map((e) =>
+        e.kind === 'http'
+          ? `${e.data.method} ${e.data.url}`
+          : e.kind === 'mail'
+            ? `SMTP ${e.host ?? e.dst}: ${e.data.from ?? e.data.user ?? '?'} → ${e.data.to?.join(', ') || '?'}`
+            : `FTP ${e.host ?? e.dst}: ${e.data.method} ${e.data.path ?? e.data.user ?? ''}`,
+      );
+    return [...new Set(lines)].slice(0, 50).map((l) => l.slice(0, 500));
   };
 
   // ---- Dump de memoria dos processos da amostra (plans/novas-analises, item 3) ----
@@ -1039,6 +1198,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
           autoRunSysmon: true,
           autoRunArgs: true,
           autoRunExport: true,
+          network: true,
           analyst: { select: { displayName: true } },
         },
       }),
@@ -1071,6 +1231,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
         autoRunSysmon: row?.autoRunSysmon ?? null,
         autoRunArgs: row?.autoRunArgs ?? null,
         autoRunExport: row?.autoRunExport ?? null,
+        network: row?.network ?? 'isolated',
       },
       sample: { name, found: tree.size > 0, processes: tree.size },
       sysmon: sysmon
@@ -1081,6 +1242,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
           }
         : null,
       behaviors: await sessionBehaviors(session.id, tree),
+      requests: await sampleRequests(session.id, tree),
       ...(await sampleRunLists(session.id, tree)),
       appeared: lists.length > 1 ? newProcesses(first, last) : [],
       screenshots: shots,

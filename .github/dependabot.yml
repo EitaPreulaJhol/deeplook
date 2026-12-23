@@ -44,6 +44,17 @@ updates:
       - dependency-name: typescript
         versions: ['>= 6']
 
+  # Gateway da rede do sandbox. O gVisor nao tem versao: segue o ramo `go`, com data no numero.
+  - package-ecosystem: gomod
+    directory: /apps/qemu-runner/gateway
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    groups:
+      patches:
+        update-types: [minor, patch]
+
   - package-ecosystem: npm
     directory: /apps/web
     schedule:

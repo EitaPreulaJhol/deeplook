@@ -144,6 +144,8 @@ export const HISTORY_EN: readonly (readonly [pt: string, en: string])[] = [
   ['Atualização automática dos pacotes YARA', 'Automatic update of the YARA packs'],
   ['{0} indicador(es)', '{0} indicator(s)'],
   // Download do pcap do sandbox (plano pos-revisao, item 5.4).
+  ['ambiente {0} · chaves TLS', 'environment {0} · TLS keys'],
+  ['internet real', 'real internet'],
   ['ambiente {0} · {1} bytes', 'environment {0} · {1} bytes'],
   // Monitoramento (plans/monitoramento): ambiente encerrado e trabalhos cancelados ou refeitos.
   ['ambiente {0} · {1}', 'environment {0} · {1}'],

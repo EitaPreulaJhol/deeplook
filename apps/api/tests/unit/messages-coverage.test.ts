@@ -79,6 +79,11 @@ const NOT_SENT: [text: string, reason: string][] = [
   ['o processo já terminou', DATA],
   ['dump de {0} MB, acima do teto (SANDBOX_MEMDUMP_MAX_MB)', DATA],
   ['resposta inesperada da VM ao tirar o dump', DATA],
+  // Rede do sandbox: o motivo fica no ambiente (CA) ou so no log.
+  ['o runner não entregou a CA da rede', DATA],
+  ['a VM não confirmou a instalação da CA', DATA],
+  ['o arquivo baixado não chegou inteiro do runner', 'so log: a leitura da rede segue'],
+  ['o runner respondeu HTTP {0} aos registros de rede.', 'so log: a leitura da rede segue'],
   // Arquivos gravados pela amostra (sandbox-dropped.ts): o motivo fica na linha do arquivo.
   ['o arquivo não existe mais na VM', DATA],
   ['a VM não deixou ler o arquivo', DATA],

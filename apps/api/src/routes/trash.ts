@@ -9,6 +9,7 @@ import { recordEvent } from '../lib/events';
 import { deleteGhidraProject, deleteGhidraPseudo, queueBsimDeletion } from '../lib/ghidra';
 import { jarKeysOf } from '../lib/jar';
 import { captureKeysOf } from '../lib/network-capture';
+import { tlsKeysOf } from '../lib/network-events';
 import { prisma } from '../lib/prisma';
 import { pydecKeysOf } from '../lib/pydec';
 import { deleteStoredFile } from '../lib/retention';
@@ -163,6 +164,7 @@ export async function trashRoutes(app: FastifyInstance) {
         // O fonte Python descompilado (pycdc).
         ...(await pydecKeysOf(id)),
         ...(await captureKeysOf(id)),
+        ...(await tlsKeysOf(id)),
         ...captures
           .flatMap((c) => [c.screenshotKey, c.htmlKey])
           .filter((k): k is string => Boolean(k)),

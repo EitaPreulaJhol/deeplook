@@ -2066,6 +2066,7 @@ export interface SandboxRunSummary {
     autoRunSysmon: boolean | null;
     autoRunArgs?: string | null;
     autoRunExport?: string | null;
+    network?: SandboxNetworkMode;
   };
   sample: { name: string; found: boolean; processes: number };
   sysmon: { available: boolean; reason: string | null; events: number | null } | null;
@@ -2081,6 +2082,8 @@ export interface SandboxRunSummary {
   files: string[];
   registry: { key: string; action: string | null; details: string | null }[];
   behaviors?: SandboxBehaviorItem[];
+  /** Pedidos HTTP, e-mails e FTP da amostra, em texto. */
+  requests?: string[];
   /** Thread remota e imagem adulterada (sem os simples acessos a processo). */
   injections?: { type: string; image: string | null; target: string | null }[];
   appeared: { pid: number; ppid: number | null; name: string; cmd: string | null }[];
@@ -2088,6 +2091,70 @@ export interface SandboxRunSummary {
 }
 
 /** Uma execucao (sessao) da amostra no historico: GET /api/entries/:id/sandbox/sessions. */
+export type SandboxNetworkMode = 'isolated' | 'fake' | 'internet';
+export type SandboxNetworkKind =
+  'http' | 'dns' | 'tls' | 'mail' | 'ftp' | 'raw' | 'ping' | 'blocked' | 'limit';
+
+export interface SandboxNetworkBody {
+  size: number;
+  sha256?: string;
+  saved?: boolean;
+  /** O comeco do conteudo: texto ou, se binario, hexadecimal. */
+  text?: string;
+  hex?: string;
+}
+
+export interface SandboxNetworkEvent {
+  seq: number;
+  time: string;
+  kind: SandboxNetworkKind;
+  proto: string | null;
+  dst: string | null;
+  dstPort: number | null;
+  host: string | null;
+  tls: boolean;
+  /** Respondido pelo simulador: nada saiu. */
+  simulated: boolean;
+  by: NetworkOwner[];
+  qtype?: string;
+  answers?: string[];
+  method?: string;
+  url?: string;
+  headers?: Record<string, string>;
+  status?: number;
+  respType?: string;
+  request?: SandboxNetworkBody;
+  response?: SandboxNetworkBody;
+  version?: string;
+  alpn?: string;
+  cert?: {
+    subject: string;
+    issuer: string;
+    notAfter: string;
+    sha256: string;
+    problem?: string | null;
+  };
+  user?: string;
+  password?: string;
+  from?: string;
+  to?: string[];
+  path?: string;
+  error?: string | null;
+}
+
+/** GET /api/sandbox/:id/network: as conversas registradas pelo gateway da rede. */
+export interface SandboxTraffic {
+  mode: SandboxNetworkMode;
+  tlsInspect: boolean;
+  ca: { at: string | null; error: string | null };
+  /** Ha chaves do TLS para baixar. */
+  keys: boolean;
+  counts: Partial<Record<SandboxNetworkKind, number>>;
+  page: number;
+  pageSize: number;
+  events: SandboxNetworkEvent[];
+}
+
 /** GET /api/sandbox/:id/dropped. */
 export interface SandboxDropped {
   enabled: boolean;

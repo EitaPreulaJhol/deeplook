@@ -32,6 +32,26 @@ after(async () => {
   echo.close();
 });
 
+test('egress do sandbox: portas próprias e túnel que aguenta ficar parado', async () => {
+  const { port } = echo.address();
+  const own = await startProxy({
+    allowHosts: new Set(['127.0.0.1']),
+    blockedPorts: new Set([port + 1, 445]),
+    idleMs: 60_000,
+  });
+  try {
+    // SSH na lista do navegador, mas nao nesta: o que manda e a lista dada.
+    assert.equal((await tunnel(own.port, `127.0.0.1:${port}`)).status, 200);
+    const refused = await tunnel(own.port, '127.0.0.1:445');
+    assert.equal(refused.status, 403);
+    assert.equal(decodeURIComponent(refused.headers['x-deeplook-blocked']), 'porta 445 recusada');
+    const internal = await tunnel(own.port, '10.0.0.1:80');
+    assert.match(decodeURIComponent(internal.headers['x-deeplook-blocked']), /endereço interno/);
+  } finally {
+    await own.close();
+  }
+});
+
 /** GET pela forma absoluta, como o Chromium fala com um proxy. */
 function viaProxy(port, url) {
   return new Promise((resolve, reject) => {

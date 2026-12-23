@@ -15,10 +15,12 @@ import type { Entry, Prisma, SandboxSession } from '../generated/prisma/client';
 import { recordEvent } from './events';
 import { log, reason } from './log';
 import { reconcileCaptures, startCapture, stopCapture } from './network-capture';
+import { finishNetwork } from './network-events';
 import { prisma } from './prisma';
 import { s3 } from './s3';
 import { collectArtifacts, startArtifactCollector } from './sandbox-artifacts';
 import { control, controlNode, SandboxControlError, uploadIso, waitTask } from './sandbox-control';
+import { type NetworkMode, networkOptions, startNetwork } from './sandbox-network';
 
 const execFileAsync = promisify(execFile);
 
@@ -181,6 +183,8 @@ export async function createSession(
     memoryDump = false,
     args,
     dllExport,
+    network,
+    tlsInspect = true,
     profile = env.QEMU_PROFILE,
   }: {
     autoRun?: boolean;
@@ -193,6 +197,10 @@ export async function createSession(
     /** Argumentos da amostra e funcao da DLL, na execucao automatica. */
     args?: string;
     dllExport?: string;
+    /** Modo de rede (lib/sandbox-network.ts); sem escolha, o SANDBOX_NETWORK. */
+    network?: NetworkMode;
+    /** Abrir o TLS no modo internet (no simulado, sempre). */
+    tlsInspect?: boolean;
     /** Perfil de hardware/template do clone (templates/<id>). */
     profile?: string;
   } = {},
@@ -230,6 +238,12 @@ export async function createSession(
     };
   }
 
+  const available = await networkOptions();
+  const mode = network ?? available.default;
+  if (!available.modes.includes(mode)) {
+    return { ok: false, code: 409, error: 'O runner não oferece esse modo de rede agora.' };
+  }
+
   const session = await prisma.sandboxSession.create({
     data: {
       entryId: entry.id,
@@ -238,6 +252,8 @@ export async function createSession(
       profile,
       name: vmName(entry),
       status: 'REQUESTED',
+      network: mode,
+      tlsInspect: mode === 'fake' || (mode === 'internet' && tlsInspect),
       phase: 'na-fila',
       expiresAt: new Date(Date.now() + Math.min(minutes, env.SANDBOX_TTL_MINUTES) * 60_000),
       ...(autoRun ? { autoRun: 'PENDING' as const } : {}),
@@ -423,6 +439,10 @@ export async function provision(sessionId: string): Promise<void> {
         // (ide2) NAO aceita o sub-campo ro=1 (so o SCSI aceita); manda-lo faz o runner
         // responder "ide2.ro: property is not defined in schema".
         ide2: `${volume},media=cdrom`,
+        ...(session.network !== 'isolated' && {
+          network: session.network,
+          tls_inspect: session.tlsInspect ? 1 : 0,
+        }),
       },
     });
 
@@ -534,6 +554,7 @@ export async function dispose(
     // 3. Captura de rede (plano pos-revisao, 5.4): com a VM desligada, o pcap esta completo.
     // Antes de destruir a VM: no runner QEMU o arquivo vive na pasta dela.
     await stopCapture(sessionId);
+    await finishNetwork(sessionId);
 
     // 4. Destroi a VM e os discos do clone.
     try {
@@ -755,6 +776,8 @@ export async function initSandbox(log: {
     startSandboxReaper();
     // Artefatos (revisao 3.7): print e processos dos ambientes em execucao.
     startArtifactCollector();
+    // A CA da rede nos ambientes em que o analista roda a amostra a mao.
+    startNetwork();
   } catch (err) {
     log.error({ err }, '[sandbox] falha ao inicializar o sandbox');
   } finally {

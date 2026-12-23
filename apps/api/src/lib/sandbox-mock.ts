@@ -50,6 +50,7 @@ const agentJobs = new Map<
   | 'memclean'
   | 'clean'
   | 'dropstat'
+  | 'roots'
 >();
 /** O script de cada execucao do agente (o dump de memoria le o deslocamento dele). */
 const agentScripts = new Map<number, string>();
@@ -63,6 +64,13 @@ export const mockMemory = {
   gz: null as Buffer | null,
   cleaned: [] as string[],
   dumped: [] as number[],
+};
+/** A rede do runner: os modos oferecidos e os registros do gateway, por nome (ou SHA-256). */
+export const mockNetwork = {
+  modes: ['isolated', 'fake'] as ('isolated' | 'fake' | 'internet')[],
+  files: new Map<string, Buffer>(),
+  /** CAs instaladas na VM. */
+  roots: [] as string[],
 };
 /** Arquivos que a "VM" tem para a recuperacao, pelo caminho (lib/sandbox-dropped.ts). */
 export const mockFiles = new Map<string, Buffer>();
@@ -181,6 +189,9 @@ export function mockReset(): void {
   mockSysmon.extra = [];
   mockSysmon.clockAheadMs = 0;
   mockFiles.clear();
+  mockNetwork.modes = ['isolated', 'fake'];
+  mockNetwork.files.clear();
+  mockNetwork.roots.length = 0;
   mockMemory.dump = null;
   mockMemory.gz = null;
   mockMemory.cleaned = [];
@@ -371,19 +382,21 @@ export async function controlMock(
         ? raw.includes('WIN_UPDATE_CLEAN')
           ? 'clean'
           : 'processes'
-        : script.includes('WIN_UPDATE_DROPSTAT')
-          ? 'dropstat'
-          : script.includes('WIN_UPDATE_MEMDUMP')
-            ? 'memdump'
-            : script.includes('WIN_UPDATE_MEMREAD')
-              ? 'memread'
-              : script.includes('WIN_UPDATE_MEMCLEAN')
-                ? 'memclean'
-                : script.includes('WIN_UPDATE_AUTORUN')
-                  ? 'autorun'
-                  : script.includes('WIN_UPDATE_SYSMON_PROBE')
-                    ? 'probe'
-                    : 'sysmon';
+        : script.includes('WIN_UPDATE_ROOTS')
+          ? 'roots'
+          : script.includes('WIN_UPDATE_DROPSTAT')
+            ? 'dropstat'
+            : script.includes('WIN_UPDATE_MEMDUMP')
+              ? 'memdump'
+              : script.includes('WIN_UPDATE_MEMREAD')
+                ? 'memread'
+                : script.includes('WIN_UPDATE_MEMCLEAN')
+                  ? 'memclean'
+                  : script.includes('WIN_UPDATE_AUTORUN')
+                    ? 'autorun'
+                    : script.includes('WIN_UPDATE_SYSMON_PROBE')
+                      ? 'probe'
+                      : 'sysmon';
       if (kind === 'autorun' && mockAgentBusy.autorunStart) {
         mockAgentBusy.autorunTries += 1;
         throw new Error(`VM ${vmid} qga command 'guest-exec' failed - got timeout`);
@@ -411,6 +424,11 @@ export async function controlMock(
         exitcode: 0,
         'out-data': `DUMP_OK|${mockMemory.dump.length}|${mockMemory.gz.length}|${sha}|${path}\r\n`,
       };
+    }
+    if (rest.startsWith('/agent/exec-status') && agentJobs.get(execPid) === 'roots') {
+      const der = /FromBase64String\('([^']+)'\)/.exec(agentScripts.get(execPid) ?? '')?.[1] ?? '';
+      mockNetwork.roots.push(der);
+      return { exited: 1, exitcode: 0, 'out-data': 'CA_OK\r\n' };
     }
     if (rest.startsWith('/agent/exec-status') && agentJobs.get(execPid) === 'dropstat') {
       const path = /-LiteralPath '([^']+)'/.exec(agentScripts.get(execPid) ?? '')?.[1] ?? '';

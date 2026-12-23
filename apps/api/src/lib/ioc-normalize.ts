@@ -22,6 +22,8 @@ export function isPrivateIpv4(ip: string): boolean {
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168) ||
+    // 198.18.0.0/15 e reservada a testes: os enderecos da internet simulada do sandbox.
+    (a === 198 && (b === 18 || b === 19)) ||
     a >= 224
   );
 }

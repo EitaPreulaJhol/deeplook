@@ -375,6 +375,9 @@ const EnvSchema = z
     SANDBOX_MEMDUMP_MAX_MB: z.coerce.number().int().min(0).max(4096).default(512),
     SANDBOX_MEMDUMP_MAX_PROCESSES: z.coerce.number().int().min(1).max(20).default(4),
     SANDBOX_MEMDUMP_DELAY_S: z.coerce.number().int().min(0).max(3600).default(120),
+    // Modo de rede sem escolha do analista, se o runner o oferece: isolated ou fake (o internet,
+    // so escolhido a cada ambiente).
+    SANDBOX_NETWORK: z.enum(['isolated', 'fake']).default('fake'),
     // Arquivos gravados pela amostra e recuperados da VM, por execucao (0 desliga), e o teto de cada.
     SANDBOX_DROPPED_MAX_FILES: z.coerce.number().int().min(0).max(50).default(10),
     SANDBOX_DROPPED_MAX_MB: z.coerce.number().int().min(1).max(256).default(32),

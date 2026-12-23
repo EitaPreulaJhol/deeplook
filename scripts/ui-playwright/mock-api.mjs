@@ -2213,6 +2213,7 @@ export async function setupMock(context, state) {
           // Dialogo de inicio (plans/ajustes-usabilidade, item 5).
           ttlMinutes: state.sandboxTtl ?? 60,
           captureEnabled: state.sandboxCapture ?? false,
+          network: state.sandboxNetworkModes ? { modes: state.sandboxNetworkModes, default: 'fake' } : null,
           session: state.sandboxes[m[1]] ?? null,
           sysmonIndicators: state.sysmonIndicators?.[m[1]] ?? [],
           networkIndicators: state.networkIndicators?.[m[1]] ?? [],
@@ -2239,6 +2240,19 @@ export async function setupMock(context, state) {
         return json(route, 200, { sessions: state.sandboxRuns?.[m[1]] ?? fallback });
       }
       // Resumo de uma execucao (ficha impressa e Markdown; plans/ajustes-usabilidade, item 6).
+      m = p.match(/^\/api\/sandbox\/([\w-]+)\/network$/);
+      if (m) {
+        const traffic = state.sandboxTraffic?.[m[1]] ?? {
+          mode: 'isolated', tlsInspect: false, ca: { at: null, error: null }, keys: false, counts: {}, events: [],
+        };
+        const kinds = url.searchParams.get('kinds')?.split(',');
+        return json(route, 200, {
+          ...traffic,
+          page: 1,
+          pageSize: 200,
+          events: traffic.events.filter((e) => !kinds || kinds.includes(e.kind)),
+        });
+      }
       m = p.match(/^\/api\/sandbox\/([\w-]+)\/dropped$/);
       if (m) {
         if (req.method() === 'POST') {

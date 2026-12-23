@@ -299,6 +299,40 @@ process; `0` turns it off) and `SANDBOX_MEMDUMP_MAX_PROCESSES` (default 4). In t
 of a small process took about 20 s (11 MB, 4 MB with gzip). Volatility 3 does not read minidumps: the
 region search is `malfind`'s, done on the dump itself.
 
+### VM network
+
+The start dialog lets you pick the environment's network:
+
+| Mode | What happens | What leaves the server |
+|---|---|---|
+| **Isolated** | Nothing answers | Nothing |
+| **Simulated internet** (default, `SANDBOX_NETWORK`) | DeepLook answers in place of the servers: DNS, HTTP, HTTPS, SMTP, FTP, NTP and ping | Nothing |
+| **Real internet** | TCP connections go out through a dedicated proxy; it only exists if the admin turns it on ([`docs/qemu.md`](qemu.md), section 6) | The sample's traffic |
+
+This is done by a gateway the runner starts for each VM (`apps/qemu-runner/gateway`), with no privileges
+at all: it receives the Ethernet frames from QEMU and terminates the connections right there.
+
+- **The VM's network conversations:** every DNS query, HTTP request with headers and body, e-mail
+  (account, password, recipients and message), FTP login and upload, and connection in a protocol of its
+  own, with the process responsible when Sysmon recorded it. Bodies show the first 8 KB, the size and the
+  SHA-256.
+- **TLS opened:** each environment has its own CA, which DeepLook installs in the VM before the sample
+  and which dies with it. A program that checks the certificate (*pinning*) refuses the first
+  connection; on the real internet, the next ones to the same destination go through unopened. The
+  **"Download the TLS keys"** link gives the file that lets Wireshark open the pcap.
+- **Downloaded files** on the real internet (programs, scripts, packages) become child samples, along
+  with the written ones, even if the sample never writes them to disk.
+- **Simulated addresses:** on the simulated internet, each name gets an address from `198.18.0.0/15`, a
+  range reserved for tests. They do not go into the suggested IOCs; the names do. The public IP the
+  sample finds out is `203.0.113.47`.
+- **On the real internet**, mail is always answered by the simulator (no spam goes out), and SSH, Telnet,
+  SMB, RDP, WinRM, VNC and databases are refused, as are the internal network and cloud metadata. Only
+  TCP and DNS go out: QUIC falls back to HTTPS, and other UDP is noted as blocked. There are caps per
+  environment: 50 MB sent, 1 GB received, 200 simultaneous connections and 600 new ones per minute.
+
+With TLS opened, the certificate and the JA3S that Suricata reads from the pcap are the gateway's, so the
+screen does not show them; the real server's certificate appears in the conversation. IPv4 only.
+
 ### Files written by the sample
 
 The second stage often exists only inside the VM, which is destroyed at the end. DeepLook recovers the
@@ -375,7 +409,7 @@ it.
 | GET | `/api/entries/:id/hex` | File bytes (`offset`, `length` up to 4 KB), in base64 (analysts) |
 | GET | `/api/entries/:id/hex/search` | Search the whole file (`q`, `kind=text\|bytes`): up to 200 positions |
 | GET | `/api/entries/:id/sandbox` | Active session of the sample (used in the panel) |
-| POST | `/api/entries/:id/sandbox` | Opens the environment (analyst); `{"autoRun":true}` runs the sample by itself, with optional `args` and `dllExport`, `minutes` (5 up to `SANDBOX_TTL_MINUTES`) sets the duration and `{"capture":false}` turns network capture off |
+| POST | `/api/entries/:id/sandbox` | Opens the environment (analyst); `{"autoRun":true}` runs the sample by itself, with optional `args` and `dllExport`, `network` (`isolated`, `fake` or `internet`) picks the network and `{"tlsInspect":false}` leaves TLS closed on the real internet, `minutes` (5 up to `SANDBOX_TTL_MINUTES`) sets the duration and `{"capture":false}` turns network capture off |
 | GET | `/api/sandbox` | Lists environments (`?active=true`, `?scope=all` for admin) |
 | GET | `/api/sandbox/:id` | Details + current VM state (panel polling) |
 | POST | `/api/sandbox/:id/extend` | Extends the deadline |
@@ -385,6 +419,8 @@ it.
 | GET | `/api/sandbox/:id/console/credentials` | Ephemeral console password (VNC auth in the handshake) |
 | GET | `/api/sandbox/:id/console/ws` | WebSocket (authenticated proxy to the runner) |
 | GET | `/api/sandbox/:id/screenshot` | Screen capture (PNG) from QMP `screendump`; the panel can also capture the noVNC canvas |
+| GET | `/api/sandbox/:id/network` | Network conversations (`?kinds=http,dns&page=1`) |
+| GET | `/api/sandbox/:id/network/keys` | TLS keys (SSLKEYLOGFILE), after the environment ends |
 | GET/POST | `/api/sandbox/:id/dropped` | Files the sample wrote: the list and, with the environment up, recovery now |
 | GET | `/api/sandbox/:id/behavior` | What the sample did, with the evidence, and the ATT&CK matrix |
 | GET | `/api/sandbox/:id/artifacts` | Environment artifacts: screenshots, processes, Sysmon, network traffic and Suricata |

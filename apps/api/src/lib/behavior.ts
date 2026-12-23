@@ -1,5 +1,7 @@
 import { normalizeTechniques } from './attack';
 import { hostIndicator } from './ioc-normalize';
+import { eventOwners, type NetworkEvent, networkEvents } from './network-events';
+import { type NetworkOwners, networkOwners } from './network-owners';
 import { prisma } from './prisma';
 import { type SampleTree } from './sample-tree';
 import { apiTime, sysmonOffset } from './sysmon-store';
@@ -99,7 +101,10 @@ const any =
 /** Destino publico de uma conexao (3): `ip:porta`. */
 const publicPeer = (e: BehaviorEvent): string | null => {
   const ip = e.eventId === 3 ? e.data.DestinationIp : null;
-  return ip && hostIndicator(ip) ? `${ip}:${e.data.DestinationPort ?? '?'}` : null;
+  // Na internet simulada, o endereco e o que o gateway inventou: a tentativa vale do mesmo jeito.
+  return ip && (hostIndicator(ip) || /^198\.1[89]\./.test(ip))
+    ? `${ip}:${e.data.DestinationPort ?? '?'}`
+    : null;
 };
 
 const EXECUTABLE = /\.(exe|dll|scr|com|pif|sys|cpl|ps1|bat|cmd|vbs|vbe|js|jse|wsf|hta|msi|jar)$/i;
@@ -531,7 +536,11 @@ const EVENT_IDS = [1, 3, 8, 10, 11, 13, 19, 20, 21, 22, 23, 25, 26];
 
 /** Os comportamentos da amostra numa execucao. */
 export async function sessionBehaviors(sessionId: string, tree: SampleTree): Promise<Behavior[]> {
-  if (!tree.size) return [];
+  const network = networkBehaviors(
+    await networkEvents(sessionId, { kinds: ['http', 'mail', 'ftp', 'raw'], take: 5000 }),
+    await networkOwners(sessionId, tree),
+  );
+  if (!tree.size) return network;
   const [rows, offsetMs] = await Promise.all([
     prisma.sandboxSysmonEvent.findMany({
       where: { sessionId, eventId: { in: EVENT_IDS }, ...tree.where() },
@@ -540,9 +549,126 @@ export async function sessionBehaviors(sessionId: string, tree: SampleTree): Pro
     }),
     sysmonOffset(sessionId),
   ]);
-  return behaviorsOf(
-    rows.map((r) => ({ ...r, data: r.data as BehaviorEvent['data'] })),
-    offsetMs,
+  return byLevel([
+    ...behaviorsOf(
+      rows.map((r) => ({ ...r, data: r.data as BehaviorEvent['data'] })),
+      offsetMs,
+    ),
+    ...network,
+  ]);
+}
+
+const byLevel = (list: Behavior[]) =>
+  list.sort((a, b) => ORDER.indexOf(a.level) - ORDER.indexOf(b.level));
+
+interface NetworkRule {
+  id: string;
+  level: BehaviorLevel;
+  techniques: string[];
+  /** So conta se o Sysmon liga a conexao a amostra: o proprio Windows tambem faz isso. */
+  ownedOnly?: boolean;
+  match: (e: NetworkEvent) => string | null | undefined | false;
+}
+
+const WEBHOOK =
+  /^https?:\/\/(?:api\.telegram\.org\/bot[^/]+\/|(?:[\w-]+\.)?discord(?:app)?\.com\/api\/webhooks\/|hooks\.slack\.com\/)/i;
+const CODE_URL = /\.(exe|dll|scr|ps1|vbs|hta|bat|cmd|msi|jar|sct)(?:$|\?)/i;
+
+/** Sobre as conversas que o gateway da rede registrou, com o TLS aberto. */
+export const NETWORK_RULES: NetworkRule[] = [
+  {
+    id: 'mailExfil',
+    level: 'high',
+    techniques: ['T1048.003'],
+    match: (e) =>
+      e.kind === 'mail' &&
+      `${e.data.from || e.data.user || '?'} → ${e.data.to?.join(', ') || '?'} (${e.host ?? e.dst}:${e.dstPort})`,
+  },
+  {
+    id: 'ftpUpload',
+    level: 'high',
+    techniques: ['T1048.003'],
+    match: (e) =>
+      e.kind === 'ftp' &&
+      e.data.method !== 'LOGIN' &&
+      e.data.method !== 'RETR' &&
+      `${e.data.user ?? '?'}@${e.host ?? e.dst}${e.data.path ?? ''}`,
+  },
+  {
+    id: 'webhookExfil',
+    level: 'high',
+    techniques: ['T1567'],
+    match: (e) => e.kind === 'http' && WEBHOOK.test(e.data.url ?? '') && e.data.url,
+  },
+  {
+    id: 'fetchesCode',
+    level: 'high',
+    techniques: ['T1105'],
+    ownedOnly: true,
+    match: (e) =>
+      e.kind === 'http' &&
+      e.data.method === 'GET' &&
+      (e.data.response?.saved || CODE_URL.test(e.data.url ?? '')) &&
+      e.data.url,
+  },
+  {
+    id: 'postsData',
+    level: 'medium',
+    techniques: ['T1071.001'],
+    ownedOnly: true,
+    match: (e) =>
+      e.kind === 'http' &&
+      (e.data.method === 'POST' || e.data.method === 'PUT') &&
+      !WEBHOOK.test(e.data.url ?? '') &&
+      `${e.data.method} ${e.data.url}`,
+  },
+  {
+    id: 'rawChannel',
+    level: 'medium',
+    techniques: ['T1095'],
+    ownedOnly: true,
+    match: (e) =>
+      e.kind === 'raw' &&
+      (e.data.request?.size ?? 0) > 0 &&
+      `${e.host ?? e.dst}:${e.dstPort}${e.tls ? ' (TLS)' : ''}`,
+  },
+];
+
+export function networkBehaviors(events: NetworkEvent[], owners: NetworkOwners): Behavior[] {
+  return byLevel(
+    NETWORK_RULES.flatMap((rule) => {
+      const keys = new Set<string>();
+      const evidence: BehaviorEvidence[] = [];
+      for (const e of events) {
+        const text = rule.match(e);
+        if (!text) continue;
+        const by = eventOwners(e, owners);
+        const own = by.find((o) => o.sample);
+        // Com dono conhecido e que nao e a amostra, e do Windows ou do template.
+        if (!own && (rule.ownedOnly || by.length)) continue;
+        if (keys.has(text)) continue;
+        keys.add(text);
+        if (evidence.length < EVIDENCE_MAX) {
+          evidence.push({
+            time: e.time.toISOString(),
+            image: own?.image ?? null,
+            pid: null,
+            text: text.slice(0, TEXT_MAX),
+          });
+        }
+      }
+      return keys.size
+        ? [
+            {
+              id: rule.id,
+              level: rule.level,
+              techniques: rule.techniques,
+              count: keys.size,
+              evidence,
+            },
+          ]
+        : [];
+    }),
   );
 }
 

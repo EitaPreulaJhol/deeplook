@@ -102,6 +102,18 @@ export const messages = {
   cryptoMiner: ['Minera criptomoeda', 'Mines cryptocurrency'],
   oddPort: ['Conecta numa porta incomum', 'Connects to an unusual port'],
   contactsInternet: ['Conecta num endereço da internet', 'Connects to an internet address'],
+  mailExfil: ['Envia dados por e-mail', 'Sends data by e-mail'],
+  ftpUpload: ['Envia arquivos por FTP', 'Uploads files over FTP'],
+  webhookExfil: [
+    'Envia dados pelo Telegram, Discord ou Slack',
+    'Sends data through Telegram, Discord or Slack',
+  ],
+  fetchesCode: ['Baixa outro programa ou script', 'Downloads another program or script'],
+  postsData: ['Envia dados a um servidor por HTTP', 'Sends data to a server over HTTP'],
+  rawChannel: [
+    'Fala com um servidor num protocolo próprio',
+    'Talks to a server in a protocol of its own',
+  ],
 } as const satisfies Pairs;
 
 export type BehaviorId = keyof typeof messages;

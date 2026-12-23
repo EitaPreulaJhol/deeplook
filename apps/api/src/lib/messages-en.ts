@@ -608,6 +608,11 @@ export const MESSAGES_EN: readonly (readonly [pt: string, en: string])[] = [
   ],
   ['o modelo respondeu fora do formato pedido', 'the model answered outside the requested format'],
   [
+    'O runner não oferece esse modo de rede agora.',
+    'The runner does not offer that network mode right now.',
+  ],
+  ['Chaves do TLS não encontradas.', 'TLS keys not found.'],
+  [
     'A recuperação de arquivos está desligada (SANDBOX_DROPPED_MAX_FILES=0).',
     'File recovery is turned off (SANDBOX_DROPPED_MAX_FILES=0).',
   ],

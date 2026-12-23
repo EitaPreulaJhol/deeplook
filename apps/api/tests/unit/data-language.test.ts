@@ -51,6 +51,8 @@ const FILES = [
   'service-analysis',
   'sandbox-memdump',
   'sandbox-dropped',
+  'sandbox-network',
+  'network-events',
   // Motivo do trabalho cancelado no Monitoramento (plans/monitoramento).
   'job-control',
   // plans/analise-estatica-ampliada: debug do PE e criptografia (itens 1 e 7).
@@ -167,6 +169,9 @@ const USER_TEXT = new Set([
   // Titulo e descricao do arquivo gravado pela amostra (sandbox-dropped.ts).
   '{0} (gravado no sandbox)',
   'Arquivo gravado em {0} pela execução de "{1}" no sandbox.',
+  // Titulo e descricao do arquivo que ela baixou (network-events.ts).
+  '{0} (baixado no sandbox)',
+  'Arquivo baixado de {0} pela execução de "{1}" no sandbox.',
   // Descricao do PE achado na memoria da emulacao (plans/analise-estatica-ampliada, item 16).
   'PE achado na memória da emulação de "{0}", região {1} ({2}).',
 ]);
@@ -213,6 +218,27 @@ test('data-en.ts não tem pares que o código não usa mais', () => {
     'não é um minidump legível: {0}',
     'imagem acima de {0} pixels',
     'não foi possível ler o arquivo: {0}',
+    // Do gateway da rede do sandbox (apps/qemu-runner/gateway, em Go) e do sandbox-egress.
+    'rede interna',
+    'porta de propagação',
+    'limite de tráfego da execução',
+    'limite de conexões simultâneas',
+    'limite de conexões por minuto',
+    'registro cheio',
+    'UDP sem resposta',
+    'ICMP sem resposta',
+    'o proxy de saída não respondeu',
+    'o destino não respondeu',
+    'porta {0} recusada',
+    '{0} aponta para endereço interno ({1})',
+    'o programa recusou o certificado; as próximas conexões passam sem abrir',
+    'o programa recusou o certificado ou não completou o TLS: {0}',
+    'falha no TLS com o servidor: {0}',
+    'sem resposta',
+    'autoassinado',
+    'vencido',
+    'ainda não vale',
+    'não é deste nome',
     // Do Suricata (apps/suricata/server.py; plano pos-revisao, 5.4).
     'o Suricata falhou: {0}',
     'o arquivo não é um pcap',

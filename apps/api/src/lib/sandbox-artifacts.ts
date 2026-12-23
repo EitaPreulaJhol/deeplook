@@ -3,6 +3,7 @@ import { DeleteObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { env, sandboxEnabled, sandboxMock } from '../env';
 import type { Prisma } from '../generated/prisma/client';
 import { log, reason } from './log';
+import { collectNetwork } from './network-events';
 import { prisma } from './prisma';
 import { s3 } from './s3';
 import {
@@ -455,6 +456,11 @@ export async function collectArtifacts(
   });
   if (!session?.vmid) return result;
   const { node, vmid } = session;
+
+  // O que o gateway da rede registrou: nao depende do agente (lib/network-events.ts).
+  await collectNetwork(sessionId).catch((err: unknown) =>
+    log.warn(`[rede] leitura do ambiente ${sessionId} falhou: ${reason(err)}`),
+  );
 
   try {
     const png = await screenshot(node, vmid);

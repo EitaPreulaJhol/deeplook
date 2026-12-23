@@ -4,6 +4,7 @@ import { log, reason } from './log';
 import { prisma } from './prisma';
 import { sampleFileName } from './sandbox';
 import { agentBusy, collectArtifacts, guestIsWindows, guestRun } from './sandbox-artifacts';
+import { installCa } from './sandbox-network';
 
 /**
  * Execucao automatica da amostra no ambiente isolado. Pedida pelo analista ao abrir o ambiente
@@ -172,6 +173,8 @@ type Waiting = {
   memoryDump: boolean;
   autoRunArgs: string | null;
   autoRunExport: string | null;
+  tlsInspect: boolean;
+  tlsCaAt: Date | null;
   entry: { originalFilename: string | null };
 };
 
@@ -213,6 +216,9 @@ async function step(s: Waiting, now: number): Promise<void> {
     .catch(() => '');
   const sysmon = probe.includes('SYSMON_OK');
   if (!sysmon && now - agentSince.get(s.id)! < autoRunTiming.sysmonWaitMs) return;
+
+  // A CA que abre o TLS, antes da amostra (lib/sandbox-network.ts). A falha nao impede a execucao.
+  if (s.tlsInspect && !s.tlsCaAt) await installCa({ id: s.id, node: s.node, vmid: s.vmid });
 
   // A lista de processos de referencia sai antes da amostra: "processos que surgiram" compara com
   // a primeira lista, e uma primeira lista tirada depois da amostra (a coleta periodica so roda a
@@ -320,6 +326,8 @@ export async function autoRunTick(now = Date.now()): Promise<void> {
         memoryDump: true,
         autoRunArgs: true,
         autoRunExport: true,
+        tlsInspect: true,
+        tlsCaAt: true,
         entry: { select: { originalFilename: true } },
       },
     });

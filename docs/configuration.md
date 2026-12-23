@@ -93,6 +93,7 @@ Every environment variable.
 | `PYDEC_URL` / `PYDEC_TOKEN` | Python decompilation service (pycdc); empty URL turns it off | `http://pydec:4200` / — |
 | `ML_URL` / `ML_TOKEN` | ML models service (StringSifter and EMBER2024); empty URL turns it off | `http://ml:4300` / — |
 | `JAR_MAX_MB` / `JAR_TIMEOUT_S` / `JAR_DECOMPILE_S` / `JAR_MEM_LIMIT` | largest JAR, ceiling of one analysis, CFR ceiling and container memory | `30` / `240` / `200` / `2g` |
+| `SANDBOX_NETWORK` | VM network when the analyst picks none: `fake` (simulated internet) or `isolated` | `fake` |
 | `SANDBOX_DROPPED_MAX_FILES` / `SANDBOX_DROPPED_MAX_MB` | files the sample wrote, recovered as child samples: how many per run (`0` turns it off) and the cap for each | `10` / `32` |
 | `SANDBOX_MEMDUMP_MAX_MB` / `SANDBOX_MEMDUMP_MAX_PROCESSES` / `SANDBOX_MEMDUMP_DELAY_S` | memory dump: cap per process (`0` turns it off), processes per capture, wait after the automatic run | `512` / `4` / `120` |
 | `LLM_PROVIDER` | AI report draft: `anthropic`, `openai` (compatible server) or empty (off) | — |
@@ -146,6 +147,10 @@ Every environment variable.
 | `QEMU_DATA_DIR` | Host directory mounted at `/var/lib/deeplook` | `./data/qemu` |
 | `QEMU_CPUS` / `QEMU_MEMORY_MB` / `QEMU_RUNNER_MEM_LIMIT` | vCPU, RAM per environment and container memory limit | `8` / `4096` / `24g` |
 | `QEMU_CAPTURE` / `SANDBOX_CAPTURE_MODE` | pcap from QEMU's filter-dump (`auto`, `qemu`, `mikrotik`, `off`) | `true` / `auto` |
+| `QEMU_EGRESS_PROXY` | Proxy for the sandbox's **real internet**; with `COMPOSE_PROFILES=sandbox-internet`, `http://sandbox-egress:3128` (`docs/qemu.md`, section 6). Empty = off | empty |
+| `QEMU_EGRESS_DNS` | DNS server for the real internet, over TCP and through the proxy | `1.1.1.1:53` |
+| `SANDBOX_EGRESS_SUBNET` | Fixed subnet for the sandbox's way out, so it can go through a VPN | `172.31.253.0/24` |
+| `SANDBOX_EGRESS_BLOCKED_PORTS` | Ports refused on the way out (mail, spreading and brute force) | see `docker-compose.yml` |
 | `QEMU_ALLOW_EGRESS` | Remove slirp `restrict=on` (default: no host/LAN/Internet from the guest) | `false` |
 | `QEMU_UEFI` / `QEMU_TPM` | OVMF and swtpm (Windows 11) | `true` / `false` |
 | `QEMU_CPU_MODEL` / `QEMU_CPU_FLAGS` / `QEMU_MACHINE` | QEMU CPU and machine options | `host` / `-hypervisor,kvm=off` / `q35` |

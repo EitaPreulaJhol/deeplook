@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 
 import { api } from '../api/client';
-import type { SandboxSession, SandboxStatus } from '../api/types';
+import type { SandboxNetworkMode, SandboxSession, SandboxStatus } from '../api/types';
 import { useConfirm } from '../components/HpsmConfirm';
 import { HpsmToolbar, HpsmToolbarButton, HpsmToolbarDivider } from '../components/HpsmToolbar';
 import { IconRefresh, IconScreen, IconTrash } from '../components/icons';
@@ -56,6 +56,7 @@ export function SandboxConsoleWindowPage() {
         captureEnabled?: boolean;
         memoryDumpEnabled?: boolean;
         dllExports?: string[] | null;
+        network?: { modes: SandboxNetworkMode[]; default: SandboxNetworkMode } | null;
         session: SandboxSession | null;
       }>(`/entries/${entryId}/sandbox`),
     refetchInterval: (q) => (isSandboxWorking(q.state.data?.session?.status) ? 2000 : false),
@@ -151,6 +152,7 @@ export function SandboxConsoleWindowPage() {
             captureEnabled={query.data?.captureEnabled}
             memoryDumpEnabled={query.data?.memoryDumpEnabled}
             dllExports={query.data?.dllExports}
+            network={query.data?.network}
             onClose={() => setLaunchOpen(false)}
             onStarted={() => setError(null)}
           />

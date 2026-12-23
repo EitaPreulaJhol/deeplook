@@ -126,6 +126,14 @@ RUN cd /src/qemu \
   && make -j"$(nproc)" \
   && make install
 
+# Gateway da rede simulada da VM (gateway/README.md): um binario estatico em Go.
+FROM golang:1.27-bookworm AS netgw-build
+WORKDIR /src
+COPY gateway/go.mod gateway/go.sum ./
+RUN go mod download
+COPY gateway/*.go ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /netgw .
+
 FROM node:24-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -187,6 +195,7 @@ WORKDIR /app
 COPY package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+COPY --from=netgw-build /netgw /opt/netgw/netgw
 
 RUN mkdir -p /var/lib/deeplook \
   && chown -R node:node /var/lib/deeplook

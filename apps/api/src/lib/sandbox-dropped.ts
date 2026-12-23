@@ -1,12 +1,12 @@
 import type { FastifyBaseLogger } from 'fastify';
 
 import { env } from '../env';
-import { createFileEntry } from './entry-create';
 import { log, reason } from './log';
 import { prisma } from './prisma';
 import { sampleTree } from './sample-tree';
 import { sampleFileName } from './sandbox';
 import { agentBusy, guestRun } from './sandbox-artifacts';
+import { sandboxChild, setChildLogger } from './sandbox-children';
 import { memdumpTiming, powershell, psQuote, pull } from './sandbox-memdump';
 
 /**
@@ -89,7 +89,6 @@ export function parseDropLine(
   return { ok: false, error: 'resposta inesperada da VM ao ler o arquivo' };
 }
 
-let entryLog = log as unknown as FastifyBaseLogger;
 const recovering = new Set<string>();
 export const droppedBusy = (sessionId: string): boolean => recovering.has(sessionId);
 
@@ -181,35 +180,23 @@ async function recoverOne(
   if (sha256 === sample.sha256) {
     return { size, sha256, childEntryId: null, error: 'é uma cópia da própria amostra' };
   }
-  // O mesmo arquivo de outra execucao: a filha que ja existe.
-  const known = await prisma.entry.findFirst({
-    where: { parentEntryId: sample.id, sha256, deletedAt: null },
-    select: { id: true },
-  });
-  if (known) return { size, sha256, childEntryId: known.id, error: null };
-
-  const buffer = await pull(vm, file.path, size, sha256, {
-    what: 'a leitura do arquivo gravado',
-    chunk: 'o arquivo mudou durante a leitura',
-    hash: 'o arquivo mudou durante a leitura',
-  });
   const name = file.path.split('\\').pop() || 'arquivo.bin';
-  const { entry } = await createFileEntry(
-    { log: entryLog },
-    sample.ownerId,
+  const childEntryId = await sandboxChild(
+    sample,
     {
-      buffer,
-      filename: name,
-      mimetype: 'application/octet-stream',
+      sha256,
+      name,
       title: `${name} (gravado no sandbox)`,
       description: `Arquivo gravado em ${file.path} pela execução de "${sample.title}" no sandbox.`,
-      tags: [],
-      parentEntryId: sample.id,
     },
-    { remaining: null },
-    1,
+    () =>
+      pull(vm, file.path, size, sha256, {
+        what: 'a leitura do arquivo gravado',
+        chunk: 'o arquivo mudou durante a leitura',
+        hash: 'o arquivo mudou durante a leitura',
+      }),
   );
-  return { size, sha256, childEntryId: entry.id, error: null };
+  return { size, sha256, childEntryId, error: null };
 }
 
 /** Uma rodada: os ambientes com a recuperacao marcada para agora. */
@@ -236,7 +223,7 @@ let timer: NodeJS.Timeout | null = null;
 let ticking = false;
 
 export function startDropped(appLog?: FastifyBaseLogger): void {
-  if (appLog) entryLog = appLog;
+  if (appLog) setChildLogger(appLog);
   if (timer) return;
   timer = setInterval(() => {
     if (ticking) return;

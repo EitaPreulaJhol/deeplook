@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { api } from '../api/client';
+import type { SandboxNetworkMode } from '../api/types';
 import { t } from '../i18n/sandbox';
 
 /** Abre a janela dedicada do console (popup). Retorna false se foi bloqueada. */
@@ -63,6 +64,9 @@ export interface LaunchOptions {
   /** Argumentos da linha de comando e funcao da DLL, na execucao automatica. */
   args?: string;
   dllExport?: string;
+  /** Rede da VM e, na internet real, se o TLS e aberto. */
+  network?: SandboxNetworkMode;
+  tlsInspect?: boolean;
 }
 
 /** Resultado de abrir o ambiente: o aviso, quando houver (popup bloqueado ou erro da API). */

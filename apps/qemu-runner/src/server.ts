@@ -226,6 +226,27 @@ async function route(req: IncomingMessage, res: ServerResponse, runner: QemuRunn
       createReadStream(file).pipe(res);
       return;
     }
+    // Registros da rede da VM (gateway/): events, ca, keys ou um arquivo baixado, pelo SHA-256.
+    // ?offset= pede so o que veio depois.
+    const net = /^\/runner\/vms\/(\d+)\/network\/([0-9a-z]+)$/.exec(path);
+    if (net && req.method === 'GET') {
+      const file = runner.networkPath(Number(net[1]), net[2]);
+      const info = file ? await stat(file).catch(() => null) : null;
+      if (!file || !info?.isFile()) {
+        error(res, 404, 'registro de rede inexistente');
+        return;
+      }
+      const offset = Math.min(Math.max(0, Number(url.searchParams.get('offset')) || 0), info.size);
+      res.writeHead(200, {
+        'content-type': 'application/octet-stream',
+        'content-length': info.size - offset,
+        'cache-control': 'no-store',
+      });
+      if (offset === info.size) res.end();
+      // O arquivo pode crescer durante a leitura: so vai o que foi anunciado.
+      else createReadStream(file, { start: offset, end: info.size - 1 }).pipe(res);
+      return;
+    }
     const stop = /^\/runner\/vms\/(\d+)\/capture\/stop$/.exec(path);
     if (stop && req.method === 'POST') {
       json(res, 200, { ok: true, vmid: Number(stop[1]) });
@@ -233,6 +254,10 @@ async function route(req: IncomingMessage, res: ServerResponse, runner: QemuRunn
     }
     if (path === '/runner/vms' && req.method === 'GET') {
       json(res, 200, { vms: runner.list() });
+      return;
+    }
+    if (path === '/runner/network' && req.method === 'GET') {
+      json(res, 200, { modes: await runner.networkModes() });
       return;
     }
     if (path === '/runner/profiles' && req.method === 'GET') {

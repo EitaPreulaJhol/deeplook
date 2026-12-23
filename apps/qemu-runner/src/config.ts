@@ -71,6 +71,12 @@ export const config = {
   diskModel: text('QEMU_DISK_MODEL', 'Samsung SSD 870 EVO 500GB'),
   macPrefix: text('QEMU_MAC_PREFIX', 'B8:2A:72'),
   allowEgress: boolean('QEMU_ALLOW_EGRESS', false),
+  /** Gateway da rede simulada (gateway/, em Go); um processo por VM. */
+  netgwBin: text('QEMU_NETGW_BIN', '/opt/netgw/netgw'),
+  /** Proxy CONNECT de saida (servico sandbox-egress). Vazio = sem o modo "internet". */
+  egressProxy: text('QEMU_EGRESS_PROXY', ''),
+  /** Servidor DNS do modo "internet", por TCP e pelo proxy. */
+  egressDns: text('QEMU_EGRESS_DNS', '1.1.1.1:53'),
   capture: boolean('QEMU_CAPTURE', true),
   uefi,
   ovmfCode: text(

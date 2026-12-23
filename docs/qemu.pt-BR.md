@@ -337,13 +337,43 @@ isso para decidir se enfileira o Suricata.
 
 ### Saída (egress)
 
-`QEMU_ALLOW_EGRESS=false` (padrão) usa a rede user-mode do QEMU com `restrict=on`: o guest recebe IP
-e gateway, mas não alcança o host, a LAN nem a internet. É o padrão seguro.
+O analista escolhe a rede a cada ambiente ([`docs/sandbox.pt-BR.md`](sandbox.pt-BR.md), "Rede da VM"). As duas
+primeiras opções já vêm prontas e não deixam nada sair:
 
-`QEMU_ALLOW_EGRESS=true` remove o `restrict=on` e dá NAT ao guest pela rede do runner. O runner está
-numa **rede interna do Docker** sem rota para a internet, então isso sozinho ainda não dá saída; para
-internet controlada, adicione um container de roteamento/proxy numa rede separada e roteie o runner
-por ele. Não coloque o runner na rede `deeplook` ou na rede do host só para dar internet ao guest.
+- **Isolada:** a rede user-mode do QEMU com `restrict=on`: o guest recebe IP e gateway, mas não alcança
+  o host, a LAN nem a internet.
+- **Internet simulada:** o QEMU entrega os quadros a um processo do gateway (`/opt/netgw/netgw`) por um
+  socket Unix (`-netdev stream`). Se o gateway cair, a VM fica sem rede.
+
+A **internet real** vem desligada. Para oferecê-la:
+
+1. No `.env`, ligue o perfil e aponte o runner para o proxy:
+   ```bash
+   COMPOSE_PROFILES=sandbox-internet
+   QEMU_EGRESS_PROXY=http://sandbox-egress:3128
+   ```
+   (já usa outro perfil? separe por vírgula.)
+2. Mande a sub-rede dele por uma VPN. Sem isso, o atacante vê **o seu IP**, e o seu provedor pode receber
+   denúncia de abuso. Com o WireGuard no host (`wg0`):
+   ```bash
+   sudo ip route add default dev wg0 table 251
+   ```
+   ```bash
+   sudo ip rule add from 172.31.253.0/24 table 251 priority 251
+   ```
+3. Suba e confira que o IP de saída é o da VPN:
+   ```bash
+   docker compose up -d --build
+   ```
+   ```bash
+   docker compose exec sandbox-egress node -e "require('https').get('https://ifconfig.me/ip',r=>r.pipe(process.stdout))"
+   ```
+
+O runner continua na rede interna: a única saída é o `sandbox-egress`, que resolve o nome uma vez e recusa
+rede interna, loopback, metadados de nuvem e as portas de `SANDBOX_EGRESS_BLOCKED_PORTS`. O DNS da amostra
+vai por TCP, pelo mesmo proxy, ao `QEMU_EGRESS_DNS`.
+
+`QEMU_ALLOW_EGRESS=true` (legado) só tira o `restrict=on` do modo isolado; prefira os modos acima.
 
 ---
 

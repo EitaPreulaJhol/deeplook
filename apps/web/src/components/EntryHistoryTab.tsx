@@ -109,7 +109,7 @@ export function describeEvent(event: EntryEvent): string {
     case 'REPORT_PUBLISHED':
       return t('evReportPublished', { verdict: verdictLabel(to as Verdict) });
     case 'SANDBOX_OPENED':
-      return t('evSandboxOpened');
+      return t('evSandboxOpened') + (detail ? ` (${detail})` : '');
     case 'SANDBOX_CLOSED': {
       const key = detail ? SANDBOX_CLOSE_KEYS[detail] : undefined;
       const reason = key ? t(key) : detail;

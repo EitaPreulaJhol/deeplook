@@ -301,6 +301,40 @@ O bloco mostra cada dump (processo, tamanho, regiões suspeitas, amostras filhas
 pequeno levou cerca de 20 s (11 MB, 4 MB com gzip). O Volatility 3 não lê minidump: a busca das
 regiões é a do `malfind`, feita no próprio dump.
 
+### Rede da VM
+
+O diálogo de início deixa escolher a rede do ambiente:
+
+| Modo | O que acontece | O que sai do servidor |
+|---|---|---|
+| **Isolada** | Nada responde | Nada |
+| **Internet simulada** (padrão, `SANDBOX_NETWORK`) | O DeepLook responde no lugar dos servidores: DNS, HTTP, HTTPS, SMTP, FTP, NTP e ping | Nada |
+| **Internet real** | As conexões TCP saem por um proxy próprio; só existe se o admin o ligar ([`docs/qemu.pt-BR.md`](qemu.pt-BR.md), seção 6) | O tráfego da amostra |
+
+Quem faz isso é um gateway que o runner sobe para cada VM (`apps/qemu-runner/gateway`), sem privilégio
+nenhum: ele recebe os quadros Ethernet do QEMU e termina as conexões ali dentro.
+
+- **Conversas de rede da VM:** cada consulta DNS, pedido HTTP com cabeçalhos e corpo, e-mail (conta,
+  senha, destinatários e mensagem), login e envio por FTP e conexão em protocolo próprio, com o
+  processo responsável quando o Sysmon o registrou. Os corpos mostram os primeiros 8 KB, o tamanho e o
+  SHA-256.
+- **TLS aberto:** cada ambiente tem a sua CA, que o DeepLook instala na VM antes da amostra e que
+  morre com ela. O programa que confere o certificado (*pinning*) recusa a primeira conexão; na
+  internet real, as seguintes para o mesmo destino passam sem abrir. O link **"Baixar as chaves do
+  TLS"** traz o arquivo que faz o Wireshark abrir o pcap.
+- **Arquivos baixados** na internet real (programas, scripts, pacotes) viram amostras filhas, junto com
+  os gravados, mesmo que a amostra nunca os escreva no disco.
+- **Endereços simulados:** na internet simulada, cada nome recebe um endereço de `198.18.0.0/15`, faixa
+  reservada a testes. Eles não entram nos IOCs sugeridos; os nomes, sim. O IP público que a amostra
+  descobre é `203.0.113.47`.
+- **Na internet real**, e-mail é sempre respondido pelo simulador (não sai spam), e SSH, Telnet, SMB,
+  RDP, WinRM, VNC e bancos de dados são recusados, assim como a rede interna e os metadados de nuvem.
+  Só TCP e DNS saem: o QUIC cai para HTTPS, e o resto do UDP fica anotado como barrado. Há tetos por
+  ambiente: 50 MB enviados, 1 GB recebido, 200 conexões simultâneas e 600 novas por minuto.
+
+Com o TLS aberto, o certificado e o JA3S que o Suricata lê no pcap são os do gateway, então a tela não os
+mostra; o certificado do servidor de verdade aparece na conversa. Só IPv4.
+
 ### Arquivos gravados pela amostra
 
 O segundo estágio costuma existir só dentro da VM, que é destruída no fim. O DeepLook recupera os
@@ -375,7 +409,7 @@ histórico da amostra registra a execução e quem a pediu.
 | GET | `/api/entries/:id/hex` | Bytes do arquivo (`offset`, `length` até 4 KB), em base64 (analistas) |
 | GET | `/api/entries/:id/hex/search` | Busca no arquivo inteiro (`q`, `kind=text\|bytes`): até 200 posições |
 | GET | `/api/entries/:id/sandbox` | Sessão ativa da amostra (usada no painel) |
-| POST | `/api/entries/:id/sandbox` | Abre o ambiente (analista); `{"autoRun":true}` executa a amostra sozinho, com `args` e `dllExport` opcionais, `minutes` (5 até `SANDBOX_TTL_MINUTES`) dá a duração e `{"capture":false}` desliga a captura de rede |
+| POST | `/api/entries/:id/sandbox` | Abre o ambiente (analista); `{"autoRun":true}` executa a amostra sozinho, com `args` e `dllExport` opcionais, `network` (`isolated`, `fake` ou `internet`) escolhe a rede e `{"tlsInspect":false}` não abre o TLS na internet real, `minutes` (5 até `SANDBOX_TTL_MINUTES`) dá a duração e `{"capture":false}` desliga a captura de rede |
 | GET | `/api/sandbox` | Lista ambientes (`?active=true`, `?scope=all` p/ admin) |
 | GET | `/api/sandbox/:id` | Detalhe + estado atual da VM (polling do painel) |
 | POST | `/api/sandbox/:id/extend` | Estende o prazo |
@@ -385,6 +419,8 @@ histórico da amostra registra a execução e quem a pediu.
 | GET | `/api/sandbox/:id/console/credentials` | Senha efêmera do console (auth VNC no handshake) |
 | GET | `/api/sandbox/:id/console/ws` | WebSocket (proxy autenticado para o runner) |
 | GET | `/api/sandbox/:id/screenshot` | Captura de tela (PNG) pelo `screendump` do QMP; o painel também pode capturar o canvas do noVNC |
+| GET | `/api/sandbox/:id/network` | Conversas de rede (`?kinds=http,dns&page=1`) |
+| GET | `/api/sandbox/:id/network/keys` | Chaves do TLS (SSLKEYLOGFILE), depois do fim do ambiente |
 | GET/POST | `/api/sandbox/:id/dropped` | Arquivos que a amostra gravou: a lista e, com o ambiente no ar, a recuperação agora |
 | GET | `/api/sandbox/:id/behavior` | O que a amostra fez, com as provas, e a matriz do ATT&CK |
 | GET | `/api/sandbox/:id/artifacts` | Artefatos do ambiente: prints, processos, Sysmon, tráfego de rede e Suricata |

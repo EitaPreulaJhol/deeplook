@@ -2,7 +2,9 @@ import { Checkbox, Select, SelectItem, TextInput } from '@carbon/react';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 
 import { api } from '../api/client';
+import type { SandboxNetworkMode } from '../api/types';
 import { t } from '../i18n/sandbox';
+import { NETWORK_MODE_HELP, NETWORK_MODE_LABEL } from './sandboxNetworkMode';
 import {
   durationChoices,
   formatMinutes,
@@ -31,6 +33,7 @@ export function SandboxLaunchDialog({
   captureEnabled = false,
   memoryDumpEnabled = false,
   dllExports = null,
+  network = null,
 }: {
   entryId: string;
   sampleName: string;
@@ -42,6 +45,8 @@ export function SandboxLaunchDialog({
   memoryDumpEnabled?: boolean;
   /** Funcoes que a DLL exporta; null = a amostra nao e uma DLL. */
   dllExports?: string[] | null;
+  /** Modos de rede do runner; com um so, nao ha escolha. */
+  network?: { modes: SandboxNetworkMode[]; default: SandboxNetworkMode } | null;
   /** Abre a janela do console ao iniciar (false dentro da propria janela do console). */
   openConsole?: boolean;
   onClose: () => void;
@@ -57,6 +62,9 @@ export function SandboxLaunchDialog({
   const [memoryDump, setMemoryDump] = useState(true);
   const [args, setArgs] = useState('');
   const [dllExport, setDllExport] = useState('');
+  const [mode, setMode] = useState<SandboxNetworkMode>(network?.default ?? 'isolated');
+  const [tlsInspect, setTlsInspect] = useState(true);
+  const choosesNetwork = (network?.modes.length ?? 0) > 1;
   const [profiles, setProfiles] = useState<{ id: string; active: boolean }[]>([]);
   const [profile, setProfile] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -99,6 +107,8 @@ export function SandboxLaunchDialog({
         profile,
         args: autoRun && args.trim() ? args.trim() : undefined,
         dllExport: autoRun && dllExports && dllExport.trim() ? dllExport.trim() : undefined,
+        network: choosesNetwork ? mode : undefined,
+        tlsInspect: choosesNetwork && mode === 'internet' ? tlsInspect : undefined,
       },
       openConsole,
     );
@@ -183,6 +193,31 @@ export function SandboxLaunchDialog({
                 checked={autoRun && memoryDump}
                 disabled={opener.busy || !autoRun}
                 onChange={(_, { checked }) => setMemoryDump(checked)}
+              />
+            )}
+            {choosesNetwork && (
+              <Select
+                id={`sandbox-network-${entryId}`}
+                labelText={t('netModeLabel')}
+                helperText={t(NETWORK_MODE_HELP[mode])}
+                size="sm"
+                value={mode}
+                disabled={opener.busy}
+                onChange={(e) => setMode(e.target.value as SandboxNetworkMode)}
+              >
+                {network!.modes.map((m) => (
+                  <SelectItem key={m} value={m} text={t(NETWORK_MODE_LABEL[m])} />
+                ))}
+              </Select>
+            )}
+            {choosesNetwork && mode === 'internet' && (
+              <Checkbox
+                id={`sandbox-tls-${entryId}`}
+                labelText={t('tlsInspectLabel')}
+                helperText={t('tlsInspectHelp')}
+                checked={tlsInspect}
+                disabled={opener.busy}
+                onChange={(_, { checked }) => setTlsInspect(checked)}
               />
             )}
             {captureEnabled && (

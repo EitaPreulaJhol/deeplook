@@ -82,12 +82,25 @@ export interface Vm {
   tags: string;
   description: string;
   config: VmConfig;
+  network?: NetworkMode;
+  /** Abrir o TLS no modo internet (na simulada ele e sempre aberto). */
+  tlsInspect?: boolean;
 }
 
 interface State {
   nextId: number;
   vms: Vm[];
 }
+
+/**
+ * A rede da VM. isolated: a do proprio QEMU, sem saida e sem resposta. fake: internet simulada pelo
+ * gateway. internet: saida real, pelo gateway e pelo proxy.
+ */
+export const NETWORK_MODES = ['isolated', 'fake', 'internet'] as const;
+export type NetworkMode = (typeof NETWORK_MODES)[number];
+
+/** Arquivos que o gateway deixa na pasta da VM e a API busca. */
+export const NETWORK_FILES = { events: 'events.jsonl', ca: 'ca.pem', keys: 'keys.log' } as const;
 
 const TICKET_PREFIX = 'SANDBOXVNC:qemu:';
 
@@ -143,6 +156,7 @@ export class QemuRunner {
   private readonly children = new Map<number, ChildProcess>();
   private readonly qmps = new Map<number, QmpClient>();
   private readonly tpmProcesses = new Map<number, ChildProcess>();
+  private readonly gateways = new Map<number, ChildProcess>();
   private nextId = 1001;
   private saving: Promise<void> | null = null;
 
@@ -309,7 +323,9 @@ export class QemuRunner {
       '-device',
       'usb-kbd,bus=xhci.0',
       '-netdev',
-      `user,id=net0${config.allowEgress ? '' : ',restrict=on'}`,
+      (vm.network ?? 'isolated') === 'isolated'
+        ? `user,id=net0${config.allowEgress ? '' : ',restrict=on'}`
+        : `stream,id=net0,server=off,addr.type=unix,addr.path=${join(vm.dir, 'net.sock')}`,
       '-device',
       `e1000e,netdev=net0,mac=${vm.mac}`,
       '-qmp',
@@ -579,8 +595,18 @@ export class QemuRunner {
     }
     const net0 = single(body.net0);
     if (net0) vm.config.net0 = net0;
+    const network = single(body.network);
+    if (network !== undefined) {
+      if (!(await this.networkModes()).includes(network as NetworkMode)) {
+        throw new VmError(`modo de rede indisponivel no runner: ${network}`, 400);
+      }
+      vm.network = network as NetworkMode;
+    }
+    const tls = single(body.tls_inspect);
+    if (tls !== undefined) vm.tlsInspect = ['1', 'true'].includes(tls);
     for (const [key, value] of Object.entries(body)) {
-      if (['name', 'description', 'tags', 'ide2', 'net0'].includes(key)) continue;
+      if (['name', 'description', 'tags', 'ide2', 'net0', 'network', 'tls_inspect'].includes(key))
+        continue;
       const raw = single(value);
       if (raw !== undefined) vm.config[key] = raw;
     }
@@ -641,6 +667,86 @@ export class QemuRunner {
     }
   }
 
+  /** Os modos que este runner oferece agora. */
+  async networkModes(): Promise<NetworkMode[]> {
+    const gateway = await stat(config.netgwBin)
+      .then((s) => s.isFile())
+      .catch(() => false);
+    if (!gateway) return ['isolated'];
+    if (!config.egressProxy) return ['isolated', 'fake'];
+    const up = await fetch(new URL('/health', config.egressProxy), {
+      signal: AbortSignal.timeout(3000),
+    })
+      .then((r) => r.ok)
+      .catch(() => false);
+    return up ? ['isolated', 'fake', 'internet'] : ['isolated', 'fake'];
+  }
+
+  /**
+   * Sobe o gateway da rede antes do QEMU, que conecta no socket dele. Se ele cair, a VM fica sem
+   * rede: nunca ha um caminho alternativo para fora.
+   */
+  private async startNetwork(vm: Vm): Promise<void> {
+    if ((vm.network ?? 'isolated') === 'isolated') return;
+    const dir = join(vm.dir, 'net');
+    const sock = join(vm.dir, 'net.sock');
+    await ensureDir(dir);
+    await removeFile(sock);
+    const fd = openSync(join(config.logDir, `${vm.vmid}-net.log`), 'a');
+    let child: ChildProcess;
+    try {
+      child = spawn(
+        config.netgwBin,
+        [
+          `--socket=${sock}`,
+          `--dir=${dir}`,
+          `--mode=${vm.network}`,
+          `--tls=${vm.tlsInspect !== false}`,
+          `--guest=192.168.1.${100 + (vm.vmid % 100)}`,
+          ...(vm.network === 'internet'
+            ? [`--proxy=${config.egressProxy}`, `--dns=${config.egressDns}`]
+            : []),
+        ],
+        { stdio: ['ignore', fd, fd], env: {} },
+      );
+    } finally {
+      closeSync(fd);
+    }
+    let failure: string | null = null;
+    child.once('error', (err) => (failure = reason(err)));
+    this.gateways.set(vm.vmid, child);
+    child.once('exit', (code, signal) => {
+      if (this.gateways.get(vm.vmid) !== child) return;
+      this.gateways.delete(vm.vmid);
+      if (code !== 0) log.warn(`rede da VM ${vm.vmid} caiu (code=${code} signal=${signal})`);
+    });
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline && !failure && child.exitCode === null) {
+      const ready = await stat(sock)
+        .then(() => true)
+        .catch(() => false);
+      if (ready) return;
+      await sleep(50);
+    }
+    this.stopNetwork(vm.vmid);
+    throw new VmError(`a rede da VM ${vm.vmid} nao subiu${failure ? `: ${failure}` : ''}`, 500);
+  }
+
+  private stopNetwork(vmid: number): void {
+    const child = this.gateways.get(vmid);
+    if (!child) return;
+    this.gateways.delete(vmid);
+    child.kill('SIGTERM');
+  }
+
+  /** Um registro da rede da VM (NETWORK_FILES) ou um arquivo baixado (pelo SHA-256). */
+  networkPath(vmid: number, name: string): string | null {
+    const vm = this.get(vmid);
+    if (/^[0-9a-f]{64}$/.test(name)) return join(vm.dir, 'net', 'files', name);
+    const file = NETWORK_FILES[name as keyof typeof NETWORK_FILES];
+    return file ? join(vm.dir, 'net', file) : null;
+  }
+
   async start(vmid: number): Promise<string> {
     const vm = this.get(vmid);
     if (vm.status === 'running' && isAlive(vm.pid)) return this.tasks.create();
@@ -658,6 +764,10 @@ export class QemuRunner {
       await this.save();
       throw err;
     });
+    await this.startNetwork(vm).catch((err: unknown) => {
+      this.stopTpm(vmid);
+      throw err;
+    });
     const args = this.qemuArgs(vm);
     const logFile = join(config.logDir, `${vmid}.log`);
     const fd = openSync(logFile, 'a');
@@ -667,7 +777,10 @@ export class QemuRunner {
     } finally {
       closeSync(fd);
     }
-    if (!child.pid) throw new VmError(`QEMU nao iniciou para a VM ${vmid}`, 500);
+    if (!child.pid) {
+      this.stopNetwork(vmid);
+      throw new VmError(`QEMU nao iniciou para a VM ${vmid}`, 500);
+    }
     vm.pid = child.pid;
     vm.startedAt = new Date().toISOString();
     vm.status = 'running';
@@ -684,6 +797,7 @@ export class QemuRunner {
       this.qmps.get(vmid)?.destroy();
       this.qmps.delete(vmid);
       this.stopTpm(vmid);
+      this.stopNetwork(vmid);
       log.info(`VM ${vmid} saiu (code=${code ?? '-'} signal=${signal ?? '-'})`);
     });
     await this.save();
@@ -711,6 +825,7 @@ export class QemuRunner {
     } catch (err) {
       log.error(`falha ao iniciar a VM ${vmid}`, err);
       this.stopTpm(vmid);
+      this.stopNetwork(vmid);
       child.kill('SIGKILL');
       vm.status = 'stopped';
       vm.pid = null;
@@ -769,6 +884,7 @@ export class QemuRunner {
     this.qmps.delete(vmid);
     this.children.delete(vmid);
     this.stopTpm(vmid);
+    this.stopNetwork(vmid);
     vm.status = 'stopped';
     vm.pid = null;
     vm.startedAt = null;
@@ -781,6 +897,7 @@ export class QemuRunner {
     if (!vm) return this.tasks.create();
     await this.stop(vmid, false).catch(() => undefined);
     this.stopTpm(vmid);
+    this.stopNetwork(vmid);
     await rm(vm.dir, { recursive: true, force: true });
     this.vms.delete(vmid);
     await this.save();

@@ -345,14 +345,43 @@ decide whether to enqueue Suricata.
 
 ### Egress
 
-`QEMU_ALLOW_EGRESS=false` (default) uses QEMU user-mode networking with `restrict=on`: the guest gets
-an IP and a gateway but cannot reach the host, the LAN or the Internet. This is the safe default.
+The analyst picks the network for each environment ([`docs/sandbox.md`](sandbox.md), "VM network"). The first two
+options come ready and let nothing out:
 
-`QEMU_ALLOW_EGRESS=true` removes `restrict=on` and gives the guest NAT through the runner's network
-namespace. The runner is on an **internal Docker network** without a route to the Internet, so by
-itself this still does not provide egress; to give controlled Internet access, add a router/proxy
-container on a separate network and route the runner through it. Do not put the runner on the
-`deeplook` or host network just to give the guest Internet.
+- **Isolated:** QEMU user-mode networking with `restrict=on`: the guest gets an IP and a gateway but
+  cannot reach the host, the LAN or the Internet.
+- **Simulated internet:** QEMU hands the frames to a gateway process (`/opt/netgw/netgw`) over a Unix
+  socket (`-netdev stream`). If the gateway dies, the VM is left without a network.
+
+The **real internet** is off by default. To offer it:
+
+1. In `.env`, turn the profile on and point the runner at the proxy:
+   ```bash
+   COMPOSE_PROFILES=sandbox-internet
+   QEMU_EGRESS_PROXY=http://sandbox-egress:3128
+   ```
+   (already using another profile? separate them with a comma.)
+2. Send its subnet through a VPN. Without it, the attacker sees **your IP**, and your ISP may receive an
+   abuse complaint. With WireGuard on the host (`wg0`):
+   ```bash
+   sudo ip route add default dev wg0 table 251
+   ```
+   ```bash
+   sudo ip rule add from 172.31.253.0/24 table 251 priority 251
+   ```
+3. Start it and check that the outbound IP is the VPN's:
+   ```bash
+   docker compose up -d --build
+   ```
+   ```bash
+   docker compose exec sandbox-egress node -e "require('https').get('https://ifconfig.me/ip',r=>r.pipe(process.stdout))"
+   ```
+
+The runner stays on the internal network: the only way out is `sandbox-egress`, which resolves the name
+once and refuses the internal network, loopback, cloud metadata and the ports in
+`SANDBOX_EGRESS_BLOCKED_PORTS`. The sample's DNS goes over TCP, through the same proxy, to `QEMU_EGRESS_DNS`.
+
+`QEMU_ALLOW_EGRESS=true` (legacy) only drops `restrict=on` in the isolated mode; prefer the modes above.
 
 ---
 

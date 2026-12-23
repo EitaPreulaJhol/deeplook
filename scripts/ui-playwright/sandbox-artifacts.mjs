@@ -79,6 +79,26 @@ ATTACK.techniques.push(
   { id: 'T1105', name: 'Ingress Tool Transfer', tactics: ['command-and-control'] },
   { id: 'T1547.001', name: 'Registry Run Keys / Startup Folder', tactics: ['persistence'] },
 );
+const trafficEvent = (seq, kind, extra) => ({
+  seq, kind, time: new Date(Date.UTC(2026, 10, 13, 12, 0, seq)).toISOString(), proto: 'tcp', dst: '198.18.0.12', dstPort: 443, host: 'api.telegram.org', tls: true, simulated: true, by: [], ...extra,
+});
+state.sandboxTraffic = {
+  'sb-e1': {
+    mode: 'fake',
+    tlsInspect: true,
+    ca: { at: null, error: null },
+    keys: true,
+    counts: { dns: 1, http: 1, mail: 1 },
+    events: [
+      trafficEvent(1, 'dns', { proto: 'udp', dst: '192.168.1.1', dstPort: 53, tls: false, qtype: 'A', answers: ['198.18.0.12'] }),
+      trafficEvent(2, 'http', {
+        method: 'POST', url: 'https://api.telegram.org/bot1:A/sendMessage', status: 200, headers: { 'User-Agent': 'python-requests/2.31' },
+        by: [{ image: 'powershell.exe', sample: true }], request: { size: 26, sha256: 'ab'.repeat(32), text: '{"text":"<b>senha</b>=123"}' },
+      }),
+      trafficEvent(3, 'mail', { host: 'mail.vitima.com', dstPort: 587, user: 'logs@vitima.com', password: 's3nh@', from: 'logs@vitima.com', to: ['ladrao@evil.example'], request: { size: 4, hex: '00ff4d5a' } }),
+    ],
+  },
+};
 state.sandboxDropped = {
   'sb-e1': {
     enabled: true,
@@ -185,6 +205,24 @@ expect(
   await behavior.locator('.dl-behavior__matrix').innerText(),
 );
 await behavior.screenshot({ path: `${OUT}/sandbox-comportamento.png` });
+const traffic = block.locator('details.dl-traffic').first();
+const talks = traffic.locator('.dl-traffic__list > li');
+expect('conversas: o modo e as três linhas', (await traffic.innerText()).includes('Internet simulada') && (await talks.count()) === 3);
+await talks.nth(1).locator('summary').click();
+const httpRow = (await talks.nth(1).innerText()).replace(/\s+/g, ' ');
+expect(
+  'HTTPS aberto: endereço, processo da amostra e corpo como texto, sem virar HTML',
+  httpRow.includes('POST https://api.telegram.org/bot1:A/sendMessage → 200') && httpRow.includes('powershell.exe') && httpRow.includes('<b>senha</b>') && (await talks.nth(1).locator('b').count()) === 0,
+  httpRow,
+);
+await talks.nth(2).locator('summary').click();
+const mailRow = (await talks.nth(2).innerText()).replace(/\s+/g, ' ');
+expect('e-mail: conta, senha e corpo binário em hexadecimal', mailRow.includes('s3nh@') && mailRow.includes('ladrao@evil.example') && mailRow.includes('00 ff 4d 5a'), mailRow);
+expect('chaves do TLS para baixar', (await traffic.locator('a[href="/api/sandbox/sb-e1/network/keys"]').count()) === 1);
+await traffic.screenshot({ path: `${OUT}/sandbox-trafego.png` });
+await traffic.locator('.dl-traffic__kinds button', { hasText: 'E-mail' }).click();
+await page.waitForFunction(() => document.querySelectorAll('.dl-traffic__list > li').length === 1);
+expect('filtro por tipo', (await talks.first().innerText()).includes('mail.vitima.com'));
 const dropped = block.locator('details.dl-dropped');
 const droppedText = (await dropped.innerText()).replace(/\s+/g, ' ');
 expect(

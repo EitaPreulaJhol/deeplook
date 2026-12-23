@@ -84,6 +84,7 @@ state.sandboxOpenError = undefined;
 // configurada, a caixa dela aparece marcada; aqui o analista a desliga e escolhe 30 min.
 await dialog.locator('label[for="sandbox-autorun-e1"]').click();
 state.sandboxCapture = true;
+state.sandboxNetworkModes = ['isolated', 'fake', 'internet'];
 await page.goto(ORIGIN + '/entries/e1', { waitUntil: 'networkidle' });
 await toolbarOpen.click();
 await dialog.waitFor();
@@ -93,6 +94,13 @@ expect('captura configurada: a caixa, marcada', await captureBox.isChecked());
 await dialog.locator('label[for="sandbox-capture-e1"]').click();
 await duration.selectOption('30');
 expect('não é DLL: sem o campo da função', (await dialog.locator('#sandbox-export-e1').count()) === 0);
+// Rede da VM: a simulada e a de partida; a real avisa do risco e deixa escolher o TLS.
+const net = dialog.locator('select#sandbox-network-e1');
+expect('rede: os três modos, a simulada escolhida', (await net.locator('option').allTextContents()).join('|') === 'Isolada|Internet simulada|Internet real' && (await net.inputValue()) === 'fake');
+await net.selectOption('internet');
+expect('internet real: o aviso e a caixa do TLS', (await dialog.innerText()).includes('o atacante pode ver o acesso') && (await dialog.locator('#sandbox-tls-e1').isChecked()));
+await dialog.screenshot({ path: `${OUT}/sandbox-rede.png` });
+await dialog.locator('label[for="sandbox-tls-e1"]').click();
 await dialog.locator('#sandbox-args-e1').fill(' /install "a b" ');
 await dialog.screenshot({ path: `${OUT}/sandbox-iniciar-opcoes.png` });
 await dialog.locator('button', { hasText: 'Iniciar ambiente' }).click();
@@ -100,7 +108,7 @@ await dialog.waitFor({ state: 'detached' });
 await page.locator('.dl-sandbox__autorun').first().waitFor();
 expect(
   'pedido com autoRun, 30 min e sem captura, e a aba Análise aberta',
-  JSON.stringify(state.sandboxOpens?.at(-1)?.body) === JSON.stringify({ autoRun: true, minutes: 30, capture: false, args: '/install "a b"' }) && page.url().includes('tab=analise'),
+  JSON.stringify(state.sandboxOpens?.at(-1)?.body) === JSON.stringify({ autoRun: true, minutes: 30, capture: false, args: '/install "a b"', network: 'internet', tlsInspect: false }) && page.url().includes('tab=analise'),
   JSON.stringify(state.sandboxOpens),
 );
 state.sandboxCapture = undefined;

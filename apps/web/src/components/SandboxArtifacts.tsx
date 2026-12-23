@@ -12,6 +12,7 @@ import { SandboxNetwork } from './SandboxNetwork';
 import { SandboxSigma } from './SandboxSigma';
 import { SandboxSysmon } from './SandboxSysmon';
 import { SandboxTimeline } from './SandboxTimeline';
+import { SandboxTraffic } from './SandboxTraffic';
 
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString(intlLocale());
 /** Miniaturas mostradas (as mais recentes); o primeiro print fica sempre. */
@@ -121,6 +122,7 @@ export function SandboxArtifacts({ sessionId, running }: { sessionId: string; ru
       <SandboxDropped sessionId={sessionId} running={running} />
       {/* Dump de memoria dos processos da amostra (plans/novas-analises, item 3). */}
       <SandboxMemory sessionId={sessionId} running={running} />
+      <SandboxTraffic sessionId={sessionId} running={running} />
       {data.network && <SandboxNetwork sessionId={sessionId} network={data.network} />}
     </div>
   );

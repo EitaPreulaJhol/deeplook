@@ -131,9 +131,26 @@ jobs:
 
       # Testes unitarios do runner QEMU (PNG/PPM e helpers puros; QEMU de verdade fica no
       # teste manual/end-to-end, porque o GitHub Actions nao expoe /dev/kvm nos runners comuns).
+      # Antes deles, o gateway da rede da VM (Go): uma pilha TCP/IP de teste faz o papel do Windows,
+      # com o detector de corrida. O binario compilado entra nos testes do runner.
+      - uses: actions/setup-go@v6
+        if: matrix.app == 'qemu-runner'
+        with:
+          go-version-file: apps/qemu-runner/gateway/go.mod
+          cache-dependency-path: apps/qemu-runner/gateway/go.sum
+
+      - name: Gateway da rede (gofmt, vet e testes)
+        if: matrix.app == 'qemu-runner'
+        working-directory: apps/qemu-runner/gateway
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -race ./...
+          go build -o "$RUNNER_TEMP/netgw" .
+
       - name: Testes unitarios (runner QEMU)
         if: matrix.app == 'qemu-runner'
-        run: npm run test:unit
+        run: NETGW_BIN="$RUNNER_TEMP/netgw" npm run test:unit
 
       # Testes unitarios do frontend (itens 2.2 e 6.9), so no web; mesmo molde do passo
       # de prisma:generate, que roda so na API. Com cobertura: o piso do vitest.config.ts

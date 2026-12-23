@@ -61,8 +61,6 @@ export const UNSAFE_PORTS = new Set([
   6697, 10080,
 ]);
 
-const unsafePortReason = (port) => `porta ${port} recusada (porta proibida pelo navegador)`;
-
 /** O endereco e interno/reservado? */
 export function isBlockedAddress(address) {
   const family = net.isIP(address);
@@ -101,6 +99,8 @@ const TIMEOUT_MS = 20_000;
 /**
  * Sobe o proxy. `onBlocked(host, motivo)` anota o que foi recusado. Devolve { port, close }.
  *
+ * `blockedPorts` e `idleMs` (quanto um tunel pode ficar parado) mudam no egress do sandbox.
+ *
  * - Sem `upstream` (o proxy de saida, ou a captura fora do compose): resolve o nome e conecta no
  *   IP conferido. Por padrao ouve em 127.0.0.1, porta livre.
  * - Com `upstream` ({ hostname, port }, a captura no compose): repassa tudo ao proxy de saida,
@@ -113,7 +113,11 @@ export async function startProxy({
   upstream = null,
   host = '127.0.0.1',
   port = 0,
+  blockedPorts = UNSAFE_PORTS,
+  idleMs = TIMEOUT_MS,
 } = {}) {
+  const portReason = (port) =>
+    `porta ${port} recusada${blockedPorts === UNSAFE_PORTS ? ' (porta proibida pelo navegador)' : ''}`;
   const refuse = (res, name, reason) => {
     onBlocked(name, reason);
     res
@@ -150,8 +154,8 @@ export async function startProxy({
       return;
     }
     const targetPort = Number(target.port) || 80;
-    if (UNSAFE_PORTS.has(targetPort)) {
-      refuse(res, target.hostname, unsafePortReason(targetPort));
+    if (blockedPorts.has(targetPort)) {
+      refuse(res, target.hostname, portReason(targetPort));
       return;
     }
     const headers = { ...req.headers, host: target.host };
@@ -200,8 +204,8 @@ export async function startProxy({
       client.end('HTTP/1.1 400 Bad Request\r\n\r\n');
       return;
     }
-    if (UNSAFE_PORTS.has(port)) {
-      const reason = unsafePortReason(port);
+    if (blockedPorts.has(port)) {
+      const reason = portReason(port);
       onBlocked(name, reason);
       client.end(
         `HTTP/1.1 403 Forbidden\r\n${BLOCKED_HEADER}: ${encodeURIComponent(reason)}\r\n\r\n`,
@@ -222,6 +226,7 @@ export async function startProxy({
       return;
     }
     const outgoing = net.connect({ host: ip, port, timeout: TIMEOUT_MS }, () => {
+      outgoing.setTimeout(idleMs);
       client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       if (head?.length) outgoing.write(head);
       outgoing.pipe(client);

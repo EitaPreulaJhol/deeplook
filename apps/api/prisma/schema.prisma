@@ -473,6 +473,18 @@ model SandboxSession {
   autoRunArgs    String?
   /// Funcao exportada da DLL que o rundll32 chama (nome ou #ordinal).
   autoRunExport  String?
+  /// Modo de rede: isolated, fake ou internet (lib/sandbox-network.ts).
+  network        String                @default("isolated")
+  /// O TLS e aberto com a CA desta execucao.
+  tlsInspect     Boolean               @default(false)
+  /// Quando a CA foi instalada na VM (ou a tentativa falhou, com o motivo).
+  tlsCaAt        DateTime?
+  tlsCaError     String?
+  /// Quanto do events.jsonl do runner ja foi lido (bytes).
+  networkOffset  Int                   @default(0)
+  networkEvents  SandboxNetworkEvent[]
+  /// Chaves das sessoes TLS (SSLKEYLOGFILE) no MinIO: o Wireshark abre o pcap com elas.
+  tlsKeysKey     String?
 
   expiresAt DateTime
   startedAt DateTime?
@@ -1881,6 +1893,29 @@ enum ServiceAnalysisStatus {
 /// completo tirado na VM pelo agente, guardado com gzip no MinIO e lido pelo servico extract
 /// (regioes suspeitas, PEs fora de imagem, configuracao de familias). Os PEs achados viram amostras
 /// filhas.
+/// Uma conversa de rede registrada pelo gateway do runner (lib/network-events.ts).
+model SandboxNetworkEvent {
+  id        String         @id @default(cuid())
+  sessionId String
+  session   SandboxSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  /// Ordem no registro do gateway.
+  seq       Int
+  time      DateTime
+  /// http, dns, tls, mail, ftp, raw, ping, blocked ou limit.
+  kind      String
+  proto     String?
+  dst       String?
+  dstPort   Int?
+  host      String?
+  tls       Boolean        @default(false)
+  /// Respondido pelo simulador: nada saiu.
+  simulated Boolean        @default(false)
+  data      Json
+
+  @@unique([sessionId, seq])
+  @@index([sessionId, kind])
+}
+
 /// Um arquivo que a amostra gravou na VM: a amostra filha criada com ele, ou por que nao deu.
 model SandboxDroppedFile {
   id           String         @id @default(cuid())

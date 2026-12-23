@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { env, sandboxMock } from '../env';
-import { controlMock, mockScreenshot, mockUploadIso } from './sandbox-mock';
+import { controlMock, mockNetwork, mockScreenshot, mockUploadIso } from './sandbox-mock';
 
 export class SandboxControlError extends Error {
   /** Status que a API do DeepLook devolve (502/504). */
@@ -68,6 +68,52 @@ export async function runnerProfiles(): Promise<{ id: string; active: boolean }[
   return list
     .filter((p): p is { id: string; active?: boolean } => Boolean(p.id))
     .map((p) => ({ id: p.id, active: p.active === true }));
+}
+
+/** GET nos endpoints internos do runner (fora da API de controle), autenticado por token. */
+const runnerGet = (path: string, timeoutMs: number) =>
+  fetch(`${apiBase()}${path}`, {
+    headers: { authorization: `Bearer ${env.QEMU_RUNNER_TOKEN}` },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+
+const NETWORK_MODES = ['isolated', 'fake', 'internet'] as const;
+
+let modesCache: { at: number; modes: (typeof NETWORK_MODES)[number][] } | null = null;
+
+/**
+ * Os modos de rede do runner; um runner antigo, ou fora do ar, so tem o isolado. Guardado por alguns
+ * segundos: o painel da amostra pergunta a cada atualizacao.
+ */
+export async function runnerNetworkModes(): Promise<(typeof NETWORK_MODES)[number][]> {
+  if (sandboxMock) return [...mockNetwork.modes];
+  if (modesCache && Date.now() - modesCache.at < 15_000) return modesCache.modes;
+  const modes = await runnerGet('/runner/network', 5000)
+    .then(async (r) =>
+      r.ok ? ((await r.json()) as { data?: { modes?: string[] } }).data?.modes : null,
+    )
+    .catch(() => null);
+  const known = NETWORK_MODES.filter((m) => m === 'isolated' || modes?.includes(m));
+  modesCache = { at: Date.now(), modes: known };
+  return known;
+}
+
+/**
+ * Um registro da rede da VM: 'events', 'ca', 'keys' ou um arquivo baixado (pelo SHA-256), a partir
+ * de `offset`. Null se nao existe.
+ */
+export async function runnerNetworkFile(
+  vmid: number,
+  name: string,
+  offset = 0,
+): Promise<Buffer | null> {
+  if (sandboxMock) return mockNetwork.files.get(name)?.subarray(offset) ?? null;
+  const res = await runnerGet(`/runner/vms/${vmid}/network/${name}?offset=${offset}`, 120_000);
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    throw new SandboxControlError(`o runner respondeu HTTP ${res.status} aos registros de rede.`);
+  }
+  return Buffer.from(await res.arrayBuffer());
 }
 
 export function verifyControlTls(): boolean {

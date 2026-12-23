@@ -4,6 +4,7 @@ import { intlLocale } from '../i18n';
 import { behaviorLabel } from '../i18n/behavior';
 import { t } from '../i18n/sandbox';
 import { cell } from './entryExport';
+import { NETWORK_MODE_LABEL } from './sandboxNetworkMode';
 import { SANDBOX_STATUS_LABELS } from './sandboxStatus';
 
 /**
@@ -55,6 +56,9 @@ export function runFacts(s: SandboxRunSummary): [string, string][] {
       ? [[t('runExport'), s.session.autoRunExport] as [string, string]]
       : []),
     ...(s.session.autoRunArgs ? [[t('runArgs'), s.session.autoRunArgs] as [string, string]] : []),
+    ...(s.session.network && s.session.network !== 'isolated'
+      ? [[t('netModeLabel'), t(NETWORK_MODE_LABEL[s.session.network])] as [string, string]]
+      : []),
     ['Sysmon', sysmon],
     [t('runShots'), String(s.screenshots)],
   ];
@@ -82,6 +86,7 @@ export function runSections(s: SandboxRunSummary): { title: string; items: strin
           : `${base(i.image)}: ${t('injTamper')}`,
       ),
     },
+    { title: t('runRequests'), items: s.requests ?? [] },
     {
       title: t('runDns'),
       items: s.dns.map((d) =>

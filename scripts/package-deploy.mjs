@@ -78,6 +78,7 @@ export const EXCLUDE = [
   'apps/*/vitest.config.ts',
   'apps/*/requirements.in', // fonte do requirements.txt (pip-compile); o build usa o .txt
   '**/*.test.ts',
+  '**/*_test.go',
   '**/*.test.tsx',
   '**/*.test.mjs',
 ];
