@@ -9,7 +9,7 @@ import { config } from './config';
 import { log, reason } from './log';
 import { moveMouse } from './mouse';
 import { ppmToPng } from './png';
-import { qgaRequest } from './qga';
+import { qgaExecStatus, qgaRequest } from './qga';
 import { QmpClient } from './qmp';
 import { type Frame, Recorder } from './recorder';
 import { Tasks } from './tasks';
@@ -1146,10 +1146,9 @@ export class QemuRunner {
 
   async agentStatus(vmid: number, pid: number): Promise<Record<string, unknown>> {
     const vm = this.get(vmid);
-    const result = await qgaRequest<Record<string, unknown>>(
+    const result = await qgaExecStatus<Record<string, unknown>>(
       join(vm.dir, 'qga.sock'),
-      'guest-exec-status',
-      { pid },
+      pid,
       config.agentTimeoutMs,
     );
     // O QGA devolve out-data/err-data em Base64; a API entrega o texto ja decodificado

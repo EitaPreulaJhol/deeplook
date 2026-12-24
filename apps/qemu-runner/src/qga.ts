@@ -106,6 +106,46 @@ export async function qgaRequest<T>(
   });
 }
 
+/** Quanto a mais se espera uma resposta que ja passou do prazo de quem a pediu. */
+const LATE_MS = 60_000;
+const late = new Map<string, Promise<unknown>>();
+
+/**
+ * O guest-exec-status entrega o fim de um comando uma vez so, e depois o esquece. Com a VM ocupada, a
+ * resposta passa do prazo: ela fica guardada aqui para a repeticao do pedido, em vez de se perder.
+ */
+export async function qgaExecStatus<T>(path: string, pid: number, timeoutMs: number): Promise<T> {
+  const key = `${path}:${pid}`;
+  let answer = late.get(key) as Promise<T> | undefined;
+  if (!answer) {
+    answer = qgaRequest<T>(path, 'guest-exec-status', { pid }, timeoutMs + LATE_MS);
+    late.set(key, answer);
+    const expire = () => setTimeout(() => late.delete(key), LATE_MS).unref();
+    answer.then(expire, expire);
+  }
+  let timer: NodeJS.Timeout | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("VM qga command 'guest-exec-status' failed - got timeout")),
+      timeoutMs,
+    );
+  });
+  let waiting = false;
+  try {
+    return await Promise.race([
+      answer,
+      expired.catch((err: unknown) => {
+        waiting = true;
+        throw err;
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    // Entregue (ou falhou de vez): o proximo pedido e uma pergunta nova.
+    if (!waiting && late.get(key) === answer) late.delete(key);
+  }
+}
+
 /** Espera o agente responder ao ping (o Windows demora no boot). */
 export async function qgaWait(path: string, timeoutMs: number): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
