@@ -23,3 +23,6 @@ apps/api/src/lib/avclass.json
 apps/api/tests/fixtures/js/
 # Leitores do Kaitai Struct gerados por apps/api/scripts/vendor-kaitai.mjs (item 27).
 apps/api/kaitai/
+# Binarios do sandbox (monitor de API e Android): saem do build da imagem.
+apps/api/apimon/bin
+apps/api/androidmon/bin

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ListQuery, UrlSchema } from '../routes/entries';
 import { FunctionsQuery, SearchQuery } from '../routes/ghidra';
 import { ExportQuery } from '../routes/iocs';
+import { LOCALE_IDS } from './sandbox-locale';
 
 /**
  * Especificacao OpenAPI 3.1 das rotas que aceitam token de API (item 93). Os
@@ -421,6 +422,69 @@ export function openApiDocument(): Schema {
             '429': json(ref('Error'), 'Buscas demais no último minuto.'),
             '503': json(ref('Error'), 'Buscas demais em andamento ao mesmo tempo.'),
             ...pick('400', '401', '404'),
+          },
+        },
+      },
+      '/api/entries/{id}/sandbox': {
+        post: {
+          summary: 'Abrir a amostra no sandbox',
+          description:
+            'Só para tokens de analista. `autoRun` executa a amostra (um link abre sempre no ' +
+            'navegador da VM). Acompanhe pela lista de execuções.',
+          parameters: [idParam],
+          requestBody: {
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    autoRun: { type: 'boolean' },
+                    minutes: { type: 'integer', minimum: 5 },
+                    args: { type: 'string', maxLength: 300 },
+                    dllExport: { type: 'string' },
+                    network: { type: 'string', enum: ['isolated', 'fake', 'internet'] },
+                    tlsInspect: { type: 'boolean' },
+                    interact: { type: 'boolean' },
+                    memoryDump: { type: 'boolean' },
+                    apiMonitor: { type: 'boolean' },
+                    reboot: { type: 'boolean' },
+                    locale: { type: 'string', enum: [...LOCALE_IDS] },
+                    browser: { type: 'string', enum: ['edge', 'chrome', 'firefox', 'ie'] },
+                    profile: { type: 'string' },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '201': json({ type: 'object' }, 'O ambiente, com o id em `session.id`.'),
+            '409': json(ref('Error'), 'Já há um ambiente ativo, ou o limite foi atingido.'),
+            ...pick('400', '401', '403', '404'),
+          },
+        },
+      },
+      '/api/entries/{id}/sandbox/sessions': {
+        get: {
+          summary: 'Execuções da amostra no sandbox',
+          description: 'Da mais recente para a mais antiga, com a situação. Só para analistas.',
+          parameters: [idParam],
+          responses: {
+            '200': json({ type: 'object' }, 'As execuções.'),
+            ...pick('401', '403'),
+          },
+        },
+      },
+      '/api/sandbox/{id}/report': {
+        get: {
+          summary: 'Relatório completo de uma execução',
+          description:
+            'Comportamentos, ATT&CK, Sigma, Suricata, árvore de processos, rede com o conteúdo ' +
+            'aberto, chamadas de API, scripts, mutexes e arquivos gravados. Pode ser lido durante ' +
+            'a execução. Só para analistas.',
+          parameters: [{ ...idParam, description: 'Id do ambiente.' }],
+          responses: {
+            '200': json({ type: 'object' }, 'O relatório.'),
+            ...pick('401', '403', '404'),
           },
         },
       },

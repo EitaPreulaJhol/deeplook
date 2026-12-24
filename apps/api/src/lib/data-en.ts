@@ -1128,6 +1128,11 @@ export const DATA_EN: readonly (readonly [pt: string, en: string])[] = [
     'Linux could not open the sample (unsupported architecture or missing interpreter)',
   ],
   ['o systemd não abriu a amostra (código {0})', 'systemd did not open the sample (code {0})'],
+  [
+    'o navegador escolhido não está instalado na VM',
+    'the chosen browser is not installed in the VM',
+  ],
+  ['o Android recusou o aplicativo ({0})', 'Android refused the app ({0})'],
   // Chamadas de API (api-monitor.ts)
   ['a leitura das chamadas de API', 'reading the API calls'],
   ['chamadas de API', 'API calls'],

@@ -66,6 +66,7 @@ export const INCLUDE = [
   'scripts/sandbox-real-check.mjs',
   'scripts/sandbox-bootstrap.sh',
   'scripts/sandbox-linux.sh',
+  'scripts/sandbox-android.sh',
   'scripts/qemu-template',
   // Papeis de parede da VM (wallpaper/) e material de referencia do template Windows.
   'scripts/template-windows',

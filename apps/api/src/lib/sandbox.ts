@@ -19,6 +19,7 @@ import { reconcileCaptures, startCapture, stopCapture } from './network-capture'
 import { finishNetwork } from './network-events';
 import { prisma } from './prisma';
 import { s3 } from './s3';
+import { androidAvailable } from './sandbox-android';
 import { collectArtifacts, startArtifactCollector } from './sandbox-artifacts';
 import { startAuto } from './sandbox-auto';
 import {
@@ -32,6 +33,7 @@ import {
 import { type GuestOs, sampleOs } from './sandbox-linux';
 import { type NetworkMode, networkOptions, startNetwork } from './sandbox-network';
 import { startReboot } from './sandbox-reboot';
+import { storeRecording } from './sandbox-recording';
 import { startWatch } from './sandbox-watch';
 
 const execFileAsync = promisify(execFile);
@@ -217,7 +219,13 @@ async function targetProfile(
         ok: false,
         error: 'Esta amostra é de Linux, e o runner não tem um template Linux (docs/sandbox).',
       }
-    : { ok: false, error: 'O runner não tem um template Windows.' };
+    : os === 'android'
+      ? {
+          ok: false,
+          error:
+            'Esta amostra é de Android, e o runner não tem um template Android (docs/sandbox).',
+        }
+      : { ok: false, error: 'O runner não tem um template Windows.' };
 }
 
 /** Cria a sessao de sandbox e dispara o provisionamento em background. */
@@ -235,9 +243,11 @@ export async function createSession(
     tlsInspect = true,
     interact = false,
     reboot = false,
-    apiMonitor = false,
+    apiMonitor,
     auto = false,
     profile: chosen,
+    locale,
+    browser,
   }: {
     autoRun?: boolean;
     /** Duracao pedida no dialogo de inicio, ate o SANDBOX_TTL_MINUTES (o painel estende). */
@@ -256,10 +266,14 @@ export async function createSession(
     /** Usuario simulado e reinicio do Windows, na execucao automatica. */
     interact?: boolean;
     reboot?: boolean;
-    /** Monitor de API na amostra (so Windows). */
+    /** Monitor de API na amostra: no Windows, so se pedido; no Android, sempre que ele existe. */
     apiMonitor?: boolean;
     /** Aberto pela fila do envio: fora do limite por pessoa. */
     auto?: boolean;
+    /** Idioma e pais da VM (lib/sandbox-locale.ts). */
+    locale?: string;
+    /** Navegador que abre um link. */
+    browser?: string;
     /** Perfil de hardware/template do clone (templates/<id>). */
     profile?: string;
   } = {},
@@ -271,8 +285,9 @@ export async function createSession(
       error: 'O arquivo desta amostra foi expurgado pela política de retenção.',
     };
   }
-  if (entry.type !== 'FILE' || !entry.storageKey) {
-    return { ok: false, code: 400, error: 'Somente amostras de arquivo podem ir para o sandbox.' };
+  const link = entry.type === 'URL' && entry.url;
+  if (!link && !entry.storageKey) {
+    return { ok: false, code: 400, error: 'Esta amostra não tem arquivo nem link para abrir.' };
   }
 
   const existing = await activeSessionForEntry(entry.id);
@@ -302,6 +317,15 @@ export async function createSession(
   if (!target.ok) return { ok: false, code: 409, error: target.error };
   const { profile, os } = target;
   const windows = os === 'windows';
+  if (link && !windows) {
+    return { ok: false, code: 409, error: 'Um link só abre numa VM Windows.' };
+  }
+  // Um link so tem o que mostrar aberto; e o despejo da memoria de um navegador nao diz nada.
+  if (link) {
+    autoRun = true;
+    memoryDump = false;
+    apiMonitor = false;
+  }
 
   const available = await networkOptions();
   const mode = network ?? available.default;
@@ -321,6 +345,8 @@ export async function createSession(
       network: mode,
       tlsInspect: mode === 'fake' || (mode === 'internet' && tlsInspect),
       phase: 'na-fila',
+      locale: locale ?? null,
+      browser: (link && browser) || null,
       expiresAt: new Date(Date.now() + Math.min(minutes, env.SANDBOX_TTL_MINUTES) * 60_000),
       ...(autoRun ? { autoRun: 'PENDING' as const } : {}),
       ...(capture ? {} : { captureOff: true }),
@@ -331,8 +357,11 @@ export async function createSession(
         ? {
             autoRunArgs: args || null,
             autoRunExport: (windows && dllExport) || null,
-            interact: interact && windows,
-            apiMonitor: apiMonitor && windows && monitorAvailable(),
+            interact: interact && os !== 'linux',
+            apiMonitor:
+              os === 'android'
+                ? (apiMonitor ?? true) && androidAvailable()
+                : Boolean(apiMonitor) && windows && monitorAvailable(),
             reboot,
           }
         : {}),
@@ -488,19 +517,24 @@ export async function provision(sessionId: string): Promise<void> {
     });
 
     // 1. Gera a ISO com a amostra dentro.
-    await setPhase(sessionId, 'gerando-iso');
-    const iso = await buildSampleIso(entry, session.apiMonitor);
-    tempDir = iso.dir;
+    // Um link nao tem arquivo: a VM sobe sem CD, e o navegador o abre na execucao.
+    let cdrom: string | null = null;
+    if (entry.storageKey) {
+      await setPhase(sessionId, 'gerando-iso');
+      const iso = await buildSampleIso(entry, session.apiMonitor && session.os === 'windows');
+      tempDir = iso.dir;
 
-    // 2. Sobe a ISO para o storage do runner.
-    await setPhase(sessionId, 'enviando-iso');
-    const { filename, volume } = isoTarget(sessionId, await sandboxInstance());
-    const uploadUpid = await uploadIso(filename, createReadStream(iso.path), iso.size);
-    await prisma.sandboxSession.update({
-      where: { id: sessionId },
-      data: { upid: uploadUpid, isoVolume: volume },
-    });
-    await waitTask(uploadUpid, 30 * 60_000);
+      // 2. Sobe a ISO para o storage do runner.
+      await setPhase(sessionId, 'enviando-iso');
+      const { filename, volume } = isoTarget(sessionId, await sandboxInstance());
+      const uploadUpid = await uploadIso(filename, createReadStream(iso.path), iso.size);
+      await prisma.sandboxSession.update({
+        where: { id: sessionId },
+        data: { upid: uploadUpid, isoVolume: volume },
+      });
+      await waitTask(uploadUpid, 30 * 60_000);
+      cdrom = volume;
+    }
 
     // 3. Clona o template.
     await setPhase(sessionId, 'clonando');
@@ -523,7 +557,7 @@ export async function provision(sessionId: string): Promise<void> {
         // media=cdrom ja cria um CD-ROM somente leitura no QEMU. O barramento IDE
         // (ide2) NAO aceita o sub-campo ro=1 (so o SCSI aceita); manda-lo faz o runner
         // responder "ide2.ro: property is not defined in schema".
-        ide2: `${volume},media=cdrom`,
+        ...(cdrom && { ide2: `${cdrom},media=cdrom` }),
         ...(session.network !== 'isolated' && {
           network: session.network,
           tls_inspect: session.tlsInspect ? 1 : 0,
@@ -640,6 +674,9 @@ export async function dispose(
     // Antes de destruir a VM: no runner QEMU o arquivo vive na pasta dela.
     await stopCapture(sessionId);
     await finishNetwork(sessionId);
+
+    // A gravacao da tela tambem vive na pasta da VM.
+    await storeRecording(sessionId, session.entryId, node, vmid);
 
     // 4. Destroi a VM e os discos do clone.
     try {

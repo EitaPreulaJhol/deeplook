@@ -377,6 +377,9 @@ const EnvSchema = z
     SANDBOX_MEMDUMP_DELAY_S: z.coerce.number().int().min(0).max(3600).default(120),
     // Registro dos scripts como rodaram (PowerShell 4104 e AMSI), ligado na VM antes da amostra.
     SANDBOX_SCRIPTS: z.enum(['true', 'false']).default('true'),
+    // Quanto esperar cada comando na VM. Num servidor sem KVM ou muito carregado, um PowerShell passa de
+    // um minuto; as outras esperas crescem na mesma proporcao.
+    SANDBOX_GUEST_TIMEOUT_S: z.coerce.number().int().min(15).max(900).default(45),
     // Reinicio do Windows pedido ao abrir: quanto tempo depois da execucao automatica.
     SANDBOX_REBOOT_DELAY_S: z.coerce.number().int().min(30).max(3600).default(240),
     // Modo de rede sem escolha do analista, se o runner o oferece: isolated ou fake (o internet,

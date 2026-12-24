@@ -119,6 +119,8 @@ export function describeEvent(event: EntryEvent): string {
       return t(to === 'no-sysmon' ? 'evSandboxAutoRunNoSysmon' : 'evSandboxAutoRun', {
         user: detail ?? '?',
       });
+    case 'SANDBOX_FILE_SENT':
+      return t('evSandboxFileSent', { detail: detail ?? '?' });
     case 'SANDBOX_FAILED':
       return detail ? t('evSandboxFailedDetail', { detail }) : t('evSandboxFailed');
     case 'COMMENT':

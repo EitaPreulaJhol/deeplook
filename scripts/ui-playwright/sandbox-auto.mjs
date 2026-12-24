@@ -76,6 +76,20 @@ expect(
 await dialog.screenshot({ path: `${OUT}/sandbox-iniciar-linux.png` });
 await profile.selectOption('dell');
 expect('trocado para o Windows, elas voltam', (await dialog.locator('#sandbox-interact-e1').count()) === 1 && (await dialog.locator('#sandbox-apimon-e1').count()) === 1);
+await page.keyboard.press('Escape');
+// Um link abre no navegador da VM: sem argumentos nem dump, com o navegador e o pais.
+state.sandboxSampleOs = 'windows';
+await page.goto(ORIGIN + '/entries/e2', { waitUntil: 'networkidle' });
+await page.locator('.hpsm-toolbar button', { hasText: 'Abrir ambiente isolado' }).click();
+await dialog.waitFor();
+expect('link: sem as opções de programa', (await dialog.locator('#sandbox-args-e2').count()) === 0 && (await dialog.locator('#sandbox-autorun-e2').count()) === 0 && (await dialog.innerText()).includes('O link abre sozinho'));
+await dialog.locator('#sandbox-browser-e2').selectOption('chrome');
+await dialog.locator('#sandbox-locale-e2').selectOption('pt-BR');
+await dialog.screenshot({ path: `${OUT}/sandbox-iniciar-link.png` });
+await dialog.locator('button', { hasText: 'Iniciar ambiente' }).click();
+await page.waitForTimeout(500);
+const opened = state.sandboxOpens?.at(-1)?.body ?? {};
+expect('link: aberto com o navegador e o país', opened.autoRun === true && opened.browser === 'chrome' && opened.locale === 'pt-BR' && opened.args === undefined, JSON.stringify(opened));
 
 await browser.close();
 console.log(failures ? `sandbox automático: ${failures} falha(s)` : 'sandbox automático: tudo ok');

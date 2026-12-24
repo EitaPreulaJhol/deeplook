@@ -94,6 +94,7 @@ Every environment variable.
 | `ML_URL` / `ML_TOKEN` | ML models service (StringSifter and EMBER2024); empty URL turns it off | `http://ml:4300` / — |
 | `JAR_MAX_MB` / `JAR_TIMEOUT_S` / `JAR_DECOMPILE_S` / `JAR_MEM_LIMIT` | largest JAR, ceiling of one analysis, CFR ceiling and container memory | `30` / `240` / `200` / `2g` |
 | `SANDBOX_SCRIPTS` | Records the scripts as they ran in the VM (PowerShell 4104 and AMSI) | `true` |
+| `SANDBOX_GUEST_TIMEOUT_S` | how long to wait for each command in the VM; raise it on a slow server | `45` |
 | `SANDBOX_REBOOT_DELAY_S` | Windows restart asked for at launch: how many seconds after the run | `240` |
 | `SANDBOX_NETWORK` | VM network when the analyst picks none: `fake` (simulated internet) or `isolated` | `fake` |
 | `SANDBOX_DROPPED_MAX_FILES` / `SANDBOX_DROPPED_MAX_MB` | files the sample wrote, recovered as child samples: how many per run (`0` turns it off) and the cap for each | `10` / `32` |

@@ -98,6 +98,10 @@ export const config = {
   startTimeoutMs: integer('QEMU_START_TIMEOUT_S', 90, 5, 900) * 1000,
   stopTimeoutMs: integer('QEMU_STOP_TIMEOUT_S', 30, 5, 600) * 1000,
   screenshotTimeoutMs: integer('QEMU_SCREENSHOT_TIMEOUT_S', 60, 5, 600) * 1000,
+  /** Gravacao da tela: um quadro por mudanca, a cada tantos segundos (0 desliga). */
+  recordEveryMs: integer('QEMU_RECORD_EVERY_S', 2, 0, 60) * 1000,
+  recordMaxFrames: integer('QEMU_RECORD_MAX_FRAMES', 200, 10, 2000),
+  recordMaxMb: integer('QEMU_RECORD_MAX_MB', 32, 1, 1024),
   agentTimeoutMs: integer('QEMU_AGENT_TIMEOUT_S', 45, 5, 600) * 1000,
   maxIsoMb: integer('QEMU_MAX_ISO_MB', 1024, 1, 65536),
   /** SMBIOS opcional: string com os argumentos -smbios, ex.: "type=1,manufacturer=Dell Inc.".

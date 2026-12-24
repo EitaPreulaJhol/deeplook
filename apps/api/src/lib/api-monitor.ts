@@ -5,6 +5,7 @@ import { gunzipSync } from 'node:zlib';
 
 import type { Prisma } from '../generated/prisma/client';
 import { prisma } from './prisma';
+import { androidCallsCommand } from './sandbox-android';
 import { guestRun } from './sandbox-artifacts';
 import { powershell } from './sandbox-memdump';
 
@@ -39,10 +40,26 @@ export const API_CATEGORIES = [
   'registry',
   'mutex',
   'system',
+  // Android: SMS, contatos, camera, localizacao.
+  'device',
 ] as const;
 export type ApiCategory = (typeof API_CATEGORIES)[number];
 
 const BY_NAME: [RegExp, ApiCategory][] = [
+  // Os ganchos do Android (androidmon/hooks.js): Classe.metodo.
+  [
+    /^(?:SmsManager|ContentResolver|TelephonyManager|LocationManager|Camera|CameraManager|MediaRecorder|AudioRecord|NotificationListener|SecureSettings)\./,
+    'device',
+  ],
+  [/^Cipher\./, 'crypto'],
+  [/^(?:URL|WebView)\./, 'network'],
+  [/^(?:Accessibility\w+|ClipboardManager|WindowManager)\./, 'input'],
+  [/^(?:DevicePolicyManager\.|PackageManager\.set)/, 'system'],
+  [
+    /^(?:DexClassLoader|InMemoryDexClassLoader|Runtime|ProcessBuilder|PackageInstaller|Activity)\./,
+    'execution',
+  ],
+  [/^(?:PackageManager|File|SystemProperties|Debug)\./, 'environment'],
   [/^(?:B?Crypt)/, 'crypto'],
   [
     /^(?:connect|send|recv|WSA|getaddrinfo|GetAddrInfo|gethostbyname|Internet|Http|WinHttp|URLDownload|DnsQuery)/,
@@ -121,7 +138,7 @@ export function parseCalls(pid: number, log: string, image: string | null): ApiC
       continue;
     }
     const time = new Date(Number(o.t));
-    if (typeof o.a !== 'string' || !/^\w{2,60}$/.test(o.a) || Number.isNaN(time.getTime()))
+    if (typeof o.a !== 'string' || !/^\w[\w.]{1,79}$/.test(o.a) || Number.isNaN(time.getTime()))
       continue;
     const args = Array.isArray(o.g) ? o.g.map(argument) : [];
     calls.push({
@@ -248,14 +265,21 @@ export async function storeCalls(sessionId: string, calls: ApiCall[]): Promise<n
 export async function collectCalls(sessionId: string): Promise<number> {
   const s = await prisma.sandboxSession.findUnique({
     where: { id: sessionId },
-    select: { node: true, vmid: true, apiMonitor: true, apiOffsets: true, autoRun: true },
+    select: {
+      node: true,
+      vmid: true,
+      apiMonitor: true,
+      apiOffsets: true,
+      autoRun: true,
+      os: true,
+    },
   });
   if (!s?.vmid || !s.apiMonitor || s.autoRun !== 'DONE') return 0;
   const offsets = { ...((s.apiOffsets as Record<string, number> | null) ?? {}) };
   const out = await guestRun(
     s.node,
     s.vmid,
-    callsReadCommand(offsets),
+    s.os === 'android' ? androidCallsCommand(offsets) : callsReadCommand(offsets),
     'a leitura das chamadas de API',
     { waitMs: 60_000 },
   );

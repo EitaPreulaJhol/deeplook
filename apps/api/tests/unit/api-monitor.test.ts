@@ -63,6 +63,12 @@ test('categorias', () => {
     ['CreateServiceW', 'system'],
     ['CreateProcessInternalW', 'execution'],
     ['IsDebuggerPresent', 'environment'],
+    ['SmsManager.sendTextMessage', 'device'],
+    ['Cipher.doFinal', 'crypto'],
+    ['URL.openConnection', 'network'],
+    ['DexClassLoader.init', 'execution'],
+    ['PackageManager.setComponentEnabledSetting', 'system'],
+    ['PackageManager.getInstalledPackages', 'environment'],
   ];
   for (const [api, category] of cases) assert.equal(categoryOf(api), category, api);
 });
@@ -91,6 +97,24 @@ test('cada comportamento por chamada, e o uso comum de fora', () => {
     ['checksDebugger', call('IsDebuggerPresent')],
     ['checksLanguage', call('GetKeyboardLayoutList', [0])],
     ['memoryCode', call('CreateMutexA', ['x'], { fromMemory: true })],
+    // Android.
+    ['smsSend', call('SmsManager.sendTextMessage', ['+55119', 'codigo'])],
+    ['smsRead', call('ContentResolver.query', ['content://sms/inbox'])],
+    ['contactsRead', call('ContentResolver.query', ['content://com.android.contacts/contacts'])],
+    ['overlay', call('WindowManager.addView', [2038])],
+    [
+      'accessibility',
+      call('Activity.startActivity', ['android.settings.ACCESSIBILITY_SETTINGS', null]),
+    ],
+    ['deviceAdmin', call('Activity.startActivity', ['android.app.action.ADD_DEVICE_ADMIN', null])],
+    ['hidesIcon', call('PackageManager.setComponentEnabledSetting', ['com.x/.Main', 2])],
+    ['loadsDex', call('DexClassLoader.init', ['/data/user/0/com.x/files/p.dex'])],
+    ['installsApp', call('PackageInstaller.commit')],
+    ['spiesCamera', call('AudioRecord.startRecording')],
+    ['readsNotifications', call('NotificationListener.getActiveNotifications')],
+    ['tracksLocation', call('LocationManager.getLastKnownLocation', ['gps'])],
+    ['readsDeviceId', call('TelephonyManager.getImei')],
+    ['checksRoot', call('File.exists', ['/system/bin/su'])],
   ];
   for (const [id, c] of positive) {
     assert.ok(

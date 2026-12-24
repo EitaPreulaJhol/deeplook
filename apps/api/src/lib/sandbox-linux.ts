@@ -1,4 +1,5 @@
 import { LINUX_READER } from './linux-reader';
+import { linuxLocale } from './sandbox-locale';
 
 /**
  * O sandbox Linux (scripts/qemu-template/setup-linux.sh). O template traz o Sysmon para Linux, que
@@ -7,7 +8,9 @@ import { LINUX_READER } from './linux-reader';
  * Aqui ficam os comandos do agente que mudam de um sistema para o outro. Rodam como root, no clone.
  */
 
-export type GuestOs = 'windows' | 'linux';
+export type GuestOs = 'windows' | 'linux' | 'android';
+export const guestOs = (value: unknown): GuestOs =>
+  value === 'linux' || value === 'android' ? value : 'windows';
 
 const sh = (script: string): string[] => ['/bin/sh', '-c', script];
 /** Texto entre aspas simples do shell. */
@@ -16,12 +19,15 @@ export const shQuote = (text: string): string => `'${text.replace(/'/g, `'\\''`)
 /** Extensoes que so fazem sentido num Linux. */
 const LINUX_EXT = /\.(sh|bash|elf|run|so|deb|rpm|pl|ko)$/i;
 
-/** O sistema em que a amostra roda: ELF e script de shell no Linux; o resto no Windows, como sempre. */
+const ANDROID_EXT = /\.(apk|xapk|apks|apkm)$/i;
+
+/** O sistema em que a amostra roda: ELF e script de shell no Linux, APK no Android, o resto no Windows. */
 export function sampleOs(
   filename: string | null | undefined,
   detected: string | null | undefined,
   language?: string | null,
 ): GuestOs {
+  if (detected === 'apk' || ANDROID_EXT.test(filename ?? '')) return 'android';
   if (detected === 'elf') return 'linux';
   if (detected === 'pe') return 'windows';
   if (LINUX_EXT.test(filename ?? '')) return 'linux';
@@ -46,7 +52,12 @@ export const linuxSysmonCommand = (lastRecord: bigint): string[] => [
  * systemd: o pai dela e o systemd, e nao o agente. ELF e script com `#!` rodam direto; sem `#!`, pelo
  * interpretador da extensao. As mesmas respostas do Windows (AUTORUN_OK|usuario...).
  */
-export function linuxAutoRunCommand(fileName: string, args?: string | null): string[] {
+export function linuxAutoRunCommand(
+  fileName: string,
+  args?: string | null,
+  locale?: string | null,
+): string[] {
+  const place = linuxLocale(locale);
   return sh(
     [
       `name=${shQuote(fileName)}`,
@@ -56,6 +67,7 @@ export function linuxAutoRunCommand(fileName: string, args?: string | null): str
       'dst="/tmp/$name"',
       'cp "$mnt/$name" "$dst" && chmod 755 "$dst"',
       'umount "$mnt"; rmdir "$mnt"; eject /dev/sr0 2>/dev/null',
+      ...place.lines,
       // Os argumentos do analista, separados como um shell separaria.
       `eval ${shQuote(`set -- ${args?.trim() ?? ''}`)}`,
       `magic=$(head -c 4 "$dst" | od -An -tx1 | tr -d ' \\n')`,
@@ -69,7 +81,7 @@ export function linuxAutoRunCommand(fileName: string, args?: string | null): str
       'esac',
       '[ -n "$run" ] || set -- "$dst" "$@"',
       `unit="session-$(od -An -N3 -tu4 /dev/urandom | tr -d ' ')"`,
-      'systemd-run --quiet --unit="$unit" --working-directory=/tmp --setenv=HOME=/root --setenv=PATH="$PATH" --property=KillMode=process --property=StandardOutput=null --property=StandardError=null -- "$@"',
+      `systemd-run --quiet --unit="$unit" --working-directory=/tmp --setenv=HOME=/root --setenv=PATH="$PATH"${place.env} --property=KillMode=process --property=StandardOutput=null --property=StandardError=null -- "$@"`,
       'code=$?',
       '[ $code -eq 0 ] || { echo "AUTORUN_FALHOU|$code"; exit 0; }',
       'sleep 1',

@@ -2223,6 +2223,7 @@ export async function setupMock(context, state) {
           captureEnabled: state.sandboxCapture ?? false,
           autoPosition: state.sandboxAutoPosition ?? null,
           sampleOs: state.sandboxSampleOs ?? null,
+          link: entries.find((e) => e.id === m[1])?.type === 'URL',
           apiMonitorAvailable: state.sandboxApiMonitor ?? false,
           network: state.sandboxNetworkModes ? { modes: state.sandboxNetworkModes, default: 'fake' } : null,
           session: state.sandboxes[m[1]] ?? null,
@@ -2251,6 +2252,19 @@ export async function setupMock(context, state) {
         return json(route, 200, { sessions: state.sandboxRuns?.[m[1]] ?? fallback });
       }
       // Resumo de uma execucao (ficha impressa e Markdown; plans/ajustes-usabilidade, item 6).
+      m = p.match(/^\/api\/sandbox\/([\w-]+)\/recording(?:\/(\d+))?$/);
+      if (m) {
+        const frames = state.sandboxRecordings?.[m[1]] ?? [];
+        if (m[2] === undefined) return json(route, 200, { frames: frames.map((time) => ({ time })) });
+        return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#0a246a"/><text x="60" y="250" fill="#fff" font-size="48">quadro ${m[2]}</text></svg>` });
+      }
+      m = p.match(/^\/api\/sandbox\/([\w-]+)\/files$/);
+      if (m && req.method() === 'POST') {
+        (state.sandboxFiles ??= []).push(req.postData()?.match(/filename="([^"]+)"/)?.[1]);
+        return json(route, 201, { path: 'C:\\Users\\Public\\Desktop\\senha.txt', size: 4 });
+      }
+      m = p.match(/^\/api\/sandbox\/([\w-]+)\/processes$/);
+      if (m) return json(route, 200, state.sandboxProcesses?.[m[1]] ?? { sample: { name: '', found: false }, total: 0, nodes: [] });
       m = p.match(/^\/api\/sandbox\/([\w-]+)\/api-calls$/);
       if (m) {
         const data = state.sandboxApiCalls?.[m[1]] ?? { enabled: false, counts: {}, fromMemory: 0, mutexes: [], calls: [] };
@@ -2456,7 +2470,8 @@ export async function setupMock(context, state) {
         const tl = state.sandboxTimelines?.[m[1]];
         if (!tl) return json(route, 404, { error: 'Ambiente não encontrado.' });
         const params = url.searchParams;
-        (state.timelineQueries ??= []).push(params.toString());
+        // A ficha de um processo usa a mesma rota; so os pedidos da linha do tempo contam.
+        if (!params.get('process')) (state.timelineQueries ??= []).push(params.toString());
         const scope = params.get('scope') ?? (tl.sample.found ? 'sample' : 'all');
         const kinds = params.get('kinds')
           ? params.get('kinds').split(',')
@@ -2464,7 +2479,10 @@ export async function setupMock(context, state) {
         const page = Number(params.get('page') || 1);
         const pageSize = 200;
         const matching = tl.events.filter(
-          (e) => (scope === 'all' || e.sample) && kinds.includes(e.kind),
+          (e) =>
+            (scope === 'all' || e.sample) &&
+            kinds.includes(e.kind) &&
+            (!params.get('process') || e.guid === params.get('process')),
         );
         return json(route, 200, {
           sample: tl.sample,

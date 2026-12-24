@@ -113,7 +113,9 @@ export const TIMELINE_KINDS = [
   'file',
   'registry',
 ] as const;
-export type TimelineKind = (typeof TIMELINE_KINDS)[number];
+/** Os da ficha de um processo: tambem os modulos carregados, os pipes e os arquivos apagados. */
+export const DETAIL_KINDS = [...TIMELINE_KINDS, 'deleted', 'module', 'pipe'] as const;
+export type TimelineKind = (typeof DETAIL_KINDS)[number];
 const KIND_IDS: Record<TimelineKind, number[]> = {
   process: [1],
   // Thread remota, acesso a memoria de outro processo e adulteracao (hollowing).
@@ -122,9 +124,12 @@ const KIND_IDS: Record<TimelineKind, number[]> = {
   dns: [22],
   file: [11],
   registry: [12, 13, 14],
+  deleted: [23, 26],
+  module: [6, 7],
+  pipe: [17, 18],
 };
-const kindOf = (eventId: number): TimelineKind =>
-  (Object.keys(KIND_IDS) as TimelineKind[]).find((k) => KIND_IDS[k].includes(eventId)) ?? 'process';
+export const kindOf = (eventId: number): TimelineKind | undefined =>
+  DETAIL_KINDS.find((k) => KIND_IDS[k].includes(eventId));
 
 /** Eventos por pagina da linha do tempo. */
 export const TIMELINE_PAGE = 200;
@@ -148,7 +153,7 @@ const num = (v: unknown) => {
 };
 
 function detailOf(eventId: number, d: Record<string, unknown>): TimelineEvent['detail'] {
-  switch (kindOf(eventId)) {
+  switch (kindOf(eventId) ?? 'process') {
     case 'process':
       return {
         cmd: str(d.CommandLine),
@@ -175,7 +180,17 @@ function detailOf(eventId: number, d: Record<string, unknown>): TimelineEvent['d
     case 'dns':
       return { query: str(d.QueryName), results: str(d.QueryResults) };
     case 'file':
+    case 'deleted':
       return { path: str(d.TargetFilename) };
+    case 'module':
+      return {
+        path: str(d.ImageLoaded),
+        // "Valid" e o que se espera; o resto (ausente, revogada) e o que interessa.
+        signature: str(d.Signature),
+        signed: str(d.Signed) === 'true' && str(d.SignatureStatus) === 'Valid' ? 1 : 0,
+      };
+    case 'pipe':
+      return { path: str(d.PipeName), action: { 17: 'create', 18: 'connect' }[eventId] ?? null };
     case 'registry':
       return {
         action: str(d.EventType),
@@ -196,13 +211,22 @@ export async function sysmonTimeline(
     sampleOnly,
     kinds,
     page,
-  }: { tree: SampleTree; sampleOnly: boolean; kinds: TimelineKind[]; page: number },
+    process,
+  }: {
+    tree: SampleTree;
+    sampleOnly: boolean;
+    kinds: TimelineKind[];
+    page: number;
+    /** So os deste processo (ProcessGuid). */
+    process?: string;
+  },
 ): Promise<{ total: number; events: TimelineEvent[]; next: string | null }> {
   const offsetMs = await sysmonOffset(sessionId);
   const where = {
     sessionId,
     eventId: { in: kinds.flatMap((k) => KIND_IDS[k]) },
     ...(sampleOnly && tree.where()),
+    ...(process && { processGuid: process }),
   };
   const [total, rows] = await Promise.all([
     prisma.sandboxSysmonEvent.count({ where }),
@@ -224,7 +248,7 @@ export async function sysmonTimeline(
       const d = r.data as Record<string, unknown>;
       return {
         time: apiTime(r.time, offsetMs),
-        kind: kindOf(r.eventId),
+        kind: kindOf(r.eventId) ?? 'process',
         image: r.image,
         pid: num(d.ProcessId ?? d.SourceProcessId),
         sample: tree.has(r.processGuid, r.time),
@@ -265,6 +289,9 @@ export function describeEvent(e: TimelineEvent): string {
         ? `${d.query} -> ${String(d.results).replace(/;$/, '')}`
         : String(d.query ?? '');
     case 'file':
+    case 'deleted':
+    case 'module':
+    case 'pipe':
       return String(d.path ?? '');
     case 'registry':
       return `${d.action ?? ''} ${d.key ?? ''}${d.details ? ` = ${d.details}` : ''}`.trim();

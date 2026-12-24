@@ -14,16 +14,9 @@ import type {
 import { intlLocale } from '../i18n';
 import { t } from '../i18n/sandbox';
 import { HpsmLoading } from './messages';
+import { base, describe, KIND_LABEL, LINKED_LABEL } from './sandboxEvents';
 
 const KINDS: TimelineKind[] = ['process', 'injection', 'network', 'dns', 'file', 'registry'];
-const KIND_LABEL = {
-  process: 'kindProcess',
-  injection: 'kindInjection',
-  network: 'kindNetwork',
-  dns: 'kindDns',
-  file: 'kindFile',
-  registry: 'kindRegistry',
-} as const;
 const MARKER_LABEL = {
   started: 'markerStarted',
   autorun: 'markerAutorun',
@@ -33,43 +26,7 @@ const MARKER_LABEL = {
   stopped: 'markerStopped',
 } as const;
 
-const LINKED_LABEL = {
-  injection: 'linkedInjection',
-  dropped: 'linkedDropped',
-  command: 'linkedCommand',
-  wmi: 'linkedWmi',
-  msi: 'linkedMsi',
-} as const;
-
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString(intlLocale());
-/** O nome do executavel, sem a pasta. */
-const base = (path: string | null) => (path ? (path.split(/[\\/]/).pop() ?? path) : '?');
-
-/** O que aconteceu, numa linha de texto (vem de arquivo hostil: so texto, nunca HTML). */
-function describe(e: SandboxTimelineEvent): string {
-  const d = e.detail;
-  switch (e.kind) {
-    case 'process':
-      return String(d.cmd ?? e.image ?? '');
-    case 'injection': {
-      if (d.type === 'tamper') return `${t('injTamper')}${d.info ? `: ${d.info}` : ''}`;
-      const pid = d.targetPid !== null ? ` (PID ${d.targetPid})` : '';
-      const target = `${d.targetImage ?? '?'}${pid}`;
-      return d.type === 'thread'
-        ? t('injThread', { target })
-        : `${t('injAccess', { target })}${d.access ? ` · ${d.access}` : ''}`;
-    }
-    case 'network':
-      return `${d.protocol ?? ''} ${d.host ?? d.ip ?? '?'}${d.port !== null ? `:${d.port}` : ''}`.trim();
-    case 'dns':
-      return d.results ? `${d.query} → ${String(d.results).replace(/;$/, '')}` : String(d.query);
-    case 'file':
-      return String(d.path ?? '');
-    case 'registry':
-      return `${d.action ?? ''} ${d.key ?? ''}${d.details ? ` = ${d.details}` : ''}`.trim();
-  }
-}
-
 function MarkerRow({ marker, sessionId }: { marker: SandboxTimelineMarker; sessionId: string }) {
   const label = t(MARKER_LABEL[marker.kind]);
   if (marker.kind === 'screenshot' && marker.id) {
@@ -116,6 +73,8 @@ function huntOf(e: SandboxTimelineEvent): { field: string; value: string } | nul
       return pick('file', d.path);
     case 'registry':
       return pick('registry', d.key);
+    default:
+      return null;
   }
 }
 

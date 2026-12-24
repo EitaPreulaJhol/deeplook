@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Readable } from 'node:stream';
 
 import { GetObjectCommand } from '@aws-sdk/client-s3';
@@ -20,6 +21,7 @@ import { collectNetwork, eventOwners, NETWORK_KINDS, networkEvents } from '../li
 import { networkOwners, withOwners } from '../lib/network-owners';
 import type { PeInfo } from '../lib/pe-analysis';
 import { prisma } from '../lib/prisma';
+import { processTree } from '../lib/process-tree';
 import { s3 } from '../lib/s3';
 import { type SampleTree, sampleTree } from '../lib/sample-tree';
 import {
@@ -34,6 +36,7 @@ import {
 } from '../lib/sandbox';
 import { type GuestProcess, newProcesses } from '../lib/sandbox-artifacts';
 import { autoPosition } from '../lib/sandbox-auto';
+import { BROWSERS } from '../lib/sandbox-autorun';
 import { compareSessions } from '../lib/sandbox-compare';
 import {
   consoleWsUrl,
@@ -44,6 +47,7 @@ import {
   controlRaw,
   controlVersion,
   createVncProxy,
+  runnerFileWrite,
   runnerProfiles,
   storageSupportsIso,
   templateExists,
@@ -52,9 +56,11 @@ import {
 } from '../lib/sandbox-control';
 import { droppedBusy, droppedEnabled, recoverDropped } from '../lib/sandbox-dropped';
 import type { Click } from '../lib/sandbox-interact';
+import { LOCALE_IDS } from '../lib/sandbox-locale';
 import { captureMemory, memdumpEnabled } from '../lib/sandbox-memdump';
 import { networkOptions } from '../lib/sandbox-network';
 import { rebootGuest } from '../lib/sandbox-reboot';
+import { type RecordedFrame, recordedFrame } from '../lib/sandbox-recording';
 import { scriptIndicators, scriptViews } from '../lib/sandbox-scripts';
 import { activeSigmaCount, sigmaManifest } from '../lib/sigma-rules';
 import { reevaluateSigma, sigmaHitsView } from '../lib/sigma-store';
@@ -62,6 +68,7 @@ import { suricataIndicators, type SuricataResult } from '../lib/suricata';
 import {
   apiTime,
   describeEvent,
+  DETAIL_KINDS,
   entrySysmonIndicators,
   sampleRunLists,
   sampleStart,
@@ -174,9 +181,9 @@ async function dllExportsOf(entryId: string): Promise<string[] | null> {
 const sampleOsOf = async (entryId: string) => {
   const entry = await prisma.entry.findUnique({
     where: { id: entryId },
-    select: { originalFilename: true, staticInfo: true },
+    select: { originalFilename: true, staticInfo: true, url: true },
   });
-  return entry ? entryOs(entry) : null;
+  return entry ? { sampleOs: entryOs(entry), link: Boolean(entry.url) } : null;
 };
 
 /** Opcoes de inicio do ambiente (dialogo "Abrir ambiente isolado"; ajustes, item 5). */
@@ -218,6 +225,10 @@ const LaunchBody = z.object({
   reboot: z.boolean().optional(),
   /** Monitor de API na amostra (so Windows). */
   apiMonitor: z.boolean().optional(),
+  /** Idioma, teclado, regiao e fuso da VM. */
+  locale: z.enum(LOCALE_IDS).optional(),
+  /** O navegador que abre um link. */
+  browser: z.enum(BROWSERS).optional(),
   /** Perfil de hardware/template construido no runner. */
   profile: z
     .string()
@@ -254,6 +265,10 @@ const withoutServerTls = (r: SuricataResult): SuricataResult => ({
 const LINKED_MAX = 50;
 
 const CALLS_PAGE = 200;
+/** Itens de cada lista longa do relatorio em JSON. */
+const REPORT_MAX = 5000;
+/** Arquivo que o analista manda para a VM. */
+const SEND_MAX_MB = 100;
 const CallsQuery = z.object({
   categories: z
     .string()
@@ -288,7 +303,9 @@ const TimelineQuery = z.object({
     .string()
     .optional()
     .transform((v) => (v ? v.split(',') : [...TIMELINE_KINDS]))
-    .pipe(z.array(z.enum(TIMELINE_KINDS)).min(1)),
+    .pipe(z.array(z.enum(DETAIL_KINDS)).min(1)),
+  /** So os eventos deste processo (ProcessGuid). */
+  process: z.string().max(100).optional(),
   page: z.coerce.number().int().min(1).max(1000).default(1),
 });
 
@@ -422,7 +439,8 @@ export async function sandboxRoutes(app: FastifyInstance) {
       // Modos de rede do runner e o que vale sem escolha.
       network: isAnalyst(user) ? await networkOptions() : null,
       // O sistema em que a amostra roda: o dialogo parte do template dele.
-      sampleOs: isAnalyst(user) ? await sampleOsOf(id) : null,
+      // E se ela e um link, que abre no navegador da VM.
+      ...(isAnalyst(user) ? await sampleOsOf(id) : null),
       // A posicao na fila do sandbox automatico (null = nao espera).
       autoPosition: isAnalyst(user) ? await autoPosition(id) : null,
       session: session ? localizeSession(session, requestLang(req)) : null,
@@ -663,6 +681,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
         rebootStatus: true,
         rebootAt: true,
         rebootBoot: true,
+        os: true,
       },
     });
     if (!session) {
@@ -909,7 +928,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
       select: {
         autoRun: true,
         autoRunAt: true,
-        entry: { select: { originalFilename: true } },
+        entry: { select: { originalFilename: true, url: true } },
         artifacts: {
           where: { kind: 'SCREENSHOT' },
           orderBy: { createdAt: 'asc' },
@@ -917,7 +936,9 @@ export async function sandboxRoutes(app: FastifyInstance) {
         },
       },
     });
-    const name = sampleFileName({ originalFilename: extra?.entry.originalFilename ?? null });
+    const name =
+      extra?.entry.url ??
+      sampleFileName({ originalFilename: extra?.entry.originalFilename ?? null });
     const tree = await sampleTree(session.id, name);
     const scope = parsed.data.scope ?? (tree.size ? 'sample' : 'all');
     const { total, events, next } = await sysmonTimeline(session.id, {
@@ -925,6 +946,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
       sampleOnly: scope === 'sample',
       kinds: parsed.data.kinds as TimelineKind[],
       page: parsed.data.page,
+      process: parsed.data.process,
     });
     const offsetMs = await sysmonOffset(session.id);
     const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
@@ -972,9 +994,10 @@ export async function sandboxRoutes(app: FastifyInstance) {
   const sampleOf = async (sessionId: string) => {
     const row = await prisma.sandboxSession.findUnique({
       where: { id: sessionId },
-      select: { entryId: true, entry: { select: { originalFilename: true } } },
+      select: { entryId: true, entry: { select: { originalFilename: true, url: true } } },
     });
-    const name = sampleFileName({ originalFilename: row?.entry.originalFilename ?? null });
+    const name =
+      row?.entry.url ?? sampleFileName({ originalFilename: row?.entry.originalFilename ?? null });
     return { name, entryId: row?.entryId ?? '', tree: await sampleTree(sessionId, name) };
   };
 
@@ -1156,7 +1179,8 @@ export async function sandboxRoutes(app: FastifyInstance) {
     });
     const lang = requestLang(req);
     return reply.send({
-      enabled: memdumpEnabled(),
+      // So do Windows: o despejo e o do MiniDumpWriteDump.
+      enabled: memdumpEnabled() && session.os === 'windows',
       analysis: Boolean(env.EXTRACT_URL && env.EXTRACT_TOKEN),
       running: session.status === 'RUNNING',
       scheduledAt: extra?.memoryDumpAt?.toISOString() ?? null,
@@ -1308,6 +1332,198 @@ export async function sandboxRoutes(app: FastifyInstance) {
   });
 
   // ---- Resumo do comportamento em linguagem clara e matriz do ATT&CK (lib/behavior.ts) ----
+  // ---- Gravacao da tela (lib/sandbox-recording.ts), depois que o ambiente encerra ----
+  app.get('/api/sandbox/:id/recording', async (req, reply) => {
+    const session = await artifactSession(req, reply);
+    if (!session) return;
+    const row = await prisma.sandboxSession.findUnique({
+      where: { id: session.id },
+      select: { recording: true },
+    });
+    return reply.send({
+      frames: ((row?.recording ?? []) as unknown as RecordedFrame[]).map((f) => ({
+        time: new Date(f.at).toISOString(),
+      })),
+    });
+  });
+
+  app.get('/api/sandbox/:id/recording/:index', async (req, reply) => {
+    const session = await artifactSession(req, reply);
+    if (!session) return;
+    const png = await recordedFrame(session.id, Number((req.params as { index: string }).index));
+    if (!png) return reply.code(404).send({ error: 'Quadro não encontrado.' });
+    return reply
+      .header('Content-Type', 'image/png')
+      .header('X-Content-Type-Options', 'nosniff')
+      .header('Cache-Control', 'private, max-age=86400, immutable')
+      .send(png);
+  });
+
+  // ---- Manda um arquivo para dentro da VM no ar (uma senha, um documento, outra amostra) ----
+  app.post('/api/sandbox/:id/files', async (req, reply) => {
+    const user = await requireUser(req, reply);
+    if (!user) return;
+    const session = await loadOwned((req.params as { id: string }).id, user, reply);
+    if (!session) return;
+    if (session.status !== 'RUNNING' || !session.vmid) {
+      return reply.code(409).send({ error: 'O ambiente não está no ar.' });
+    }
+    const part = await req.file({ limits: { fileSize: SEND_MAX_MB * 1024 * 1024 } });
+    if (!part) return reply.code(400).send({ error: 'Nenhum arquivo foi enviado.' });
+    const data = await part.toBuffer().catch(() => null);
+    if (!data) {
+      return reply.code(413).send({ error: `Arquivo maior que o limite de ${SEND_MAX_MB} MB.` });
+    }
+    const name = sampleFileName({ originalFilename: part.filename || 'arquivo' });
+    const linux = session.os === 'linux';
+    // A area de trabalho publica aparece para qualquer usuario logado.
+    const path = linux ? `/tmp/${name}` : `C:\\Users\\Public\\Desktop\\${name}`;
+    try {
+      await runnerFileWrite(session.node, session.vmid, path, data);
+    } catch (err) {
+      req.log.warn({ err }, '[sandbox] envio de arquivo falhou');
+      return reply.code(502).send({ error: 'A VM não aceitou o arquivo (o agente respondeu?).' });
+    }
+    await recordEvent(prisma, {
+      entryId: session.entryId,
+      actorId: user.id,
+      type: 'SANDBOX_FILE_SENT',
+      detail: `${name} · ${createHash('sha256').update(data).digest('hex')}`,
+    });
+    return reply.code(201).send({ path, size: data.length });
+  });
+
+  // ---- Tudo de uma execucao num JSON so, para o SIEM, o SOAR ou um script ----
+  app.get('/api/sandbox/:id/report', async (req, reply) => {
+    const session = await artifactSession(req, reply);
+    if (!session) return;
+    const lang = requestLang(req);
+    const { tree, name, entryId } = await sampleOf(session.id);
+    const offsetMs = await sysmonOffset(session.id);
+    const [behaviors, hits, row, network, owners, calls, scripts, dropped, mutexes] =
+      await Promise.all([
+        sessionBehaviors(session.id, tree),
+        sigmaHitsView(session.id, tree),
+        prisma.sandboxSession.findUnique({
+          where: { id: session.id },
+          select: {
+            os: true,
+            profile: true,
+            network: true,
+            tlsInspect: true,
+            locale: true,
+            createdAt: true,
+            autoRunAt: true,
+            autoRunArgs: true,
+            autoRunUser: true,
+            clicks: true,
+            capture: { select: { idsResult: true } },
+            entry: {
+              select: {
+                title: true,
+                url: true,
+                sha256: true,
+                fileSize: true,
+              },
+            },
+          },
+        }),
+        networkEvents(session.id, { take: REPORT_MAX }),
+        networkOwners(session.id, tree),
+        prisma.sandboxApiCall.findMany({
+          where: { sessionId: session.id },
+          orderBy: [{ time: 'asc' }, { id: 'asc' }],
+          take: REPORT_MAX,
+        }),
+        scriptViews(session.id, tree),
+        prisma.sandboxDroppedFile.findMany({
+          where: { sessionId: session.id },
+          orderBy: { createdAt: 'asc' },
+        }),
+        sampleMutexes(session.id),
+      ]);
+    const { capture, entry, ...environment } = row!;
+    return reply
+      .header('Content-Disposition', `attachment; filename="sandbox-${session.id}.json"`)
+      .send({
+        version: 1,
+        sample: { id: entryId, name, ...entry, fileSize: Number(entry.fileSize ?? 0) || null },
+        environment: {
+          id: session.id,
+          status: session.status,
+          startedAt: session.startedAt,
+          stoppedAt: session.stoppedAt,
+          ...environment,
+        },
+        behaviors,
+        attack: attackMatrix(
+          behaviors,
+          hits.filter((h) => h.sample),
+        ),
+        sigma: hits.map(({ ruleId, title, level, techniques, image, pid, sample, count }) => ({
+          ruleId,
+          title,
+          level,
+          techniques,
+          image,
+          pid,
+          sample,
+          count,
+        })),
+        suricata: capture?.idsResult ?? null,
+        processes: (await processTree(session.id, tree, behaviors, hits)).nodes,
+        activity: await sampleRunLists(session.id, tree),
+        network: network.map((e) => ({
+          time: e.time,
+          kind: e.kind,
+          proto: e.proto,
+          dst: e.dst,
+          dstPort: e.dstPort,
+          host: e.host,
+          tls: e.tls,
+          simulated: e.simulated,
+          by: eventOwners(e, owners),
+          ...e.data,
+        })),
+        mutexes,
+        apiCalls: calls.map((c) => ({
+          time: apiTime(c.time, offsetMs),
+          pid: c.pid,
+          image: c.image,
+          api: c.api,
+          category: c.category,
+          args: c.args,
+          result: c.result,
+          fromMemory: c.fromMemory,
+          count: c.count,
+        })),
+        scripts: scripts.map((s) => ({ ...s, text: s.text?.slice(0, SCRIPT_PREVIEW) ?? null })),
+        droppedFiles: dropped.map((f) => ({
+          path: f.path,
+          image: f.image,
+          size: f.size === null ? null : Number(f.size),
+          sha256: f.sha256,
+          childEntryId: f.childEntryId,
+          error: localizeText(f.error, lang),
+        })),
+      });
+  });
+
+  // ---- Arvore de processos da amostra (lib/process-tree.ts) ----
+  app.get('/api/sandbox/:id/processes', async (req, reply) => {
+    const session = await artifactSession(req, reply);
+    if (!session) return;
+    const { tree, name } = await sampleOf(session.id);
+    const [behaviors, hits] = await Promise.all([
+      sessionBehaviors(session.id, tree),
+      sigmaHitsView(session.id, tree),
+    ]);
+    return reply.send({
+      sample: { name, found: tree.size > 0 },
+      ...(await processTree(session.id, tree, behaviors, hits)),
+    });
+  });
+
   app.get('/api/sandbox/:id/behavior', async (req, reply) => {
     const session = await artifactSession(req, reply);
     if (!session) return;

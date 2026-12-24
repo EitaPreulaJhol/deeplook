@@ -1171,7 +1171,7 @@ export interface SandboxRanScript {
   childEntryId: string | null;
 }
 
-export type SandboxGuestOs = 'windows' | 'linux';
+export type SandboxGuestOs = 'windows' | 'linux' | 'android';
 export type SandboxApiCategory =
   | 'crypto'
   | 'network'
@@ -1182,7 +1182,8 @@ export type SandboxApiCategory =
   | 'file'
   | 'registry'
   | 'mutex'
-  | 'system';
+  | 'system'
+  | 'device';
 /** Um argumento: texto, numero ou o comeco de um buffer. */
 export type SandboxApiArg = string | number | null | { size: number; text?: string; hex?: string };
 
@@ -2065,7 +2066,43 @@ export interface SandboxSession {
 }
 
 /** Tipos de evento da linha do tempo de uma execucao (plans/sandbox-execucoes, fase 3). */
-export type TimelineKind = 'process' | 'injection' | 'network' | 'dns' | 'file' | 'registry';
+export type TimelineKind =
+  | 'process'
+  | 'injection'
+  | 'network'
+  | 'dns'
+  | 'file'
+  | 'registry'
+  // So na ficha de um processo.
+  | 'deleted'
+  | 'module'
+  | 'pipe';
+
+/** Um processo da amostra (GET /api/sandbox/:id/processes). */
+export interface SandboxProcessNode {
+  guid: string;
+  parent: string | null;
+  pid: number | null;
+  image: string | null;
+  cmd: string | null;
+  user: string | null;
+  integrity: string | null;
+  cwd: string | null;
+  sha256: string | null;
+  time: string;
+  via: 'sample' | 'child' | SandboxLinkedProcess['via'];
+  by: string | null;
+  counts: Partial<Record<TimelineKind, number>>;
+  apiCalls: number;
+  behaviors: { id: string; level: SandboxBehaviorItem['level'] }[];
+  sigma: { title: string; level: string }[];
+}
+
+export interface SandboxProcesses {
+  sample: { name: string; found: boolean };
+  total: number;
+  nodes: SandboxProcessNode[];
+}
 
 export interface SandboxTimelineEvent {
   /** Hora no relogio da API (ISO). */
@@ -2360,6 +2397,7 @@ export type EntryEventType =
   | 'SANDBOX_CLOSED'
   | 'SANDBOX_FAILED'
   | 'SANDBOX_AUTORUN'
+  | 'SANDBOX_FILE_SENT'
   | 'COMMENT'
   | 'MARKED_DUPLICATE'
   | 'UNMARKED_DUPLICATE'

@@ -99,8 +99,11 @@ export const mockNetwork = {
   modes: ['isolated', 'fake'] as ('isolated' | 'fake' | 'internet')[],
   files: new Map<string, Buffer>(),
   /** Templates alem do ativo (o de Linux, nos testes). */
-  profiles: [] as { id: string; active: boolean; os: 'windows' | 'linux' }[],
+  profiles: [] as { id: string; active: boolean; os: 'windows' | 'linux' | 'android' }[],
   /** Pedidos de mouse simulado. */
+  sent: [] as { path: string; data: Buffer }[],
+  /** A gravacao da tela: a hora de cada quadro. */
+  frames: [] as number[],
   mouse: [] as { vmid: number; seconds: number }[],
   /** CAs instaladas na VM. */
   roots: [] as string[],
@@ -226,6 +229,8 @@ export function mockReset(): void {
   mockNetwork.files.clear();
   mockNetwork.roots.length = 0;
   mockNetwork.mouse.length = 0;
+  mockNetwork.sent.length = 0;
+  mockNetwork.frames.length = 0;
   mockNetwork.profiles.length = 0;
   mockGuest.replies.clear();
   mockGuest.ran.length = 0;
@@ -276,6 +281,9 @@ export async function controlMock(
 ): Promise<unknown> {
   const clean = path.split('?')[0];
 
+  if (clean.endsWith('/recording')) {
+    return { now: Date.now(), frames: mockNetwork.frames.map((at) => ({ at })) };
+  }
   if (clean === '/version') return { version: '8.2.2', release: 'mock' };
 
   if (clean === '/cluster/nextid') return String(nextId);
@@ -418,7 +426,8 @@ export async function controlMock(
       const encoded = command.includes('-EncodedCommand') ? command.at(-1) : null;
       const script = encoded ? Buffer.from(encoded, 'base64').toString('utf16le') : '';
       const raw = command.at(-1) ?? '';
-      const unix = mockGuest.linux && /^\/(?:usr\/)?bin\//.test(command[0] ?? '');
+      const unix =
+        mockGuest.linux && /^\/(?:usr\/|system\/)?bin\/|^\/data\//.test(command[0] ?? '');
       const kind = unix
         ? 'linux'
         : !encoded

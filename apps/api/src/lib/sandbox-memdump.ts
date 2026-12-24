@@ -312,7 +312,7 @@ export async function captureMemory(
         entry: { select: { originalFilename: true } },
       },
     });
-    if (session?.os === 'linux') return { started: 0, reason: 'linux' };
+    if (session && session.os !== 'windows') return { started: 0, reason: 'linux' };
     if (!session?.vmid || session.status !== 'RUNNING') return { started: 0, reason: 'stopped' };
     const vm = { id: session.id, node: session.node, vmid: session.vmid };
     let list: Awaited<ReturnType<typeof targets>>;

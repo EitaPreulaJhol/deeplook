@@ -19,8 +19,8 @@ for bits in 64 32; do
 done
 export WINEDEBUG=-all WINEPREFIX="$work/wine"
 # O codigo de saida dele varia com a maquina; quem diz se o Wine funciona sao os testes.
-wineboot -i >wineboot.txt 2>&1 || { echo "wineboot saiu com $?"; tail -n 5 wineboot.txt; }
-wineserver -w || true
+timeout 120 wineboot -i >wineboot.txt 2>&1 || { echo "wineboot saiu com $?"; tail -n 5 wineboot.txt; }
+timeout 60 wineserver -w || true
 
 fails=0
 check() {
@@ -29,13 +29,13 @@ check() {
 for bits in 64 32; do
   other=$((96 - bits))
   rm -f ./*.log
-  wine wcm$bits.exe sample$bits.exe sample$other.exe >/dev/null 2>&1 || { echo "FALHA lancador de $bits bits ($?)"; fails=$((fails + 1)); }
+  timeout 60 wine wcm$bits.exe sample$bits.exe sample$other.exe >launch.txt 2>&1 || { echo "FALHA lancador de $bits bits ($?)"; tail -n 5 launch.txt; fails=$((fails + 1)); }
   # O lancador nao espera a amostra: o total do laco e a ultima linha dela.
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
     grep -qs '"total":700' ./*.log && break
     sleep 1
   done
-  cat ./*.log > all.txt
+  cat ./*.log > all.txt 2>/dev/null || true
   check 'imagem' "\"bits\":$bits"
   check 'filho da outra arquitetura, também monitorado' "\"bits\":$other"
   check 'mutex do filho' 'FilhoDoTeste'

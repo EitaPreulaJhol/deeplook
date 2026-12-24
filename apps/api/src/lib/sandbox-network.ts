@@ -1,9 +1,10 @@
 import { env, sandboxEnabled } from '../env';
 import { log, reason } from './log';
 import { prisma } from './prisma';
+import { prepareAndroid, trustAndroidCa } from './sandbox-android';
 import { guestIsWindows, guestRun } from './sandbox-artifacts';
 import { runnerNetworkFile, runnerNetworkModes } from './sandbox-control';
-import { type GuestOs, linuxCaCommand } from './sandbox-linux';
+import { type GuestOs, guestOs, linuxCaCommand } from './sandbox-linux';
 import { powershell } from './sandbox-memdump';
 import { enableScripts } from './sandbox-scripts';
 
@@ -53,12 +54,15 @@ export async function installCa(s: Vm, os: GuestOs = 'windows'): Promise<void> {
     const pem = (await runnerNetworkFile(s.vmid, 'ca'))?.toString('utf8') ?? '';
     const der = pem.replace(/-----[^-]+-----|\s/g, '');
     if (!/^[A-Za-z0-9+/=]{200,}$/.test(der)) throw new Error('o runner não entregou a CA da rede');
-    const out = await guestRun(
-      s.node,
-      s.vmid,
-      os === 'linux' ? linuxCaCommand(pem) : installCaCommand(der),
-      'a instalação da CA do sandbox',
-    );
+    const out =
+      os === 'android'
+        ? await trustAndroidCa(s.node, s.vmid, pem)
+        : await guestRun(
+            s.node,
+            s.vmid,
+            os === 'linux' ? linuxCaCommand(pem) : installCaCommand(der),
+            'a instalação da CA do sandbox',
+          );
     if (!out.includes('CA_OK')) throw new Error('a VM não confirmou a instalação da CA');
   } catch (err) {
     error = reason(err).slice(0, 300);
@@ -95,6 +99,8 @@ export async function networkTick(): Promise<void> {
       id: true,
       node: true,
       vmid: true,
+      os: true,
+      locale: true,
       tlsInspect: true,
       tlsCaAt: true,
       scriptsAt: true,
@@ -105,7 +111,8 @@ export async function networkTick(): Promise<void> {
     // Ainda dando boot: tenta na proxima.
     const windows = await guestIsWindows(s.node, s.vmid).catch(() => null);
     if (windows === null) continue;
-    if (s.tlsInspect && !s.tlsCaAt) await installCa(s, windows ? 'windows' : 'linux');
+    if (s.os === 'android') await prepareAndroid(s.node, s.vmid, s.locale);
+    if (s.tlsInspect && !s.tlsCaAt) await installCa(s, guestOs(s.os));
     if (windows && !s.scriptsAt) await enableScripts(s);
   }
 }

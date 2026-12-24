@@ -276,8 +276,28 @@ export function buildSampleTree(events: TreeEvent[], sampleName: string): Sample
   return new SampleTree(members);
 }
 
+/** O endereco como vai para o navegador: normalizado, sem aspas nem espacos. */
+export const openedUrl = (url: string): string => {
+  try {
+    return new URL(url).href;
+  } catch {
+    return encodeURI(url);
+  }
+};
+
 /** Os processos da amostra num ambiente guardado (vazia se ela nao aparece no Sysmon). */
-export async function sampleTree(sessionId: string, sampleName: string): Promise<SampleTree> {
+export async function sampleTree(sessionId: string, fileName: string): Promise<SampleTree> {
+  // Um link: a amostra e o navegador que o abriu, com o endereco na linha de comando.
+  const session = await prisma.sandboxSession.findUnique({
+    where: { id: sessionId },
+    select: { os: true, autoRunUser: true, entry: { select: { url: true } } },
+  });
+  const sampleName = session?.entry.url
+    ? openedUrl(session.entry.url).slice(0, 300)
+    : // No Android, o processo tem o nome do pacote, que a instalacao informou.
+      session?.os === 'android'
+      ? (session.autoRunUser ?? '')
+      : fileName;
   const read = async (where: Prisma.SandboxSysmonEventWhereInput): Promise<TreeEvent[]> => {
     const rows = await prisma.sandboxSysmonEvent.findMany({
       where: { sessionId, ...where },

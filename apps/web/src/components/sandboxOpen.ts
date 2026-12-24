@@ -72,6 +72,10 @@ export interface LaunchOptions {
   reboot?: boolean;
   /** Monitor de API na amostra (so Windows). */
   apiMonitor?: boolean;
+  /** Idioma, teclado, regiao e fuso da VM. */
+  locale?: string;
+  /** Navegador que abre um link. */
+  browser?: string;
 }
 
 /** Resultado de abrir o ambiente: o aviso, quando houver (popup bloqueado ou erro da API). */

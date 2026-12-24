@@ -11,6 +11,7 @@ import { moveMouse } from './mouse';
 import { ppmToPng } from './png';
 import { qgaRequest } from './qga';
 import { QmpClient } from './qmp';
+import { type Frame, Recorder } from './recorder';
 import { Tasks } from './tasks';
 import {
   ensureDir,
@@ -28,6 +29,8 @@ import {
 const execFileAsync = promisify(execFile);
 const PAGE_SIZE = 4096;
 const CLOCK_TICKS = 100;
+/** Bytes por pedido ao agente ao gravar um arquivo na VM. */
+const FILE_CHUNK = 128 * 1024;
 
 export class VmError extends Error {
   constructor(
@@ -100,7 +103,9 @@ interface State {
  * gateway. internet: saida real, pelo gateway e pelo proxy.
  */
 export const NETWORK_MODES = ['isolated', 'fake', 'internet'] as const;
-export type GuestOs = 'windows' | 'linux';
+export type GuestOs = 'windows' | 'linux' | 'android';
+const guestOs = (value: unknown): GuestOs =>
+  value === 'linux' || value === 'android' ? value : 'windows';
 export type NetworkMode = (typeof NETWORK_MODES)[number];
 
 /** Arquivos que o gateway deixa na pasta da VM e a API busca. */
@@ -161,6 +166,7 @@ export class QemuRunner {
   private readonly qmps = new Map<number, QmpClient>();
   private readonly tpmProcesses = new Map<number, ChildProcess>();
   private readonly gateways = new Map<number, ChildProcess>();
+  private readonly recorders = new Map<number, Recorder>();
   private nextId = 1001;
   private saving: Promise<void> | null = null;
 
@@ -274,7 +280,7 @@ export class QemuRunner {
       out.push({
         id,
         active: id === config.profile,
-        os: meta.os === 'linux' ? 'linux' : 'windows',
+        os: guestOs(meta.os),
       });
     }
     return out.sort((a, b) => Number(b.active) - Number(a.active) || a.id.localeCompare(b.id));
@@ -328,7 +334,7 @@ export class QemuRunner {
       '-uuid',
       vm.uuid,
       '-rtc',
-      `base=${vm.os === 'linux' ? 'utc' : 'localtime'},clock=host,driftfix=slew`,
+      `base=${(vm.os ?? 'windows') === 'windows' ? 'localtime' : 'utc'},clock=host,driftfix=slew`,
       '-boot',
       `order=${config.bootOrder},menu=off`,
       '-vga',
@@ -513,7 +519,7 @@ export class QemuRunner {
         if (meta.diskModel) diskModel = meta.diskModel;
         if (meta.macPrefix) macPrefix = meta.macPrefix;
         if (meta.smbios) smbios = meta.smbios;
-        if (meta.os === 'linux') os = 'linux';
+        os = guestOs(meta.os);
       } catch {
         /* perfil antigo/sem metadata: usa configuracao global */
       }
@@ -860,6 +866,7 @@ export class QemuRunner {
       this.qmps.delete(vmid);
       this.stopTpm(vmid);
       this.stopNetwork(vmid);
+      this.recorders.get(vmid)?.stop();
       log.info(`VM ${vmid} saiu (code=${code ?? '-'} signal=${signal ?? '-'})`);
     });
     await this.save();
@@ -882,6 +889,7 @@ export class QemuRunner {
       );
       vm.status = 'running';
       await this.save();
+      this.record(vm);
       log.info(`VM ${vmid} iniciada (pid ${child.pid})`);
       return this.tasks.create();
     } catch (err) {
@@ -960,6 +968,8 @@ export class QemuRunner {
     await this.stop(vmid, false).catch(() => undefined);
     this.stopTpm(vmid);
     this.stopNetwork(vmid);
+    this.recorders.get(vmid)?.stop();
+    this.recorders.delete(vmid);
     await rm(vm.dir, { recursive: true, force: true });
     this.vms.delete(vmid);
     await this.save();
@@ -1028,21 +1038,74 @@ export class QemuRunner {
     }
   }
 
-  async screenshot(vmid: number): Promise<Buffer> {
-    const vm = this.get(vmid);
-    if (vm.status !== 'running') throw new VmError('a VM nao esta rodando', 409);
+  /** A tela agora, em PPM (o formato do screendump). */
+  private async screen(vm: Vm): Promise<Buffer> {
     const qmp = await this.qmp(vm);
-    const base = join(vm.dir, `screenshot-${Date.now()}`);
-    const ppm = `${base}.ppm`;
+    const ppm = join(vm.dir, `screenshot-${Date.now()}-${randomHex(4)}.ppm`);
     try {
       await qmp.execute('screendump', { filename: ppm }, config.screenshotTimeoutMs);
-      const data = await readFile(ppm);
-      return ppmToPng(data);
-    } catch (err) {
-      throw new VmError(`nao foi possivel capturar a tela: ${reason(err)}`, 500);
+      return await readFile(ppm);
     } finally {
       await removeFile(ppm);
     }
+  }
+
+  async screenshot(vmid: number): Promise<Buffer> {
+    const vm = this.get(vmid);
+    if (vm.status !== 'running') throw new VmError('a VM nao esta rodando', 409);
+    try {
+      return ppmToPng(await this.screen(vm));
+    } catch (err) {
+      throw new VmError(`nao foi possivel capturar a tela: ${reason(err)}`, 500);
+    }
+  }
+
+  /** Grava a tela enquanto a VM esta no ar (src/recorder.ts); religada, continua a mesma gravacao. */
+  private record(vm: Vm): void {
+    if (!config.recordEveryMs) return;
+    const recorder =
+      this.recorders.get(vm.vmid) ??
+      new Recorder(join(vm.dir, 'recording'), () => this.screen(vm), {
+        everyMs: config.recordEveryMs,
+        frames: config.recordMaxFrames,
+        bytes: config.recordMaxMb * 1024 * 1024,
+      });
+    this.recorders.set(vm.vmid, recorder);
+    recorder.start();
+  }
+
+  recording(vmid: number): { now: number; frames: Frame[] } {
+    this.get(vmid);
+    return { now: Date.now(), frames: this.recorders.get(vmid)?.frames ?? [] };
+  }
+
+  async recordingFrame(vmid: number, at: number): Promise<Buffer> {
+    const recorder = this.recorders.get(vmid);
+    if (!recorder?.frames.some((f) => f.at === at)) throw new VmError('quadro nao existe', 404);
+    return readFile(recorder.file(at));
+  }
+
+  /** Grava um arquivo dentro da VM, pelo agente. */
+  async agentWriteFile(vmid: number, path: string, data: Buffer): Promise<{ size: number }> {
+    const vm = this.get(vmid);
+    if (vm.status !== 'running') throw new VmError('a VM nao esta rodando', 409);
+    const sock = join(vm.dir, 'qga.sock');
+    const call = <T>(command: string, args: Record<string, unknown>) =>
+      qgaRequest<T>(sock, command, args, config.agentTimeoutMs);
+    const handle = await call<number>('guest-file-open', { path, mode: 'wb' });
+    try {
+      for (let at = 0; at < data.length; at += FILE_CHUNK) {
+        const part = data.subarray(at, at + FILE_CHUNK);
+        const { count } = await call<{ count: number }>('guest-file-write', {
+          handle,
+          'buf-b64': part.toString('base64'),
+        });
+        if (count !== part.length) throw new VmError('o agente gravou so parte do arquivo', 500);
+      }
+    } finally {
+      await call('guest-file-close', { handle }).catch(() => undefined);
+    }
+    return { size: data.length };
   }
 
   async vncProxy(vmid: number): Promise<{ port: number; ticket: string; password: string }> {

@@ -12,7 +12,12 @@ import sys
 import time
 
 
+# Sem KVM, tudo na VM leva muito mais tempo (build com ACCEL=tcg).
+SLOW = float(os.environ.get("GUEST_SLOW", "1"))
+
+
 def qga(path, command, arguments=None, timeout=15):
+    timeout *= SLOW
     payload = {"execute": command, "id": 1}
     if arguments is not None:
         payload["arguments"] = arguments
@@ -43,7 +48,7 @@ def ping(path):
 def run(path, command, timeout=60):
     started = qga(path, "guest-exec", {"path": command[0], "arg": command[1:], "capture-output": True})
     pid = started.get("pid")
-    deadline = time.time() + timeout
+    deadline = time.time() + timeout * SLOW
     while time.time() < deadline:
         status = qga(path, "guest-exec-status", {"pid": pid}, timeout=10)
         if status.get("exited"):
@@ -69,6 +74,7 @@ P 'PANTHER' (Test-Path 'C:\Windows\Panther')
 P 'DEFPASS' ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name DefaultPassword).DefaultPassword)
 P 'SYSMON' ((Get-Service Sysmon64 -ErrorAction SilentlyContinue).Status)
 P 'MONCFG' (Test-Path 'C:\ProgramData\Microsoft\Windows\SystemData\WindowsMonitor\monitor.dat')
+P 'DEFENDER' ((Get-MpComputerStatus).RealTimeProtectionEnabled)
 P 'QGA' ((Get-Service 'QEMU-GA' -ErrorAction SilentlyContinue).DisplayName)
 '''
     try:
@@ -88,7 +94,7 @@ P 'QGA' ((Get-Service 'QEMU-GA' -ErrorAction SilentlyContinue).DisplayName)
             values[key.strip()] = value.strip()
     failures = []
     if values.get("TOOLS", "").lower() != "false":
-        failures.append("C:\Tools presente")
+        failures.append("C:\\Tools presente")
     if values.get("DEFPASS", ""):
         failures.append("DefaultPassword ainda tem valor")
     if values.get("SYSMON", "").lower() != "running":
@@ -97,6 +103,8 @@ P 'QGA' ((Get-Service 'QEMU-GA' -ErrorAction SilentlyContinue).DisplayName)
         failures.append("monitor.dat ausente")
     if values.get("QGA", "") != "Dell Client Management Service":
         failures.append("nome de exibicao do QGA inesperado")
+    if values.get("DEFENDER", "").lower() == "true":
+        failures.append("o Defender esta com a protecao em tempo real ligada")
     if not values.get("USER"):
         failures.append("nenhum usuario logado")
     if not values.get("HOST"):
@@ -162,8 +170,15 @@ def main():
     except Exception as exc:  # noqa: BLE001
         print("limpeza da sentinela falhou: %s" % exc, flush=True)
 
-    if args.validate and not validate(args.socket):
-        return 1
+    # O setup grava a sentinela e reinicia 10 s depois: a primeira conferencia pode cair no reinicio.
+    if args.validate:
+        for attempt in range(8):
+            if validate(args.socket):
+                break
+            print("nova conferencia em 20 s (a VM pode estar reiniciando)", flush=True)
+            time.sleep(20 * SLOW)
+        else:
+            return 1
 
     # O Panther pode ser recriado durante o boot; remova de novo imediatamente antes de desligar.
     for _ in range(3):

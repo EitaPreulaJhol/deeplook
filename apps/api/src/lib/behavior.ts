@@ -736,6 +736,12 @@ const opens = (re: RegExp) => (c: StoredCall) =>
   words(c);
 
 /** Sobre as chamadas de API da amostra (lib/api-monitor.ts): o que o Sysmon nao registra. */
+/** Android: consulta a dados do aparelho, e telas que o aplicativo abre. */
+const queries = (c: StoredCall, uri: RegExp) =>
+  c.api === 'ContentResolver.query' && uri.test(words(c)) && words(c);
+const launches = (c: StoredCall, action: RegExp) =>
+  c.api === 'Activity.startActivity' && action.test(words(c));
+
 export const CALL_RULES: CallRule[] = [
   {
     id: 'readsBrowser',
@@ -774,7 +780,7 @@ export const CALL_RULES: CallRule[] = [
     id: 'clipboard',
     level: 'medium',
     techniques: ['T1115'],
-    match: (c) => /ClipboardData$/.test(c.api) && c.api,
+    match: (c) => /ClipboardData$|^ClipboardManager\./.test(c.api) && c.api,
   },
   {
     id: 'screenshot',
@@ -812,6 +818,105 @@ export const CALL_RULES: CallRule[] = [
     match: (c) =>
       /^(?:GetKeyboardLayoutList|GetUserDefaultUILanguage|GetSystemDefaultLangID)$/.test(c.api) &&
       c.api,
+  },
+  // ---- Android (androidmon/hooks.js)
+  {
+    id: 'smsSend',
+    level: 'high',
+    techniques: [],
+    match: (c) => /^SmsManager\.send/.test(c.api) && words(c),
+  },
+  {
+    id: 'smsRead',
+    level: 'high',
+    techniques: ['T1005'],
+    match: (c) => queries(c, /^content:\/\/(?:sms|mms)/),
+  },
+  {
+    id: 'contactsRead',
+    level: 'medium',
+    techniques: ['T1005'],
+    match: (c) => queries(c, /^content:\/\/(?:com\.android\.contacts|contacts|call_log)/),
+  },
+  {
+    // Uma tela falsa por cima do banco.
+    id: 'overlay',
+    level: 'high',
+    techniques: ['T1056.002'],
+    match: (c) => c.api === 'WindowManager.addView' && `${c.api} ${words(c)}`,
+  },
+  {
+    id: 'accessibility',
+    level: 'high',
+    techniques: ['T1056'],
+    match: (c) =>
+      (/^Accessibility/.test(c.api) || launches(c, /ACCESSIBILITY/)) &&
+      `${c.api} ${words(c)}`.trim(),
+  },
+  {
+    id: 'deviceAdmin',
+    level: 'high',
+    techniques: [],
+    match: (c) =>
+      (/^DevicePolicyManager\./.test(c.api) || launches(c, /DEVICE_ADMIN/)) &&
+      `${c.api} ${words(c)}`.trim(),
+  },
+  {
+    // 2: COMPONENT_ENABLED_STATE_DISABLED.
+    id: 'hidesIcon',
+    level: 'high',
+    techniques: ['T1564'],
+    match: (c) =>
+      c.api === 'PackageManager.setComponentEnabledSetting' && c.args[1] === 2 && words(c),
+  },
+  {
+    id: 'loadsDex',
+    level: 'high',
+    techniques: ['T1620'],
+    match: (c) => /DexClassLoader\./.test(c.api) && `${c.api} ${words(c)}`.trim(),
+  },
+  {
+    id: 'installsApp',
+    level: 'high',
+    techniques: [],
+    match: (c) =>
+      (c.api === 'PackageInstaller.commit' ||
+        launches(c, /INSTALL_PACKAGE|package-archive|MANAGE_UNKNOWN/)) &&
+      `${c.api} ${words(c)}`.trim(),
+  },
+  {
+    id: 'spiesCamera',
+    level: 'high',
+    techniques: ['T1123', 'T1125'],
+    match: (c) => /^(?:Camera|CameraManager|MediaRecorder|AudioRecord)\./.test(c.api) && c.api,
+  },
+  {
+    id: 'readsNotifications',
+    level: 'high',
+    techniques: ['T1005'],
+    match: (c) =>
+      (/^NotificationListener\./.test(c.api) || launches(c, /NOTIFICATION_LISTENER/)) && c.api,
+  },
+  {
+    id: 'tracksLocation',
+    level: 'medium',
+    techniques: ['T1614'],
+    match: (c) => /^LocationManager\./.test(c.api) && c.api,
+  },
+  {
+    id: 'readsDeviceId',
+    level: 'low',
+    techniques: ['T1082'],
+    match: (c) =>
+      (/^TelephonyManager\./.test(c.api) ||
+        (c.api === 'SecureSettings.getString' && /android_id/.test(words(c)))) &&
+      `${c.api} ${words(c)}`.trim(),
+  },
+  {
+    id: 'checksRoot',
+    level: 'low',
+    techniques: ['T1497.001'],
+    match: (c) => c.api === 'File.exists' && words(c),
   },
   {
     id: 'memoryCode',

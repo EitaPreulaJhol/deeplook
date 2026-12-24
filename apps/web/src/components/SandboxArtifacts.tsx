@@ -11,6 +11,8 @@ import { SandboxDropped } from './SandboxDropped';
 import { SandboxInteraction } from './SandboxInteraction';
 import { SandboxMemory } from './SandboxMemory';
 import { SandboxNetwork } from './SandboxNetwork';
+import { SandboxProcessTree } from './SandboxProcessTree';
+import { SandboxRecording } from './SandboxRecording';
 import { SandboxScripts } from './SandboxScripts';
 import { SandboxSigma } from './SandboxSigma';
 import { SandboxSysmon } from './SandboxSysmon';
@@ -49,14 +51,23 @@ export function SandboxArtifacts({ sessionId, running }: { sessionId: string; ru
   }
   return (
     <div className="dl-sandbox-artifacts">
-      <h4>{t('artifactsTitle')}</h4>
+      <h4>
+        {t('artifactsTitle')}{' '}
+        <a className="dl-btn" href={`/api/sandbox/${sessionId}/report`} download>
+          {t('reportJson')}
+        </a>
+      </h4>
       {data.note && (
         <HpsmMessage kind="warning">{t('processesNote', { note: data.note })}</HpsmMessage>
       )}
       {data.sysmon?.available && (
         <SandboxBehavior sessionId={sessionId} running={running} intervalS={data.intervalS} />
       )}
+      {data.sysmon?.available && (
+        <SandboxProcessTree sessionId={sessionId} running={running} intervalS={data.intervalS} />
+      )}
       <SandboxInteraction interaction={data.interaction} reboot={data.reboot} />
+      {!running && <SandboxRecording sessionId={sessionId} />}
       {shown.length > 0 && (
         <ul className="dl-sandbox-artifacts__shots" aria-label={t('vmShotsAria')}>
           {shown.map((s) => (

@@ -5,3 +5,5 @@ dist
 src/generated
 tests
 apimon/bin
+androidmon/bin
+androidmon/node_modules

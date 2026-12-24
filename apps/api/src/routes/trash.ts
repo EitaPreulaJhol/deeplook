@@ -16,6 +16,7 @@ import { deleteStoredFile } from '../lib/retention';
 import { activeSessionForEntry } from '../lib/sandbox';
 import { artifactKeysOf } from '../lib/sandbox-artifacts';
 import { memdumpKeysOf } from '../lib/sandbox-memdump';
+import { recordingKeysOf } from '../lib/sandbox-recording';
 import { sendValidationError } from '../lib/validation';
 import { deleteEvidenceObjects } from './evidence';
 
@@ -165,6 +166,7 @@ export async function trashRoutes(app: FastifyInstance) {
         ...(await pydecKeysOf(id)),
         ...(await captureKeysOf(id)),
         ...(await tlsKeysOf(id)),
+        ...(await recordingKeysOf(id)),
         ...captures
           .flatMap((c) => [c.screenshotKey, c.htmlKey])
           .filter((k): k is string => Boolean(k)),

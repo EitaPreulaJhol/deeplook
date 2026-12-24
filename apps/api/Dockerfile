@@ -33,6 +33,17 @@ RUN apt-get update \
 COPY apimon /src
 RUN sh /src/build.sh /out
 
+# Sandbox Android (androidmon/): o coletor, em Go, e os ganchos do Frida, empacotados.
+FROM golang:1.27-bookworm AS androidmon
+WORKDIR /src
+COPY androidmon/go.mod androidmon/*.go ./
+RUN go vet ./... && go test ./... \
+  && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/mon .
+FROM base AS androidhooks
+WORKDIR /src
+COPY androidmon/package.json androidmon/package-lock.json androidmon/hooks.js ./
+RUN npm ci --ignore-scripts --include=dev && npm run build
+
 # Compila com as dependencias de desenvolvimento, que nao vao para a imagem final.
 FROM base AS build
 # Versoes exatas do lockfile: o npm ci falha se ele divergir do package.json.
@@ -66,6 +77,9 @@ COPY sigma ./sigma
 COPY kaitai ./kaitai
 # Monitor de API do sandbox.
 COPY --from=apimon /out ./apimon/bin
+# Coletor e ganchos do sandbox Android.
+COPY --from=androidmon /out/mon ./androidmon/bin/mon
+COPY --from=androidhooks /src/bin/hooks.js ./androidmon/bin/hooks.js
 COPY docker-entrypoint.sh ./
 RUN chmod +x docker-entrypoint.sh
 

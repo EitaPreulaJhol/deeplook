@@ -216,6 +216,26 @@ async function main() {
       ['linuxCron', 'linuxDefenses', 'contactsInternet'].every((id) => ids.includes(id)),
     ids,
   );
+  const procs = (await call('GET', `/api/sandbox/${s1.id}/processes`)).json();
+  const [bot, shell] = procs.nodes;
+  ok(
+    'árvore de processos: pai, contagens e achados',
+    procs.total === 2 &&
+      bot.parent === null &&
+      bot.counts.file === 1 &&
+      bot.counts.network === 1 &&
+      bot.behaviors.some((b: { id: string }) => b.id === 'linuxCron') &&
+      shell.parent === bot.guid &&
+      shell.cmd === 'sh -c iptables -F',
+    procs,
+  );
+  const ofBot = (
+    await call(
+      'GET',
+      `/api/sandbox/${s1.id}/timeline?scope=all&kinds=file,network,module&process=${encodeURIComponent(bot.guid)}`,
+    )
+  ).json();
+  ok('a ficha traz só os eventos daquele processo', ofBot.total === 2, ofBot.events);
   await recoverDropped(s1.id);
   const files = (await call('GET', `/api/sandbox/${s1.id}/dropped`)).json().files;
   ok(

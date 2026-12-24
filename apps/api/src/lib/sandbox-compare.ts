@@ -115,6 +115,8 @@ function itemOf(
             example: `${d.key}${d.details ? ` = ${d.details}` : ''}`,
           }
         : null;
+    default:
+      return null;
   }
 }
 

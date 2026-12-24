@@ -48,6 +48,10 @@ export const ALLOWED_ROUTES = new Set([
   'GET /api/entries/:id/ghidra/functions',
   'GET /api/entries/:id/ghidra/functions/:entry',
   'GET /api/entries/:id/ghidra/search',
+  // Sandbox: abrir um ambiente (quem tem papel de analista), acompanhar e ler o relatorio.
+  'POST /api/entries/:id/sandbox',
+  'GET /api/entries/:id/sandbox/sessions',
+  'GET /api/sandbox/:id/report',
 ]);
 
 /**

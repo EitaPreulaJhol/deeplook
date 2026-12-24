@@ -1,5 +1,6 @@
 import { log, reason } from './log';
 import { prisma } from './prisma';
+import { androidClicksCommand } from './sandbox-android';
 import { guestRun } from './sandbox-artifacts';
 import { runnerMouse } from './sandbox-control';
 import { powershell } from './sandbox-memdump';
@@ -188,11 +189,16 @@ export async function startInteraction(s: Vm, until: Date): Promise<void> {
 export async function collectClicks(sessionId: string): Promise<void> {
   const s = await prisma.sandboxSession.findUnique({
     where: { id: sessionId },
-    select: { node: true, vmid: true, interact: true, autoRun: true },
+    select: { node: true, vmid: true, interact: true, autoRun: true, os: true },
   });
   if (!s?.vmid || !s.interact || s.autoRun !== 'DONE') return;
   const clicks = parseClicks(
-    await guestRun(s.node, s.vmid, clicksCommand(), 'a leitura dos cliques'),
+    await guestRun(
+      s.node,
+      s.vmid,
+      s.os === 'android' ? androidClicksCommand() : clicksCommand(),
+      'a leitura dos cliques',
+    ),
   );
   if (clicks.length) {
     await prisma.sandboxSession.update({

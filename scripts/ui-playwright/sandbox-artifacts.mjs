@@ -186,6 +186,28 @@ state.sandboxTimelines = {
     ],
   },
 };
+const procNode = (guid, parent, pid, image, cmd, extra = {}) => ({
+  guid, parent, pid, image, cmd, user: 'FIN-042\\ana', integrity: 'High', cwd: 'C:\\Users\\ana\\Downloads\\', sha256: 'ab'.repeat(32), time: at(1, 0), via: parent ? 'child' : 'sample', by: null, counts: {}, apiCalls: 0, behaviors: [], sigma: [], ...extra,
+});
+state.sandboxProcesses = {
+  'sb-e1': {
+    sample: { name: 'fatura.exe', found: true },
+    total: 3,
+    nodes: [
+      procNode('{g1}', null, 4410, 'D:\\fatura.exe', '"D:\\fatura.exe" /silent', { counts: { module: 2 }, apiCalls: 3 }),
+      procNode('{g2}', '{g1}', 4512, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', 'powershell -enc <b>SQBFAFgA</b>', { counts: { dns: 1, network: 1, file: 1, registry: 1 }, behaviors: [{ id: 'autorun', level: 'high' }], sigma: [{ title: 'Suspicious Encoded PowerShell', level: 'high' }] }),
+      procNode('{g3}', null, 3020, 'C:\\Windows\\explorer.exe', null, { via: 'injection', by: 'D:\\fatura.exe' }),
+    ],
+  },
+};
+for (const e of state.sandboxTimelines['sb-e1'].events) {
+  if (e.image.endsWith('powershell.exe') && e.kind !== 'process') e.guid = '{g2}';
+}
+state.sandboxTimelines['sb-e1'].events.push({
+  ...ev(1, 1, 'module', 'D:\\fatura.exe', 4410, false, { path: 'C:\\Users\\Public\\evil.dll', signature: null, signed: 0 }),
+  guid: '{g1}',
+});
+state.sandboxRecordings = { 'sb-e1': [at(0, 10), at(1, 0), at(1, 2), at(9, 0)] };
 state.sysmonIndicators = { e1: ['c2.evil.example', '203.0.113.7'] };
 state.networkIndicators = { e1: ['c2.evil.example', 'evil.example'] };
 await setupMock(context, state);
@@ -257,6 +279,27 @@ expect('assembly .NET: a amostra filha', (await lines.nth(1).locator('a[href="/e
 await scripts.screenshot({ path: `${OUT}/sandbox-scripts.png` });
 await scripts.locator('button', { hasText: 'Mostrar também os do Windows (1)' }).click();
 expect('os do Windows, a pedido', (await lines.count()) === 3);
+// Arvore de processos: hierarquia, o pior achado e a ficha do processo.
+const treeBlock = block.locator('.dl-proctree');
+const treeNode = (name) => treeBlock.locator('.dl-proctree__node', { hasText: name });
+expect('árvore: o filho dentro do pai', (await treeBlock.locator('li > ul .dl-proctree__node').count()) === 1 && (await treeBlock.locator('li > ul').innerText()).includes('PID 4512'));
+expect('árvore: injetado com o motivo', (await treeNode('explorer.exe').innerText()).includes('recebeu código injetado'));
+await treeNode('powershell.exe').click();
+const card = treeBlock.locator('.dl-proctree__details');
+await card.locator('.dl-proctree__events li').first().waitFor();
+const cardText = await card.innerText();
+expect('ficha: usuário, achados e só os eventos dele, sem HTML', cardText.includes('FIN-042\\ana') && cardText.includes('Suspicious Encoded PowerShell') && cardText.includes('stage2.dll') && (await card.locator('.dl-proctree__events li').count()) === 4 && (await treeBlock.locator('b').count()) === 0, cardText.slice(0, 200));
+await treeBlock.screenshot({ path: `${OUT}/sandbox-arvore.png` });
+await card.locator('button', { hasText: 'DNS (1)' }).click();
+await page.waitForFunction(() => document.querySelectorAll('.dl-proctree__events li').length === 1);
+await treeNode('fatura.exe').first().click();
+await page.waitForFunction(() => document.querySelector('.dl-proctree__events')?.textContent.includes('evil.dll'));
+expect('módulo sem assinatura', (await card.innerText()).includes('sem assinatura válida'));
+expect('relatório em JSON', (await block.locator('a[href="/api/sandbox/sb-e1/report"]').count()) === 1);
+// Arquivo mandado para a VM no ar.
+await page.locator('.hpsm-section input[type="file"][aria-label="Enviar arquivo à VM"]').setInputFiles({ name: 'senha.txt', mimeType: 'text/plain', buffer: Buffer.from('1234') });
+await page.getByText('Arquivo na VM:').waitFor();
+expect('arquivo enviado à VM', state.sandboxFiles?.[0] === 'senha.txt');
 const apiBlock = block.locator('details.dl-api-calls');
 const apiRows = apiBlock.locator('tbody tr');
 const firstCall = (await apiRows.nth(0).innerText()).replace(/\s+/g, ' ');
@@ -389,6 +432,14 @@ state.sandboxes.e1 = { ...runningSandbox('e1', 40), status: 'STOPPED' };
 await page.goto(ORIGIN + '/entries/e1?tab=analise', { waitUntil: 'networkidle' });
 await block.waitFor();
 expect('encerrado: artefatos continuam visíveis', (await block.locator('.dl-sandbox-artifacts__shots li').count()) === 8);
+
+const rec = page.locator('.dl-recording');
+await rec.locator('summary').click();
+await rec.locator('input[type="range"]').fill('2');
+expect('gravação: a posição escolhe o quadro', (await rec.locator('img').getAttribute('src')).endsWith('/recording/2'));
+await rec.locator('button').click();
+await page.waitForFunction(() => document.querySelector('.dl-recording img')?.src.endsWith('/recording/3'));
+expect('gravação: chega ao fim e para', (await rec.locator('button').innerText()) === 'Reproduzir');
 
 // 3b. Historico de execucoes (fase 1): a anterior fica recolhida e so carrega ao abrir.
 state.sandboxRuns = {

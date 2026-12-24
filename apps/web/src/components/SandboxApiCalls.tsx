@@ -17,6 +17,7 @@ const LABEL = {
   registry: 'apiRegistry',
   mutex: 'apiMutex',
   system: 'apiSystem',
+  device: 'apiDevice',
 } as const satisfies Record<SandboxApiCategory, string>;
 const CATEGORIES = Object.keys(LABEL) as SandboxApiCategory[];
 

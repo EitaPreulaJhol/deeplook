@@ -24,6 +24,29 @@ export const OPENAPI_EN: readonly (readonly [pt: string, en: string])[] = [
   ['Amostra (campos principais).', 'Sample (main fields).'],
   ['O que fazer, para quem enviou.', 'What to do, for the submitter.'],
   ['Esta especificação', 'This specification'],
+  ['Abrir a amostra no sandbox', 'Open the sample in the sandbox'],
+  [
+    'Só para tokens de analista. `autoRun` executa a amostra (um link abre sempre no navegador da VM). Acompanhe pela lista de execuções.',
+    'Analyst tokens only. `autoRun` runs the sample (a link always opens in the VM browser). Follow it through the list of runs.',
+  ],
+  ['O ambiente, com o id em `session.id`.', 'The environment, with the id in `session.id`.'],
+  [
+    'Já há um ambiente ativo, ou o limite foi atingido.',
+    'There is already an active environment, or the limit was reached.',
+  ],
+  ['Execuções da amostra no sandbox', 'Sandbox runs of the sample'],
+  [
+    'Da mais recente para a mais antiga, com a situação. Só para analistas.',
+    'Newest first, with their status. Analysts only.',
+  ],
+  ['As execuções.', 'The runs.'],
+  ['Relatório completo de uma execução', 'Full report of a run'],
+  [
+    'Comportamentos, ATT&CK, Sigma, Suricata, árvore de processos, rede com o conteúdo aberto, chamadas de API, scripts, mutexes e arquivos gravados. Pode ser lido durante a execução. Só para analistas.',
+    'Behaviours, ATT&CK, Sigma, Suricata, process tree, network with opened content, API calls, scripts, mutexes and written files. It can be read while the sample runs. Analysts only.',
+  ],
+  ['Id do ambiente.', 'Environment id.'],
+  ['O relatório.', 'The report.'],
   ['Documento OpenAPI 3.1.', 'OpenAPI 3.1 document.'],
   ['Enviar arquivo', 'Submit a file'],
   [

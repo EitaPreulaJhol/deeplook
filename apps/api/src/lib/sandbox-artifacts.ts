@@ -7,6 +7,7 @@ import { log, reason } from './log';
 import { collectNetwork } from './network-events';
 import { prisma } from './prisma';
 import { s3 } from './s3';
+import { androidReadCommand } from './sandbox-android';
 import {
   consoleWsUrl,
   control,
@@ -18,7 +19,7 @@ import {
   verifyControlTls,
 } from './sandbox-control';
 import { collectClicks } from './sandbox-interact';
-import { linuxSysmonCommand } from './sandbox-linux';
+import { type GuestOs, guestOs, linuxSysmonCommand } from './sandbox-linux';
 import { collectScripts } from './sandbox-scripts';
 import { evaluateSigma } from './sigma-store';
 import {
@@ -213,7 +214,8 @@ export async function guestRun(
   { waitMs = EXEC_WAIT_MS, retryStart = true }: { waitMs?: number; retryStart?: boolean } = {},
 ): Promise<string> {
   const base = agentBase(node, vmid);
-  const deadline = Date.now() + waitMs;
+  // Na proporcao do SANDBOX_GUEST_TIMEOUT_S (o padrao, 45, nao muda nada).
+  const deadline = Date.now() + (waitMs * env.SANDBOX_GUEST_TIMEOUT_S * 1000) / EXEC_WAIT_MS;
   const start = () =>
     control<{ pid: number }>(`${base}/exec`, { method: 'POST', body: { command } });
   const started = retryStart ? await agentCall(start, deadline) : await start();
@@ -252,14 +254,19 @@ export async function guestSysmon(
   node: string,
   vmid: number,
   from: SysmonFrom,
-  /** Numa VM Linux, a leitura parte do ultimo registro guardado, e nao da hora. */
-  linuxAfter?: bigint,
+  /** No Linux e no Android, a leitura parte do ultimo registro guardado, e nao da hora. */
+  after?: bigint,
+  os?: GuestOs,
 ): Promise<SysmonRead> {
   return parseSysmonRead(
     await guestRun(
       node,
       vmid,
-      linuxAfter === undefined ? sysmonCommand(from) : linuxSysmonCommand(linuxAfter),
+      after === undefined
+        ? sysmonCommand(from)
+        : os === 'android'
+          ? androidReadCommand(after)
+          : linuxSysmonCommand(after),
       'a leitura do Sysmon',
       {
         waitMs: SYSMON_WAIT_MS,
@@ -299,7 +306,7 @@ async function readSysmon(
   node: string,
   vmid: number,
   since: Date,
-  windows: boolean,
+  os: GuestOs,
 ): Promise<boolean> {
   let stored = await prisma.sandboxSysmonEvent.count({ where: { sessionId } });
   let offsetMs: number | null = null;
@@ -308,7 +315,7 @@ async function readSysmon(
   while (reads < READS_PER_COLLECTION && stored < SYSMON_SESSION_MAX) {
     const last = await prisma.sandboxSysmonEvent.findFirst({
       where: { sessionId },
-      orderBy: windows ? { time: 'desc' } : { recordId: 'desc' },
+      orderBy: os === 'windows' ? { time: 'desc' } : { recordId: 'desc' },
       select: { time: true, recordId: true },
     });
     let read: SysmonRead;
@@ -317,7 +324,8 @@ async function readSysmon(
         node,
         vmid,
         last ? { after: last.time } : { windowS: sysmonWindowS(since) },
-        windows ? undefined : (last?.recordId ?? 0n),
+        os === 'windows' ? undefined : (last?.recordId ?? 0n),
+        os,
       );
     } catch (err) {
       read = { available: false, reason: agentProblem(err) };
@@ -473,13 +481,7 @@ export async function pollSysmon(sessionId: string): Promise<boolean> {
       },
     });
     if (!s?.vmid || s.status !== 'RUNNING') return false;
-    return await readSysmon(
-      sessionId,
-      s.node,
-      s.vmid,
-      s.startedAt ?? s.createdAt,
-      s.os !== 'linux',
-    );
+    return await readSysmon(sessionId, s.node, s.vmid, s.startedAt ?? s.createdAt, guestOs(s.os));
   } finally {
     reading.delete(sessionId);
   }
@@ -518,6 +520,7 @@ async function collect(
       artifactsNote: true,
       startedAt: true,
       createdAt: true,
+      os: true,
       rebootStatus: true,
     },
   });
@@ -584,7 +587,7 @@ async function collect(
       node,
       vmid,
       session.startedAt ?? session.createdAt,
-      windows,
+      windows ? 'windows' : guestOs(session.os),
     );
     // Regras Sigma sobre os eventos novos (plans/novas-analises, item 1). Falha so vai para o log:
     // a proxima coleta tenta de novo (os eventos seguem marcados como nao avaliados).

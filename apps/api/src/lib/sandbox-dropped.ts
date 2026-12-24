@@ -28,12 +28,12 @@ const PROGRAM =
 const CONTAINER = /\.(zip|7z|rar|cab|iso|img|vhdx?|docm|xlsm|xll|one|chm)$/i;
 /** Codigo e configuracao que uma amostra de Linux costuma deixar. */
 const UNIX_CODE =
-  /\.(sh|elf|so|ko|py|pl|php|service|timer|run)(?:\.\d+)*$|^\/(?:etc\/(?:cron|init\.d|rc|ld\.so\.preload|profile|systemd)|var\/spool\/cron|(?:usr\/)?(?:local\/)?s?bin\/|dev\/shm\/|(?:var\/)?tmp\/(?:.*\/)?\.)|\/\.ssh\/|\/\.?(?:bashrc|profile)$/i;
+  /\.(sh|elf|so|ko|py|pl|php|service|timer|run|dex|apk|jar)(?:\.\d+)*$|^\/(?:etc\/(?:cron|init\.d|rc|ld\.so\.preload|profile|systemd)|var\/spool\/cron|(?:usr\/)?(?:local\/)?s?bin\/|dev\/shm\/|(?:var\/)?tmp\/(?:.*\/)?\.)|\/\.ssh\/|\/\.?(?:bashrc|profile)$/i;
 const UNIX_NOISE = /^\/(?:proc|sys|run|var\/(?:log|lib|cache))\//;
 const DATA = /\.(bin|dat|tmp|log|cfg|ini|json|xml|txt|sqlite|db)$|[\\/][^.\\/]+$/i;
 /** Ruido que o proprio Windows grava em nome do processo. */
 const NOISE =
-  /__PSScriptPolicyTest_|\\Windows\\(Prefetch|Logs|appcompat|ServiceProfiles)\\|\\(INetCache|Explorer\\thumbcache|CLR_v[\d.]+)|\\StartupProfileData|\.pf$/i;
+  /__PSScriptPolicyTest_|\\Windows\\(Prefetch|Logs|appcompat|ServiceProfiles)\\|\\(INetCache|Explorer\\thumbcache|CLR_v[\d.]+)|\\(Edge|Chrome)\\User Data\\|\\Mozilla\\Firefox\\Profiles\\|\\StartupProfileData|\.pf$/i;
 
 /**
  * Os arquivos que valem buscar, do mais para o menos provavel de ser codigo: programas e scripts,
@@ -147,7 +147,7 @@ export async function recoverDropped(sessionId: string): Promise<number> {
     );
     let created = 0;
     for (const file of files) {
-      const result = await recoverOne(vm, session.entry, file, session.os === 'linux').catch(
+      const result = await recoverOne(vm, session.entry, file, session.os !== 'windows').catch(
         (err: unknown) => ({
           size: null,
           sha256: null,

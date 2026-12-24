@@ -6676,3 +6676,114 @@ tr.is-off td {
   stroke-width: 1;
   stroke-dasharray: 4 3;
 }
+
+/* Arvore de processos da amostra (SandboxProcessTree). */
+.dl-proctree__scroll {
+  max-block-size: 30rem;
+  overflow: auto;
+  border: 1px solid var(--dl-field-border);
+  padding: 0.35rem;
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  ul ul {
+    margin-inline-start: 0.6rem;
+    padding-inline-start: 0.9rem;
+    border-inline-start: 1px solid var(--dl-table-border);
+  }
+}
+
+.dl-proctree__node {
+  display: block;
+  inline-size: 100%;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid transparent;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.75rem;
+  text-align: start;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--dl-readonly-bg);
+  }
+
+  &[aria-expanded='true'] {
+    border-color: var(--dl-link);
+    background: var(--dl-readonly-bg);
+  }
+
+  > span {
+    display: block;
+  }
+}
+
+.dl-proctree__name {
+  font-weight: 600;
+}
+
+.dl-proctree__cmd {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dl-proctree__details {
+  margin-block-start: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--dl-link);
+
+  dl {
+    margin: 0 0 0.5rem;
+    font-size: 0.75rem;
+  }
+
+  dl > div {
+    display: grid;
+    grid-template-columns: 10rem minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+
+  dt {
+    color: var(--dl-text-muted);
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+.dl-proctree__events li {
+  display: grid;
+  grid-template-columns: 5.5rem 7rem minmax(0, 1fr);
+  gap: 0.5rem;
+  padding: 0.2rem 0.5rem;
+  border-block-end: 1px solid var(--dl-grid-line);
+  font-size: 0.75rem;
+}
+
+/* Gravacao da tela de um ambiente (SandboxRecording). */
+.dl-recording img {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 64rem;
+  border: 1px solid var(--dl-table-border);
+}
+
+.dl-recording__bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-inline-size: 64rem;
+  margin-block: 0.4rem;
+
+  input {
+    flex: 1;
+  }
+}

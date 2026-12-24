@@ -49,6 +49,7 @@ PRODUCT_KEY="${PRODUCT_KEY:-M7XTQ-FN8P6-TTKYV-9D4CC-J462D}"
 export PRODUCT_KEY
 ACCEL="${ACCEL:-kvm}"
 GUEST_TIMEOUT_S="${GUEST_TIMEOUT_S:-2400}"
+[[ "$ACCEL" == kvm ]] || export GUEST_SLOW="${GUEST_SLOW:-6}"
 CPU="${QEMU_CPU_MODEL:-${CPU:-host}}"
 CPU_FLAGS="${QEMU_CPU_FLAGS:-${CPU_FLAGS--hypervisor,kvm=off}}"
 CPUS="${QEMU_CPUS:-8}"
@@ -249,6 +250,8 @@ rm -f "$QMP" "$QGA" "$BUILD_DIR/qemu.pid"
 QEMU_PID=$!
 echo "$QEMU_PID" > "$BUILD_DIR/host.pid"
 echo "      qemu pid $QEMU_PID"
+sleep 2
+kill -0 "$QEMU_PID" 2>/dev/null || { echo "a VM nao ligou:" >&2; cat "$LOG" >&2; exit 1; }
 
 # O CD do Windows pergunta "Press any key"; sem isto o OVMF cai no PXE. Depois do primeiro
 # reboot o disco entra pela ordem normal e o CD so espera o timeout.

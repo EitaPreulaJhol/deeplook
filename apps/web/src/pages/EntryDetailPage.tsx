@@ -140,6 +140,7 @@ export function EntryDetailPage() {
         dllExports?: string[] | null;
         sampleOs?: SandboxGuestOs | null;
         apiMonitorAvailable?: boolean;
+        link?: boolean;
         network?: { modes: SandboxNetworkMode[]; default: SandboxNetworkMode } | null;
         session: SandboxSession | null;
         sysmonIndicators?: string[];
@@ -450,7 +451,7 @@ export function EntryDetailPage() {
             />
           ))}
         {canTriage &&
-          entry.type === 'FILE' &&
+          (entry.type === 'FILE' || entry.url) &&
           sandboxQuery.data?.enabled &&
           !entry.filePurgedAt &&
           !sandboxActive && (
@@ -609,7 +610,8 @@ export function EntryDetailPage() {
       {launchOpen && (
         <SandboxLaunchDialog
           entryId={entry.id}
-          sampleName={entry.originalFilename || entry.title}
+          sampleName={entry.url || entry.originalFilename || entry.title}
+          link={sandboxQuery.data?.link}
           ttlMinutes={sandboxQuery.data?.ttlMinutes}
           captureEnabled={sandboxQuery.data?.captureEnabled}
           memoryDumpEnabled={sandboxQuery.data?.memoryDumpEnabled}
@@ -1120,7 +1122,7 @@ export function EntryDetailPage() {
             onSave={(resolution) => quickUpdate({ resolution })}
           />
 
-          {entry.type === 'FILE' && (
+          {(entry.type === 'FILE' || entry.url) && (
             <SandboxPanel
               entryId={entry.id}
               purgedNote={entry.filePurgedAt ? tr('sandboxPurged') : undefined}

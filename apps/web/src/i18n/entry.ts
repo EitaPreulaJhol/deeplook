@@ -428,6 +428,10 @@ export const messages = {
     'Falha ao preparar o ambiente isolado',
     'Failed to prepare the isolated environment',
   ],
+  evSandboxFileSent: [
+    'Arquivo enviado ao ambiente isolado: {detail}',
+    'File sent to the isolated environment: {detail}',
+  ],
   evSandboxAutoRun: [
     'Amostra executada automaticamente no ambiente isolado, na sessão de {user}',
     'Sample run automatically in the isolated environment, in the session of {user}',

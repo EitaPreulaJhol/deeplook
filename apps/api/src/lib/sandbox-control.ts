@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { env, sandboxMock } from '../env';
-import type { GuestOs } from './sandbox-linux';
+import { type GuestOs, guestOs } from './sandbox-linux';
 import { controlMock, mockNetwork, mockScreenshot, mockUploadIso } from './sandbox-mock';
 
 export class SandboxControlError extends Error {
@@ -77,7 +77,7 @@ export async function runnerProfiles(): Promise<RunnerProfile[]> {
     .map((p) => ({
       id: p.id,
       active: p.active === true,
-      os: p.os === 'linux' ? ('linux' as const) : ('windows' as const),
+      os: guestOs(p.os),
     }));
 }
 
@@ -125,6 +125,37 @@ export async function runnerNetworkFile(
     throw new SandboxControlError(`o runner respondeu HTTP ${res.status} aos registros de rede.`);
   }
   return Buffer.from(await res.arrayBuffer());
+}
+
+/** Grava um arquivo dentro da VM, pelo agente. */
+export async function runnerFileWrite(
+  node: string,
+  vmid: number,
+  path: string,
+  data: Buffer,
+): Promise<void> {
+  if (sandboxMock) {
+    mockNetwork.sent.push({ path, data });
+    return;
+  }
+  const res = await fetch(
+    `${apiBase()}/api2/json/nodes/${node}/qemu/${vmid}/agent/file-write?path=${encodeURIComponent(path)}`,
+    {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${env.QEMU_RUNNER_TOKEN}`,
+        'content-type': 'application/octet-stream',
+      },
+      body: new Uint8Array(data),
+      signal: AbortSignal.timeout(10 * 60_000),
+    },
+  );
+  const text = await res.text();
+  if (!res.ok) {
+    throw new SandboxControlError(
+      `o runner respondeu HTTP ${res.status} ao envio do arquivo: ${text.slice(0, 160)}`,
+    );
+  }
 }
 
 /** Usuario simulado: o runner mexe no mouse da VM pelos proximos segundos (0 para). */

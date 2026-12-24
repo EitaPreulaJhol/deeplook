@@ -15,8 +15,8 @@ $log = Join-Path $env:WINDIR 'Temp\winsetup.log'
 Start-Transcript -Path $log -Force | Out-Null
 
 function Write-Step([string]$text) {
+  # O Start-Transcript ja leva a tela para o log (e segura o arquivo).
   Write-Host ("[setup] " + $text)
-  Add-Content -Path $log -Value ("[setup] " + $text)
 }
 
 function Find-Volume([string]$probe) {
@@ -115,7 +115,13 @@ if ($tools) {
 try {
   Set-MpPreference -MAPSReporting Disabled -SubmitSamplesConsent NeverSend -ErrorAction SilentlyContinue
   Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
-  Set-MpPreference -DisableCloudProtection $true -ErrorAction SilentlyContinue
+  # O Set-MpPreference volta atras sozinho; a politica fica.
+  $wd = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender'
+  New-Item -Path "$wd\Real-Time Protection" -Force | Out-Null
+  Set-ItemProperty -Path $wd -Name DisableAntiSpyware -Type DWord -Value 1
+  foreach ($n in 'DisableRealtimeMonitoring', 'DisableBehaviorMonitoring', 'DisableOnAccessProtection', 'DisableScanOnRealtimeEnable', 'DisableIOAVProtection') {
+    Set-ItemProperty -Path "$wd\Real-Time Protection" -Name $n -Type DWord -Value 1
+  }
   Write-Step 'Defender ajustado'
 } catch {
   Write-Step ('Defender: ' + $_.Exception.Message)
@@ -134,6 +140,8 @@ Write-Step 'Windows Update desligado'
 & powercfg.exe /hibernate off 2>&1 | Out-Null
 & powercfg.exe /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c 2>&1 | Out-Null
 if ($persona['TIMEZONE']) { & tzutil.exe /s $persona['TIMEZONE'] 2>&1 | Out-Null }
+# Sem o painel que pergunta se a rede e publica: ele cobriria a tela da analise.
+New-Item -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Network\NewNetworkWindowOff' -Force | Out-Null
 try {
   Get-NetConnectionProfile -ErrorAction SilentlyContinue | Set-NetConnectionProfile -NetworkCategory Private -ErrorAction SilentlyContinue
 } catch {}

@@ -4,11 +4,14 @@ import { recordEvent } from './events';
 import { log, reason } from './log';
 import type { PeInfo } from './pe-analysis';
 import { prisma } from './prisma';
+import { openedUrl } from './sample-tree';
 import { sampleFileName } from './sandbox';
+import { androidAutoRunCommand, androidProbeCommand, prepareAndroid } from './sandbox-android';
 import { agentBusy, collectArtifacts, guestIsWindows, guestRun } from './sandbox-artifacts';
 import { autoDeadline } from './sandbox-auto';
 import { startInteraction } from './sandbox-interact';
-import { linuxAutoRunCommand, linuxProbeCommand } from './sandbox-linux';
+import { guestOs, linuxAutoRunCommand, linuxProbeCommand } from './sandbox-linux';
+import { windowsLocaleLines, windowsZoneLines } from './sandbox-locale';
 import { installCa } from './sandbox-network';
 import { enableScripts } from './sandbox-scripts';
 
@@ -80,7 +83,54 @@ export interface LaunchHow {
   extension?: string | null;
   /** Abrir com o monitor de API (lib/api-monitor.ts), que veio no CD. */
   monitor?: boolean;
+  /** Um link, aberto no navegador, em vez de um arquivo do CD. */
+  url?: string | null;
+  /** O navegador do link; sem escolha, o primeiro instalado. */
+  browser?: string | null;
+  /** Idioma e pais (lib/sandbox-locale.ts). */
+  locale?: string | null;
 }
+
+export const BROWSERS = ['edge', 'chrome', 'firefox', 'ie'] as const;
+const BROWSER_EXE: Record<string, string> = {
+  edge: 'msedge.exe',
+  chrome: 'chrome.exe',
+  firefox: 'firefox.exe',
+  ie: 'iexplore.exe',
+};
+
+/** Abre o link na sessao do usuario. Sai com 4 se o navegador pedido nao esta instalado. */
+function urlScript(url: string, how: LaunchHow): string {
+  const chosen = how.browser ? BROWSER_EXE[how.browser] : null;
+  const names = chosen ? [chosen] : Object.values(BROWSER_EXE);
+  return [
+    '# WIN_UPDATE_OPEN',
+    ...windowsLocaleLines(how.locale),
+    `$url = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(url, 'utf8').toString('base64')}'))`,
+    '$exe = $null',
+    `foreach ($n in ${names.map((n) => `'${n}'`).join(', ')}) {`,
+    '  $p = (Get-ItemProperty -LiteralPath "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\$n" -ErrorAction SilentlyContinue).\'(default)\'',
+    "  if ($p) { $p = [Environment]::ExpandEnvironmentVariables($p).Trim('\"') }",
+    '  if ($p -and (Test-Path -LiteralPath $p)) { $exe = $p; break }',
+    '}',
+    ...(chosen ? ['if (-not $exe) { exit 4 }'] : []),
+    // Sem as telas de boas-vindas, que esconderiam a pagina.
+    "$first = ''",
+    "if ($exe -match 'msedge|chrome') { $first = '--no-first-run --no-default-browser-check --start-maximized ' }",
+    `if ($exe) { Start-Process -FilePath $exe -ArgumentList ($first + '"' + $url + '"') } else { Start-Process $url }`,
+  ].join('\n');
+}
+
+/** O Edge abre sem a apresentacao, a sincronizacao e o convite para ser o padrao. */
+const EDGE_POLICY =
+  "try { $k = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge'; New-Item -Path $k -Force | Out-Null; foreach ($n in 'HideFirstRunExperience', 'BrowserSignin') { Set-ItemProperty -Path $k -Name $n -Type DWord -Value ([int]($n -eq 'HideFirstRunExperience')) } } catch {}";
+
+/**
+ * O Defender apagaria a amostra antes de ela rodar. O template ja o desliga, mas ele volta sozinho (visto
+ * num Windows 10 de verdade): de novo aqui, na VM descartavel.
+ */
+const DEFENDER_OFF =
+  "try { $d = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Real-Time Protection'; New-Item -Path $d -Force | Out-Null; foreach ($n in 'DisableRealtimeMonitoring', 'DisableBehaviorMonitoring', 'DisableOnAccessProtection', 'DisableIOAVProtection') { Set-ItemProperty -Path $d -Name $n -Type DWord -Value 1 }; Set-MpPreference -DisableRealtimeMonitoring $true -MAPSReporting Disabled -SubmitSamplesConsent NeverSend } catch {}";
 
 /** Sem funcao escolhida, a primeira da DLL; carregar a DLL ja roda o DllMain. */
 const DLL_DEFAULT_EXPORT = '#1';
@@ -90,6 +140,7 @@ const DLL_DEFAULT_EXPORT = '#1';
  * ajusta os timestamps, ejeta a midia e abre o arquivo. Sai com 3 se a amostra nao estiver no CD.
  */
 export function launcherScript(fileName: string, how: LaunchHow = {}): string {
+  if (how.url) return urlScript(how.url, how);
   // Em Base64: o PowerShell aceita tambem as aspas tipograficas como fim de texto.
   const text = (value: string) =>
     `[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(value, 'utf8').toString('base64')}'))`;
@@ -161,6 +212,7 @@ export function launcherScript(fileName: string, how: LaunchHow = {}): string {
     '$root = [IO.Path]::GetPathRoot($src)',
     ...watched,
     "try { (New-Object -ComObject Shell.Application).Namespace(17).ParseName($root).InvokeVerb('Eject') } catch {}",
+    ...windowsLocaleLines(how.locale),
     ...(args ? [`$extra = ${text(args)}`] : []),
     ...(how.monitor && dll ? [`$export = ${text(dll)}`] : []),
     ...run,
@@ -178,9 +230,16 @@ export function autoRunCommand(fileName: string, how: LaunchHow = {}): string[] 
   return powershell(
     [
       '# WIN_UPDATE_AUTORUN',
-      `$name = ${psQuote(fileName)}`,
-      '$found = Get-PSDrive -PSProvider FileSystem | ForEach-Object { Join-Path $_.Root $name } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1',
-      "if (-not $found) { 'AUTORUN_SEM_AMOSTRA'; exit 0 }",
+      ...(how.url
+        ? []
+        : [
+            `$name = ${psQuote(fileName)}`,
+            '$found = Get-PSDrive -PSProvider FileSystem | ForEach-Object { Join-Path $_.Root $name } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1',
+            "if (-not $found) { 'AUTORUN_SEM_AMOSTRA'; exit 0 }",
+          ]),
+      DEFENDER_OFF,
+      ...windowsZoneLines(how.locale),
+      ...(how.url ? [EDGE_POLICY] : []),
       '$user = (Get-CimInstance Win32_ComputerSystem).UserName',
       'if (-not $user) {',
       "  'AUTORUN_SEM_USUARIO'; exit 0",
@@ -247,7 +306,10 @@ type Waiting = {
   auto: boolean;
   apiMonitor: boolean;
   expiresAt: Date;
-  entry: { originalFilename: string | null };
+  os: string;
+  locale: string | null;
+  browser: string | null;
+  entry: { originalFilename: string | null; url: string | null };
 };
 
 /** Quando o agente respondeu pela primeira vez, por ambiente (conta a espera do Sysmon). */
@@ -279,10 +341,12 @@ async function step(s: Waiting, now: number): Promise<void> {
   }
   if (!agentSince.has(s.id)) agentSince.set(s.id, now);
 
+  const os = windows ? 'windows' : guestOs(s.os);
+  if (os === 'android') await prepareAndroid(s.node, s.vmid, s.locale);
   const probe = await guestRun(
     s.node,
     s.vmid,
-    windows ? sysmonProbeCommand() : linuxProbeCommand(),
+    windows ? sysmonProbeCommand() : os === 'android' ? androidProbeCommand() : linuxProbeCommand(),
     'a conferência do Sysmon',
   )
     .then((out) => out.trim())
@@ -292,7 +356,7 @@ async function step(s: Waiting, now: number): Promise<void> {
 
   // A CA que abre o TLS, antes da amostra (lib/sandbox-network.ts). A falha nao impede a execucao.
   if (s.tlsInspect && !s.tlsCaAt) {
-    await installCa({ id: s.id, node: s.node, vmid: s.vmid }, windows ? 'windows' : 'linux');
+    await installCa({ id: s.id, node: s.node, vmid: s.vmid }, os);
   }
 
   // O registro dos scripts, tambem antes (lib/sandbox-scripts.ts).
@@ -325,11 +389,22 @@ async function step(s: Waiting, now: number): Promise<void> {
             dllExport: s.autoRunExport,
             extension: await missingExtension(s.entryId),
             monitor: s.apiMonitor,
+            url: s.entry.url && openedUrl(s.entry.url),
+            browser: s.browser,
+            locale: s.locale,
           })
-        : linuxAutoRunCommand(sampleFileName(s.entry), s.autoRunArgs),
+        : os === 'android'
+          ? androidAutoRunCommand(sampleFileName(s.entry), {
+              hooks: s.apiMonitor,
+              interactMinutes: s.interact
+                ? Math.max(1, Math.round((s.expiresAt.getTime() - Date.now()) / 60_000))
+                : 0,
+            })
+          : linuxAutoRunCommand(sampleFileName(s.entry), s.autoRunArgs, s.locale),
       'a execução da amostra',
-      // Nunca repete o pedido: o agente pode te-lo recebido, e a amostra rodaria duas vezes.
-      { retryStart: false },
+      // Nunca repete o pedido: o agente pode te-lo recebido, e a amostra rodaria duas vezes. No
+      // Android, a instalacao compila o aplicativo e demora.
+      { retryStart: false, ...(os === 'android' && { waitMs: 5 * 60_000 }) },
     );
   } catch (err) {
     await fail(
@@ -349,6 +424,11 @@ async function step(s: Waiting, now: number): Promise<void> {
     await fail(s, 'não há sessão interativa logada na VM para executar a amostra');
     return;
   }
+  const refused = /^AUTORUN_APK\|(\w*)/.exec(line);
+  if (refused) {
+    await fail(s, `o Android recusou o aplicativo (${refused[1] || 'UNKNOWN'})`);
+    return;
+  }
   const failed = /^AUTORUN_FALHOU\|(-?\d+)/.exec(line);
   if (failed && !windows) {
     await fail(
@@ -357,6 +437,10 @@ async function step(s: Waiting, now: number): Promise<void> {
         ? 'o Linux não conseguiu abrir a amostra (arquitetura sem suporte ou interpretador ausente)'
         : `o systemd não abriu a amostra (código ${failed[1]})`,
     );
+    return;
+  }
+  if (failed?.[1] === '4' && s.entry.url) {
+    await fail(s, 'o navegador escolhido não está instalado na VM');
     return;
   }
   if (failed) {
@@ -393,7 +477,7 @@ async function step(s: Waiting, now: number): Promise<void> {
       }),
     },
   });
-  if (s.interact) await startInteraction(s, expiresAt);
+  if (s.interact && windows) await startInteraction(s, expiresAt);
   // No historico da amostra: quem pediu (o analista do ambiente), em que conta e se com o Sysmon.
   await recordEvent(prisma, {
     entryId: s.entryId,
@@ -435,7 +519,10 @@ export async function autoRunTick(now = Date.now()): Promise<void> {
         auto: true,
         apiMonitor: true,
         expiresAt: true,
-        entry: { select: { originalFilename: true } },
+        os: true,
+        locale: true,
+        browser: true,
+        entry: { select: { originalFilename: true, url: true } },
       },
     });
     for (const s of waiting) {

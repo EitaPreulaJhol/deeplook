@@ -66,3 +66,4 @@ scripts/qemu-template/al-khaser_x64.exe
 
 # Binarios do monitor de API (apps/api/apimon/build.sh): saem do build da imagem.
 apps/api/apimon/bin/
+apps/api/androidmon/bin/

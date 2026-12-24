@@ -14,6 +14,8 @@ import { attachVnc } from './vnc';
 const TICKET = `SANDBOX:qemu:${createHmac('sha256', config.password).update('control-ticket').digest('hex')}`;
 const CSRF = createHmac('sha256', config.password).update('control-csrf').digest('hex');
 const MAX_FORM = 16 * 1024 * 1024;
+/** Arquivo que o analista manda para dentro da VM. */
+const MAX_FILE = 128 * 1024 * 1024;
 
 type Form = Record<string, string | string[]>;
 
@@ -434,6 +436,25 @@ async function route(req: IncomingMessage, res: ServerResponse, runner: QemuRunn
       // 501 faz a API cair para o print pelo console VNC (lib/sandbox-artifacts.ts).
       error(res, err instanceof VmError && err.status === 409 ? 409 : 501, reason(err));
     }
+    return;
+  }
+
+  if (action === '/recording' && req.method === 'GET') {
+    json(res, 200, runner.recording(vmid));
+    return;
+  }
+  const frame = /^\/recording\/(\d+)$/.exec(action);
+  if (frame && req.method === 'GET') {
+    const png = await runner.recordingFrame(vmid, Number(frame[1]));
+    res.writeHead(200, { 'content-type': 'image/png', 'content-length': png.length });
+    res.end(png);
+    return;
+  }
+  if (action === '/agent/file-write' && req.method === 'POST') {
+    const path = url.searchParams.get('path') ?? '';
+    if (!path) throw new VmError('file-write sem path', 400);
+    const data = await readBody(req, MAX_FILE);
+    json(res, 200, await runner.agentWriteFile(vmid, path, data));
     return;
   }
 

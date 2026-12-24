@@ -509,6 +509,13 @@ model SandboxSession {
   apiMonitor     Boolean               @default(false)
   apiOffsets     Json?
   apiCalls       SandboxApiCall[]
+  /// Idioma e pais da VM (lib/sandbox-locale.ts); null = o do template.
+  locale         String?
+  /// Navegador que abre um link (edge, chrome, firefox, ie); null = o primeiro instalado.
+  browser        String?
+  /// Gravacao da tela no MinIO e o indice dos quadros: [{ at, offset, size }].
+  recordingKey   String?
+  recording      Json?
   /// Aberto pela fila automatica do envio (lib/sandbox-auto.ts), em nome do dono da amostra.
   auto           Boolean               @default(false)
 
@@ -650,6 +657,8 @@ enum EntryEventType {
   SANDBOX_FAILED
   /// A amostra rodou sozinha no ambiente (execucao automatica pedida ao abrir).
   SANDBOX_AUTORUN
+  /// O analista mandou um arquivo para dentro da VM (detail: nome e SHA-256).
+  SANDBOX_FILE_SENT
   /// Atualizacao/comentario livre (texto puro no `detail`).
   COMMENT
   /// Marcada como duplicata (fromValue: situacao anterior em JSON; detail: id da principal).

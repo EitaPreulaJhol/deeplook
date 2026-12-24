@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 
 import { api } from '../api/client';
 import type { SandboxGuestOs, SandboxNetworkMode } from '../api/types';
+import { intlLocale } from '../i18n';
 import { t } from '../i18n/sandbox';
 import { NETWORK_MODE_HELP, NETWORK_MODE_LABEL } from './sandboxNetworkMode';
 import {
@@ -13,6 +14,51 @@ import {
   saveAutoRun,
   useOpenSandbox,
 } from './sandboxOpen';
+
+const AUTO_RUN_HELP = {
+  windows: 'autoRunHelp',
+  linux: 'autoRunHelpLinux',
+  android: 'autoRunHelpAndroid',
+} as const;
+const REBOOT_LABEL = {
+  windows: 'rebootLabel',
+  linux: 'rebootLabelLinux',
+  android: 'rebootLabelAndroid',
+} as const;
+
+const BROWSERS = [
+  ['edge', 'Microsoft Edge'],
+  ['chrome', 'Google Chrome'],
+  ['firefox', 'Mozilla Firefox'],
+  ['ie', 'Internet Explorer'],
+] as const;
+
+/** Os paises de apps/api/src/lib/sandbox-locale.ts, com o nome no idioma da tela. */
+const LOCALES = [
+  'pt-BR',
+  'en-US',
+  'en-GB',
+  'es-ES',
+  'es-MX',
+  'fr-FR',
+  'de-DE',
+  'it-IT',
+  'pl-PL',
+  'tr-TR',
+  'uk-UA',
+  'ru-RU',
+  'ar-SA',
+  'fa-IR',
+  'zh-CN',
+  'ja-JP',
+  'ko-KR',
+];
+const localeChoices = () => {
+  const names = new Intl.DisplayNames([intlLocale()], { type: 'language' });
+  return LOCALES.map((id) => ({ id, name: names.of(id) ?? id })).sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
+};
 
 type Profile = { id: string; active: boolean; os?: SandboxGuestOs };
 
@@ -38,6 +84,7 @@ export function SandboxLaunchDialog({
   network = null,
   sampleOs = null,
   apiMonitorAvailable = false,
+  link = false,
 }: {
   entryId: string;
   sampleName: string;
@@ -51,6 +98,8 @@ export function SandboxLaunchDialog({
   dllExports?: string[] | null;
   /** O sistema em que a amostra roda: o dialogo parte do template dele. */
   sampleOs?: SandboxGuestOs | null;
+  /** A amostra e um link: abre no navegador da VM. */
+  link?: boolean;
   /** O monitor de API esta na imagem da API. */
   apiMonitorAvailable?: boolean;
   /** Modos de rede do runner; com um so, nao ha escolha. */
@@ -76,6 +125,8 @@ export function SandboxLaunchDialog({
   const [tlsInspect, setTlsInspect] = useState(true);
   const choosesNetwork = (network?.modes.length ?? 0) > 1;
   const [apiMonitor, setApiMonitor] = useState(false);
+  const [locale, setLocale] = useState('');
+  const [browser, setBrowser] = useState('');
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [profile, setProfile] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -101,6 +152,9 @@ export function SandboxLaunchDialog({
   }, [sampleOs]);
   const os = profiles.find((p) => p.id === profile)?.os ?? 'windows';
   const windows = os === 'windows';
+  const android = os === 'android';
+  /** Um link abre sempre sozinho, e so com o que faz sentido num navegador. */
+  const program = !link;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -117,17 +171,19 @@ export function SandboxLaunchDialog({
     setError(null);
     const result = await opener.open(
       {
-        autoRun,
+        autoRun: link || autoRun,
         minutes,
         capture: captureEnabled ? capture : undefined,
-        memoryDump: memoryDumpEnabled && autoRun && windows ? memoryDump : undefined,
+        memoryDump: memoryDumpEnabled && program && autoRun && windows ? memoryDump : undefined,
         profile,
-        args: autoRun && args.trim() ? args.trim() : undefined,
+        args: program && !android && autoRun && args.trim() ? args.trim() : undefined,
         dllExport:
           autoRun && windows && dllExports && dllExport.trim() ? dllExport.trim() : undefined,
-        interact: autoRun && windows ? interact : undefined,
-        apiMonitor: autoRun && windows && apiMonitor ? true : undefined,
+        interact: (link || autoRun) && os !== 'linux' ? interact : undefined,
+        apiMonitor: program && autoRun && windows && apiMonitor ? true : undefined,
         reboot: autoRun && reboot ? true : undefined,
+        locale: (link || autoRun) && locale ? locale : undefined,
+        browser: link && browser ? browser : undefined,
         network: choosesNetwork ? mode : undefined,
         tlsInspect: choosesNetwork && mode === 'internet' ? tlsInspect : undefined,
       },
@@ -159,17 +215,20 @@ export function SandboxLaunchDialog({
           </p>
           <fieldset className="dl-launch-dialog__options">
             <legend>{t('launchOptions')}</legend>
-            <Checkbox
-              id={`sandbox-autorun-${entryId}`}
-              labelText={t('autoRunLabel')}
-              helperText={t(windows ? 'autoRunHelp' : 'autoRunHelpLinux')}
-              checked={autoRun}
-              disabled={opener.busy}
-              onChange={(_, { checked }) => {
-                setAutoRun(checked);
-                saveAutoRun(checked);
-              }}
-            />
+            {link && <p className="dl-hint-muted">{t('linkHelp')}</p>}
+            {program && (
+              <Checkbox
+                id={`sandbox-autorun-${entryId}`}
+                labelText={t('autoRunLabel')}
+                helperText={t(AUTO_RUN_HELP[os])}
+                checked={autoRun}
+                disabled={opener.busy}
+                onChange={(_, { checked }) => {
+                  setAutoRun(checked);
+                  saveAutoRun(checked);
+                }}
+              />
+            )}
             {autoRun && windows && dllExports && (
               <>
                 <TextInput
@@ -192,7 +251,7 @@ export function SandboxLaunchDialog({
                 </datalist>
               </>
             )}
-            {autoRun && (
+            {autoRun && program && !android && (
               <TextInput
                 id={`sandbox-args-${entryId}`}
                 labelText={t('argsLabel')}
@@ -206,9 +265,9 @@ export function SandboxLaunchDialog({
                 onChange={(e) => setArgs(e.target.value)}
               />
             )}
-            {autoRun && (
+            {(link || autoRun) && (
               <>
-                {windows && (
+                {os !== 'linux' && (
                   <Checkbox
                     id={`sandbox-interact-${entryId}`}
                     labelText={t('interactLabel')}
@@ -218,7 +277,7 @@ export function SandboxLaunchDialog({
                     onChange={(_, { checked }) => setInteract(checked)}
                   />
                 )}
-                {windows && apiMonitorAvailable && (
+                {windows && program && apiMonitorAvailable && (
                   <Checkbox
                     id={`sandbox-apimon-${entryId}`}
                     labelText={t('apiLabel')}
@@ -230,7 +289,7 @@ export function SandboxLaunchDialog({
                 )}
                 <Checkbox
                   id={`sandbox-reboot-${entryId}`}
-                  labelText={t(windows ? 'rebootLabel' : 'rebootLabelLinux')}
+                  labelText={t(REBOOT_LABEL[os])}
                   helperText={t('rebootHelp')}
                   checked={reboot}
                   disabled={opener.busy}
@@ -238,7 +297,7 @@ export function SandboxLaunchDialog({
                 />
               </>
             )}
-            {memoryDumpEnabled && windows && (
+            {memoryDumpEnabled && program && windows && (
               <Checkbox
                 id={`sandbox-memdump-${entryId}`}
                 labelText={t('memoryDumpLabel')}
@@ -283,6 +342,40 @@ export function SandboxLaunchDialog({
                 onChange={(_, { checked }) => setCapture(checked)}
               />
             )}
+            {link && (
+              <Select
+                id={`sandbox-browser-${entryId}`}
+                className="dl-launch-dialog__duration"
+                labelText={t('browserLabel')}
+                helperText={t('browserHelp')}
+                size="sm"
+                value={browser}
+                disabled={opener.busy}
+                onChange={(e) => setBrowser(e.target.value)}
+              >
+                <SelectItem value="" text={t('browserAny')} />
+                {BROWSERS.map(([id, name]) => (
+                  <SelectItem key={id} value={id} text={name} />
+                ))}
+              </Select>
+            )}
+            {(link || autoRun) && (
+              <Select
+                id={`sandbox-locale-${entryId}`}
+                className="dl-launch-dialog__duration"
+                labelText={t('localeLabel')}
+                helperText={t('localeHelp')}
+                size="sm"
+                value={locale}
+                disabled={opener.busy}
+                onChange={(e) => setLocale(e.target.value)}
+              >
+                <SelectItem value="" text={t('localeTemplate')} />
+                {localeChoices().map(({ id, name }) => (
+                  <SelectItem key={id} value={id} text={name} />
+                ))}
+              </Select>
+            )}
             {profiles.length > 1 && (
               <Select
                 id={`sandbox-profile-${entryId}`}
@@ -298,7 +391,13 @@ export function SandboxLaunchDialog({
                   <SelectItem
                     key={p.id}
                     value={p.id}
-                    text={p.os === 'linux' ? `${p.id} (Linux)` : p.id}
+                    text={
+                      p.os === 'linux'
+                        ? `${p.id} (Linux)`
+                        : p.os === 'android'
+                          ? `${p.id} (Android)`
+                          : p.id
+                    }
                   />
                 ))}
               </Select>

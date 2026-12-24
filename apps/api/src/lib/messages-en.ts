@@ -118,10 +118,6 @@ export const MESSAGES_EN: readonly (readonly [pt: string, en: string])[] = [
     "This sample's file was purged by the retention policy.",
   ],
   [
-    'Somente amostras de arquivo podem ir para o sandbox.',
-    'Only file samples can go to the sandbox.',
-  ],
-  [
     'Já existe um ambiente ativo para esta amostra.',
     'There is already an active environment for this sample.',
   ],
@@ -617,7 +613,18 @@ export const MESSAGES_EN: readonly (readonly [pt: string, en: string])[] = [
     'Esta amostra é de Linux, e o runner não tem um template Linux (docs/sandbox).',
     'This sample is for Linux, and the runner has no Linux template (docs/sandbox).',
   ],
+  [
+    'Esta amostra é de Android, e o runner não tem um template Android (docs/sandbox).',
+    'This sample is for Android, and the runner has no Android template (docs/sandbox).',
+  ],
   ['O runner não tem um template Windows.', 'The runner has no Windows template.'],
+  ['Esta amostra não tem arquivo nem link para abrir.', 'This sample has no file or link to open.'],
+  ['Um link só abre numa VM Windows.', 'A link only opens in a Windows VM.'],
+  ['Quadro não encontrado.', 'Frame not found.'],
+  [
+    'A VM não aceitou o arquivo (o agente respondeu?).',
+    'The VM did not accept the file (did the agent answer?).',
+  ],
   ['O Windows já está reiniciando.', 'Windows is already restarting.'],
   [
     'A recuperação de arquivos está desligada (SANDBOX_DROPPED_MAX_FILES=0).',

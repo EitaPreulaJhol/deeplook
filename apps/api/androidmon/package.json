@@ -1,0 +1,12 @@
+{
+  "name": "deeplook-androidmon",
+  "private": true,
+  "description": "Empacota os ganchos do Frida (hooks.js) com o frida-java-bridge.",
+  "scripts": {
+    "build": "frida-compile hooks.js -o bin/hooks.js -c -S"
+  },
+  "dependencies": {
+    "frida-compile": "19.1.0",
+    "frida-java-bridge": "7.1.0"
+  }
+}

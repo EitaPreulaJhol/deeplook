@@ -63,6 +63,7 @@ export function SandboxConsoleWindowPage() {
         dllExports?: string[] | null;
         sampleOs?: SandboxGuestOs | null;
         apiMonitorAvailable?: boolean;
+        link?: boolean;
         network?: { modes: SandboxNetworkMode[]; default: SandboxNetworkMode } | null;
         session: SandboxSession | null;
       }>(`/entries/${entryId}/sandbox`),
@@ -154,6 +155,7 @@ export function SandboxConsoleWindowPage() {
           <SandboxLaunchDialog
             entryId={entryId}
             sampleName={session.entry?.title ?? ''}
+            link={query.data?.link}
             openConsole={false}
             ttlMinutes={query.data?.ttlMinutes}
             captureEnabled={query.data?.captureEnabled}

@@ -92,6 +92,7 @@ const SAME = new Set([
   'com.apple.rootless.install',
   // Comando do PowerShell da execucao automatica (sandbox-autorun.ts).
   'Start-Sleep -Seconds 2',
+  "if ($exe -match 'msedge|chrome') { $first = '--no-first-run --no-default-browser-check --start-maximized ' }",
   "  '^\\.(exe|scr|com|pif)$' { $q{0}; break }",
   'try {',
   'no-sysmon',

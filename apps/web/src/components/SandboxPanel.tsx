@@ -1,6 +1,6 @@
 import { Button } from '@carbon/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { api } from '../api/client';
 import type { SandboxSession } from '../api/types';
@@ -8,7 +8,7 @@ import { intlLocale } from '../i18n';
 import { t } from '../i18n/sandbox';
 import { useConfirm } from './HpsmConfirm';
 import { HpsmSection } from './HpsmForm';
-import { IconRefresh, IconScreen, IconTrash } from './icons';
+import { IconAdd, IconRefresh, IconScreen, IconTrash } from './icons';
 import { HpsmLoading, HpsmMessage } from './messages';
 import { SandboxArtifacts } from './SandboxArtifacts';
 import { SandboxHistory } from './SandboxHistory';
@@ -80,6 +80,8 @@ export function SandboxPanel({ entryId, purgedNote }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [popupBlocked, setPopupBlocked] = useState(false);
+  const [sent, setSent] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const query = useQuery({
     queryKey: ['sandbox', 'entry', entryId],
@@ -221,7 +223,13 @@ export function SandboxPanel({ entryId, purgedNote }: Props) {
 
   // ---- Ambiente pronto: console + ações ----
   if (session.status === 'RUNNING') {
-    const rebootLabel = t(session.os === 'linux' ? 'rebootNowLinux' : 'rebootNow');
+    const rebootLabel = t(
+      session.os === 'linux'
+        ? 'rebootNowLinux'
+        : session.os === 'android'
+          ? 'rebootNowAndroid'
+          : 'rebootNow',
+    );
     return (
       <HpsmSection title={t('title')}>
         <div className="dl-sandbox__head">
@@ -236,6 +244,11 @@ export function SandboxPanel({ entryId, purgedNote }: Props) {
         </div>
         <p className="dl-page-subtitle">{t('runningHelp')}</p>
         <AutoRunStatus session={session} />
+        {sent && (
+          <p role="status">
+            {t('fileSent')} <code className="dl-mono">{sent}</code>
+          </p>
+        )}
         {error && <HpsmMessage kind="error">{error}</HpsmMessage>}
         {popupBlocked && <HpsmMessage kind="warning">{t('popupBlockedConsole')}</HpsmMessage>}
         <div className="dl-toolbar dl-mb-md">
@@ -274,6 +287,36 @@ export function SandboxPanel({ entryId, purgedNote }: Props) {
           >
             {rebootLabel}
           </Button>
+          <Button
+            size="sm"
+            kind="ghost"
+            renderIcon={IconAdd}
+            disabled={busy !== null}
+            onClick={() => fileRef.current?.click()}
+          >
+            {busy === 'send' ? t('sendingFile') : t('sendFile')}
+          </Button>
+          <input
+            ref={fileRef}
+            type="file"
+            hidden
+            aria-label={t('sendFile')}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              const form = new FormData();
+              form.append('file', file);
+              setSent(null);
+              void run('send', async () => {
+                const { path } = await api.post<{ path: string }>(
+                  `/sandbox/${session.id}/files`,
+                  form,
+                );
+                setSent(path);
+              });
+            }}
+          />
           <Button
             size="sm"
             kind="danger--ghost"

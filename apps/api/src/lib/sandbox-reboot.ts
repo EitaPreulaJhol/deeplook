@@ -1,6 +1,7 @@
 import { sandboxEnabled } from '../env';
 import { log, reason } from './log';
 import { prisma } from './prisma';
+import { androidBootCommand, androidRebootCommand } from './sandbox-android';
 import { collectArtifacts, guestRun } from './sandbox-artifacts';
 import { startInteraction } from './sandbox-interact';
 import { linuxBootCommand, linuxRebootCommand } from './sandbox-linux';
@@ -87,7 +88,11 @@ export async function rebootGuest(id: string): Promise<boolean> {
     const out = await guestRun(
       s.node,
       s.vmid,
-      s.os === 'linux' ? linuxRebootCommand() : rebootCommand(),
+      s.os === 'linux'
+        ? linuxRebootCommand()
+        : s.os === 'android'
+          ? androidRebootCommand()
+          : rebootCommand(),
       'o reinício da VM',
       {
         retryStart: false,
@@ -125,7 +130,11 @@ async function check(
   const out = await guestRun(
     s.node,
     s.vmid,
-    s.os === 'linux' ? linuxBootCommand() : bootCommand(),
+    s.os === 'linux'
+      ? linuxBootCommand()
+      : s.os === 'android'
+        ? androidBootCommand()
+        : bootCommand(),
     'a conferência do boot',
     {
       waitMs: 15_000,
@@ -139,9 +148,9 @@ async function check(
     }
     return;
   }
-  if (s.os !== 'linux') await enableScripts(s);
+  if (s.os === 'windows') await enableScripts(s);
   await prisma.sandboxSession.update({ where: { id: s.id }, data: { rebootStatus: 'DONE' } });
-  if (s.interact) await startInteraction(s, s.expiresAt);
+  if (s.interact && s.os === 'windows') await startInteraction(s, s.expiresAt);
   log.info(`[reinicio] ambiente ${s.id}: a VM de volta`);
 }
 
