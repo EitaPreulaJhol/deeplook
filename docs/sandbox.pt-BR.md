@@ -379,7 +379,8 @@ quadros sai e o intervalo dobra.
 
 ### Relatório completo e API
 
-**"Relatório (JSON)"** baixa tudo de uma execução num arquivo: comportamentos, ATT&CK, Sigma, Suricata, árvore de
+**"Relatório (JSON)"** baixa tudo de uma execução num arquivo: nota e motivos, família e
+configuração do malware, cada evento com a hora e o processo, dumps de memória, os endereços do pcap e da gravação, comportamentos, ATT&CK, Sigma, Suricata, árvore de
 processos, rede com o conteúdo aberto, chamadas de API, scripts, mutexes e arquivos gravados. Com um token de API
 de analista, um SOAR abre o ambiente (`POST /api/entries/:id/sandbox`), acompanha as execuções e lê o relatório
 (`GET /api/sandbox/:id/report`); veja `GET /api/openapi.json`.
@@ -580,7 +581,9 @@ O que o ANY.RUN lista nos planos (dezembro de 2026), ao lado do que o DeepLook t
 dados, RATs, macros e Linux) foram comparados com os do DeepLook, e os que se repetiam e faltavam entraram. Ainda
 não aparecem com nome: a família que uma assinatura de rede aponta (o alerta do Suricata a mostra), o país e o
 dono da rede (ASN) de cada destino, e os passos miúdos de um script, que o DeepLook mostra pelo próprio script.
-A mesma amostra não foi rodada nos dois serviços.
+Os campos do relatório JSON deles, publicados na integração com o Cortex XSOAR, também foram conferidos um a um.
+No nosso faltam: código de saída do processo, país, ASN, JARM e reputação por conexão, texto de depuração, objetos COM
+por nome e a lista de programas e correções da VM. A mesma amostra não foi rodada nos dois serviços.
 
 ### Endpoints
 

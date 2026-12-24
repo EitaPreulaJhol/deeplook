@@ -478,9 +478,11 @@ export function openApiDocument(): Schema {
         get: {
           summary: 'Relatório completo de uma execução',
           description:
-            'Comportamentos, ATT&CK, Sigma, Suricata, árvore de processos, rede com o conteúdo ' +
-            'aberto, chamadas de API, scripts, mutexes e arquivos gravados. Pode ser lido durante ' +
-            'a execução. Só para analistas.',
+            'Nota e motivos, família e configuração do malware, comportamentos, ATT&CK, Sigma, ' +
+            'Suricata, árvore de processos, cada evento com a hora e o processo, rede com o ' +
+            'conteúdo aberto, chamadas de API, scripts, mutexes, arquivos gravados, dumps de ' +
+            'memória e os endereços para baixar o resto. Pode ser lido durante a execução. Só ' +
+            'para analistas.',
           parameters: [{ ...idParam, description: 'Id do ambiente.' }],
           responses: {
             '200': json({ type: 'object' }, 'O relatório.'),

@@ -377,7 +377,8 @@ and the interval doubles.
 
 ### Full report and API
 
-**"Report (JSON)"** downloads everything about a run in one file: behaviours, ATT&CK, Sigma, Suricata, process tree,
+**"Report (JSON)"** downloads everything about a run in one file: score and reasons, malware family and
+configuration, each event with its time and process, memory dumps, the addresses of the pcap and recording, behaviours, ATT&CK, Sigma, Suricata, process tree,
 network with the opened content, API calls, scripts, mutexes and dropped files. With an API token of an analyst,
 a SOAR can open the environment (`POST /api/entries/:id/sandbox`), follow the runs and read the report
 (`GET /api/sandbox/:id/report`); see `GET /api/openapi.json`.
@@ -578,8 +579,10 @@ What ANY.RUN lists in its plans (December 2026), next to what DeepLook has:
 **How this was checked.** The behaviours named in 33 public ANY.RUN reports (ransomware, stealers, RATs, macros
 and Linux) were compared with DeepLook's, and the ones that recurred and were missing were added. Still not
 named here: the family that a network signature points to (the Suricata alert shows it), the country and network
-owner (ASN) of each destination, and small steps of a script, which DeepLook shows as the script itself. The same
-sample was not run on both services.
+owner (ASN) of each destination, and small steps of a script, which DeepLook shows as the script itself. The fields
+of their JSON report, published in the Cortex XSOAR integration, were also checked one by one. Ours lacks: the exit
+code of a process, the country, ASN, JARM and reputation of each connection, debug output, COM objects by name, and the
+list of programs and updates in the VM. The same sample was not run on both services.
 
 ### Endpoints
 

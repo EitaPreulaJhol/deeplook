@@ -221,6 +221,18 @@ async function main() {
     r,
   );
   ok(
+    'relatório: nota, malware, eventos com a hora e o processo, e onde baixar o resto',
+    typeof r.verdict?.score === 'number' &&
+      Array.isArray(r.malware.families) &&
+      Array.isArray(r.memoryDumps) &&
+      r.downloads.timeline === `/api/sandbox/${s2.id}/timeline/export?format=json` &&
+      r.eventsTotal === r.events.length &&
+      r.events.every(
+        (e: { time: string; kind: string; detail: object }) => e.time && e.kind && e.detail,
+      ),
+    { verdict: r.verdict, events: r.events?.slice(0, 2), downloads: r.downloads },
+  );
+  ok(
     'usuário comum não lê',
     (await call('GET', `/api/sandbox/${s2.id}/report`, undefined, cUser)).statusCode === 403,
   );
@@ -321,6 +333,12 @@ async function main() {
       android.apiCalls[0].category === 'device' &&
       android.environment.clicks[0].button === 'Permitir',
     [ids, android.processes, android.environment.clicks],
+  );
+  const wrote = android.events.find((e: { kind: string }) => e.kind === 'file');
+  ok(
+    'relatório: quem gravou o arquivo, e quando',
+    wrote?.pid === 900 && /payload\.dex$/.test(wrote.detail.path) && Boolean(wrote.time),
+    wrote,
   );
   mockGuest.linux = null;
   for (const f of made) rmSync(join(stub, f));

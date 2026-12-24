@@ -42,8 +42,8 @@ export const OPENAPI_EN: readonly (readonly [pt: string, en: string])[] = [
   ['As execuções.', 'The runs.'],
   ['Relatório completo de uma execução', 'Full report of a run'],
   [
-    'Comportamentos, ATT&CK, Sigma, Suricata, árvore de processos, rede com o conteúdo aberto, chamadas de API, scripts, mutexes e arquivos gravados. Pode ser lido durante a execução. Só para analistas.',
-    'Behaviours, ATT&CK, Sigma, Suricata, process tree, network with opened content, API calls, scripts, mutexes and written files. It can be read while the sample runs. Analysts only.',
+    'Nota e motivos, família e configuração do malware, comportamentos, ATT&CK, Sigma, Suricata, árvore de processos, cada evento com a hora e o processo, rede com o conteúdo aberto, chamadas de API, scripts, mutexes, arquivos gravados, dumps de memória e os endereços para baixar o resto. Pode ser lido durante a execução. Só para analistas.',
+    'Score and reasons, malware family and configuration, behaviours, ATT&CK, Sigma, Suricata, process tree, each event with its time and process, network with the opened content, API calls, scripts, mutexes, written files, memory dumps and the addresses to download the rest. Can be read while the run goes on. Analysts only.',
   ],
   ['Id do ambiente.', 'Environment id.'],
   ['O relatório.', 'The report.'],

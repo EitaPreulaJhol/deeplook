@@ -12,6 +12,7 @@ import { API_CATEGORIES, monitorAvailable, sampleMutexes } from '../lib/api-moni
 import { audit } from '../lib/audit';
 import { isAnalyst, loadUser, requireUser } from '../lib/auth';
 import { attackMatrix, sessionBehaviors } from '../lib/behavior';
+import { configFamilies, type ConfigResult } from '../lib/config-extract';
 import { localizeText } from '../lib/data-language';
 import { type Lang, requestLang } from '../lib/error-language';
 import { recordEvent } from '../lib/events';
@@ -22,6 +23,7 @@ import { networkOwners, withOwners } from '../lib/network-owners';
 import type { PeInfo } from '../lib/pe-analysis';
 import { prisma } from '../lib/prisma';
 import { processTree } from '../lib/process-tree';
+import { riskOf } from '../lib/risk-score';
 import { s3 } from '../lib/s3';
 import { type SampleTree, sampleTree } from '../lib/sample-tree';
 import {
@@ -267,6 +269,12 @@ const LINKED_MAX = 50;
 const CALLS_PAGE = 200;
 /** Itens de cada lista longa do relatorio em JSON. */
 const REPORT_MAX = 5000;
+
+/** O que a analise do dump de memoria achou numa regiao (apps/extract/memdump.py). */
+interface MemoryFinding {
+  configs?: { family: string; config: unknown }[];
+  matches?: { family: string | null }[];
+}
 /** Arquivo que o analista manda para a VM. */
 const SEND_MAX_MB = 100;
 const CallsQuery = z.object({
@@ -1400,49 +1408,98 @@ export async function sandboxRoutes(app: FastifyInstance) {
     const lang = requestLang(req);
     const { tree, name, entryId } = await sampleOf(session.id);
     const offsetMs = await sysmonOffset(session.id);
-    const [behaviors, hits, row, network, owners, calls, scripts, dropped, mutexes] =
-      await Promise.all([
-        sessionBehaviors(session.id, tree),
-        sigmaHitsView(session.id, tree),
-        prisma.sandboxSession.findUnique({
-          where: { id: session.id },
-          select: {
-            os: true,
-            profile: true,
-            network: true,
-            tlsInspect: true,
-            locale: true,
-            createdAt: true,
-            autoRunAt: true,
-            autoRunArgs: true,
-            autoRunUser: true,
-            clicks: true,
-            capture: { select: { idsResult: true } },
-            entry: {
-              select: {
-                title: true,
-                url: true,
-                sha256: true,
-                fileSize: true,
-              },
+    const [
+      behaviors,
+      hits,
+      row,
+      network,
+      owners,
+      calls,
+      scripts,
+      dropped,
+      mutexes,
+      risk,
+      config,
+      dumps,
+      shots,
+      events,
+    ] = await Promise.all([
+      sessionBehaviors(session.id, tree),
+      sigmaHitsView(session.id, tree),
+      prisma.sandboxSession.findUnique({
+        where: { id: session.id },
+        select: {
+          os: true,
+          profile: true,
+          network: true,
+          tlsInspect: true,
+          locale: true,
+          createdAt: true,
+          autoRunAt: true,
+          autoRunArgs: true,
+          autoRunUser: true,
+          clicks: true,
+          recording: true,
+          capture: { select: { idsResult: true, status: true } },
+          entry: {
+            select: {
+              title: true,
+              url: true,
+              sha256: true,
+              fileSize: true,
             },
           },
-        }),
-        networkEvents(session.id, { take: REPORT_MAX }),
-        networkOwners(session.id, tree),
-        prisma.sandboxApiCall.findMany({
-          where: { sessionId: session.id },
-          orderBy: [{ time: 'asc' }, { id: 'asc' }],
-          take: REPORT_MAX,
-        }),
-        scriptViews(session.id, tree),
-        prisma.sandboxDroppedFile.findMany({
-          where: { sessionId: session.id },
-          orderBy: { createdAt: 'asc' },
-        }),
-        sampleMutexes(session.id),
-      ]);
-    const { capture, entry, ...environment } = row!;
+        },
+      }),
+      networkEvents(session.id, { take: REPORT_MAX }),
+      networkOwners(session.id, tree),
+      prisma.sandboxApiCall.findMany({
+        where: { sessionId: session.id },
+        orderBy: [{ time: 'asc' }, { id: 'asc' }],
+        take: REPORT_MAX,
+      }),
+      scriptViews(session.id, tree),
+      prisma.sandboxDroppedFile.findMany({
+        where: { sessionId: session.id },
+        orderBy: { createdAt: 'asc' },
+      }),
+      sampleMutexes(session.id),
+      riskOf(entryId, lang),
+      prisma.serviceAnalysis.findFirst({
+        where: { entryId, kind: 'CONFIG', status: 'DONE' },
+        select: { result: true },
+      }),
+      prisma.sandboxMemoryDump.findMany({
+        where: { sessionId: session.id },
+        orderBy: { createdAt: 'asc' },
+      }),
+      prisma.sandboxArtifact.findMany({
+        where: { sessionId: session.id, kind: 'SCREENSHOT' },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, createdAt: true },
+      }),
+      // Quem mexeu em cada arquivo, chave, modulo e pipe, e quando.
+      sysmonTimelineAll(session.id, {
+        tree,
+        sampleOnly: true,
+        kinds: DETAIL_KINDS.filter((k) => k !== 'process'),
+      }),
+    ]);
+    const { capture, entry, recording, ...environment } = row!;
+    const extracted = config?.result as unknown as ConfigResult | undefined;
+    const inMemory = dumps.flatMap((d) =>
+      ((d.result as { regions?: MemoryFinding[] } | null)?.regions ?? []).flatMap((r) => [
+        ...(r.configs ?? []).map((c) => ({ ...c, source: 'memory' })),
+        ...(r.matches ?? []).flatMap((m) =>
+          m.family ? [{ family: m.family, source: 'memory' }] : [],
+        ),
+      ]),
+    );
+    const known = [
+      ...(extracted?.configs ?? []).map((c) => ({ ...c, source: 'file' })),
+      ...inMemory,
+    ];
+    const at = `/api/sandbox/${session.id}`;
     return reply
       .header('Content-Disposition', `attachment; filename="sandbox-${session.id}.json"`)
       .send({
@@ -1454,6 +1511,23 @@ export async function sandboxRoutes(app: FastifyInstance) {
           startedAt: session.startedAt,
           stoppedAt: session.stoppedAt,
           ...environment,
+        },
+        // A nota da amostra, com tudo o que o DeepLook sabe dela, e nao so desta execucao.
+        verdict: risk && {
+          score: risk.score,
+          level: risk.level,
+          suggested: risk.suggestedVerdict,
+          reasons: risk.reasons,
+          pending: risk.pending,
+        },
+        malware: {
+          families: [
+            ...new Set([
+              ...(extracted ? configFamilies(extracted) : []),
+              ...inMemory.map((c) => c.family),
+            ]),
+          ],
+          configs: known.filter((c) => 'config' in c),
         },
         behaviors,
         attack: attackMatrix(
@@ -1473,6 +1547,8 @@ export async function sandboxRoutes(app: FastifyInstance) {
         suricata: capture?.idsResult ?? null,
         processes: (await processTree(session.id, tree, behaviors, hits)).nodes,
         activity: await sampleRunLists(session.id, tree),
+        events: events.slice(0, REPORT_MAX).map(({ sample: _, ...e }) => e),
+        eventsTotal: events.length,
         network: network.map((e) => ({
           time: e.time,
           kind: e.kind,
@@ -1506,6 +1582,27 @@ export async function sandboxRoutes(app: FastifyInstance) {
           childEntryId: f.childEntryId,
           error: localizeText(f.error, lang),
         })),
+        memoryDumps: dumps.map((d) => ({
+          pid: d.pid,
+          image: d.image,
+          trigger: d.trigger,
+          status: d.status,
+          size: d.size === null ? null : Number(d.size),
+          sha256: d.sha256,
+          children: d.children ?? [],
+          error: localizeText(d.error, lang),
+          url: d.storageKey ? `${at}/memory/${d.id}/download` : null,
+        })),
+        // O que e grande fica de fora, com o endereco de onde baixar.
+        downloads: {
+          pcap: capture?.status === 'STORED' ? `${at}/pcap` : null,
+          timeline: `${at}/timeline/export?format=json`,
+          recording: Array.isArray(recording) && recording.length ? `${at}/recording` : null,
+          screenshots: shots.map((s) => ({
+            time: s.createdAt,
+            url: `${at}/artifacts/${s.id}`,
+          })),
+        },
       });
   });
 
