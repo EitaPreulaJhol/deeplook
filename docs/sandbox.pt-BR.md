@@ -337,6 +337,49 @@ O template não muda. `SANDBOX_SCRIPTS=false` desliga.
 Uma amostra que desativa o AMSI ou o registro do PowerShell deixa de aparecer aqui dali em diante (a
 tentativa costuma aparecer, e vira comportamento). Por evento, o AMSI guarda até 64 KB.
 
+### Chamadas de API (experimental)
+
+Com **"Registrar as chamadas de API"** no diálogo (desmarcado por padrão), o DeepLook abre a amostra com um
+monitor carregado nela. O painel passa a mostrar o que as outras fontes não veem:
+
+- os dados **antes de cifrar** e depois de decifrar, com a chave, quando a amostra usa a criptografia do
+  Windows;
+- cofres de senhas de navegador e carteiras de criptomoeda abertos **para leitura**;
+- mutexes, teclado, área de transferência e tela, verificação de máquina virtual, depurador ou idioma;
+- quais chamadas partiram de **código que só existe na memória** (desempacotado ou injetado).
+
+Ele acompanha os processos filhos, em 32 e 64 bits. Chamadas repetidas contam numa linha só, e cada função
+tem um limite de linhas por processo, com o total. O texto mostra os primeiros 512 bytes de cada buffer.
+
+- **Dá para perceber:** o monitor é uma DLL dentro da amostra e muda o começo das funções do Windows que
+  observa. Uma amostra que confira isso pode agir diferente: rode também sem o monitor.
+- Ele não vê uma amostra que chama o kernel direto, nem a criptografia que ela traz no próprio código.
+- Vale para programas, DLLs e scripts. Instaladores (`.msi`), documentos e atalhos abrem como sempre, sem ele.
+- O código está em `apps/api/apimon`, compilado junto com a imagem da API.
+
+### Amostras de Linux
+
+Programas ELF e scripts de shell rodam numa **VM Linux**. O template é construído uma vez, no servidor, sem
+nenhuma ISO (o Ubuntu 24.04 e os pacotes vêm dos repositórios oficiais):
+
+```bash
+./scripts/sandbox-linux.sh
+```
+
+Dali em diante, o DeepLook escolhe o template pela amostra; o diálogo deixa trocar. Sem um template Linux,
+abrir uma amostra de Linux é recusado com o motivo. O template Windows não muda.
+
+- A amostra roda como `root`, a partir de `/tmp`. Programas de **ARM e MIPS**, comuns em malware de
+  roteador, rodam por emulação, sem as bibliotecas dessas arquiteturas: os estáticos funcionam.
+- Árvore de processos, linha do tempo, rede (com o TLS aberto para os programas que usam os certificados do
+  sistema), arquivos gravados, Sigma, comparação, reinício e sandbox automático funcionam como no Windows. Os
+  eventos vêm do Sysmon para Linux e da auditoria do kernel, que traz conexões e os processos que se dividem sem abrir
+  outro programa, como todo daemon faz.
+- Comportamentos próprios: cron, systemd, `authorized_keys`, `ld.so.preload`, módulo do kernel, shell
+  reverso, leitura de senhas, firewall desligado, concorrentes encerrados, arquivo oculto em pasta temporária e
+  outros.
+- Só no Windows: dump de memória, usuário simulado, chamadas de API e scripts como rodaram.
+
 ### Reinício do Windows
 
 **"Reiniciar o Windows durante a análise"** no diálogo, ou o botão no painel com o ambiente no ar, mostra o
@@ -415,7 +458,7 @@ histórico da amostra registra a execução e quem a pediu.
   árvore de processos, a rede e o DNS não foram registrados.
 - Sem usuário logado na VM, o pedido falha em vez de rodar como SYSTEM; configure o login automático
   no template ([guia do QEMU](qemu.pt-BR.md)).
-- Só em VMs Windows. Sem o agente respondendo em 10 minutos, desiste com o motivo.
+- Sem o agente respondendo em 10 minutos, desiste com o motivo.
 - Antes de abrir a amostra, o console do usuário vira o clássico (`conhost`) naquela VM descartável
   (o template não muda). No Windows 11, o console de um programa vai para o Windows Terminal, e a
   entrega logo depois da do lançador às vezes se perdia: a amostra ficava parada antes da primeira
@@ -452,7 +495,7 @@ histórico da amostra registra a execução e quem a pediu.
 | GET | `/api/entries/:id/hex` | Bytes do arquivo (`offset`, `length` até 4 KB), em base64 (analistas) |
 | GET | `/api/entries/:id/hex/search` | Busca no arquivo inteiro (`q`, `kind=text\|bytes`): até 200 posições |
 | GET | `/api/entries/:id/sandbox` | Sessão ativa da amostra (usada no painel) |
-| POST | `/api/entries/:id/sandbox` | Abre o ambiente (analista); `{"autoRun":true}` executa a amostra sozinho, com `args` e `dllExport` opcionais, `interact` simula um usuário e `reboot` reinicia o Windows no meio da análise, `network` (`isolated`, `fake` ou `internet`) escolhe a rede e `{"tlsInspect":false}` não abre o TLS na internet real, `minutes` (5 até `SANDBOX_TTL_MINUTES`) dá a duração e `{"capture":false}` desliga a captura de rede |
+| POST | `/api/entries/:id/sandbox` | Abre o ambiente (analista); `{"autoRun":true}` executa a amostra sozinho, com `args` e `dllExport` opcionais, `interact` simula um usuário, `apiMonitor` registra as chamadas de API e `reboot` reinicia a VM no meio da análise, `network` (`isolated`, `fake` ou `internet`) escolhe a rede e `{"tlsInspect":false}` não abre o TLS na internet real, `minutes` (5 até `SANDBOX_TTL_MINUTES`) dá a duração e `{"capture":false}` desliga a captura de rede |
 | GET | `/api/sandbox` | Lista ambientes (`?active=true`, `?scope=all` p/ admin) |
 | GET | `/api/sandbox/:id` | Detalhe + estado atual da VM (polling do painel) |
 | POST | `/api/sandbox/:id/extend` | Estende o prazo |
@@ -463,7 +506,8 @@ histórico da amostra registra a execução e quem a pediu.
 | GET | `/api/sandbox/:id/console/ws` | WebSocket (proxy autenticado para o runner) |
 | GET | `/api/sandbox/:id/screenshot` | Captura de tela (PNG) pelo `screendump` do QMP; o painel também pode capturar o canvas do noVNC |
 | GET | `/api/sandbox/:id/scripts` | Scripts como rodaram; `/scripts/:id` baixa o texto inteiro |
-| POST | `/api/sandbox/:id/reboot` | Reinicia o Windows da VM |
+| GET | `/api/sandbox/:id/api-calls` | Chamadas de API (`?categories=crypto,mutex&memory=true&page=1`) |
+| POST | `/api/sandbox/:id/reboot` | Reinicia o sistema da VM |
 | GET/PUT | `/api/admin/sandbox-auto` | Sandbox automático no envio (admin) |
 | GET | `/api/sandbox/:id/network` | Conversas de rede (`?kinds=http,dns&page=1`) |
 | GET | `/api/sandbox/:id/network/keys` | Chaves do TLS (SSLKEYLOGFILE), depois do fim do ambiente |

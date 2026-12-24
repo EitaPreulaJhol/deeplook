@@ -613,6 +613,11 @@ export const MESSAGES_EN: readonly (readonly [pt: string, en: string])[] = [
   ],
   ['Chaves do TLS não encontradas.', 'TLS keys not found.'],
   ['Script não encontrado.', 'Script not found.'],
+  [
+    'Esta amostra é de Linux, e o runner não tem um template Linux (docs/sandbox).',
+    'This sample is for Linux, and the runner has no Linux template (docs/sandbox).',
+  ],
+  ['O runner não tem um template Windows.', 'The runner has no Windows template.'],
   ['O Windows já está reiniciando.', 'Windows is already restarting.'],
   [
     'A recuperação de arquivos está desligada (SANDBOX_DROPPED_MAX_FILES=0).',

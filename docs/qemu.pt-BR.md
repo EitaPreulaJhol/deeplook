@@ -184,6 +184,15 @@ template `dell-optiplex-9020` foi construído e inicializado com 4c/8t e 8 GB. A
 consumer ficam no catálogo até serem construídas; templates antigos precisam de rebuild (ou
 `profile.json` atualizado) para usar os metadados por perfil.
 
+### 3.0.1 Template Linux
+
+`./scripts/sandbox-linux.sh` constrói e instala `data/qemu/templates/linux-ubuntu` (`disk.qcow2`,
+`OVMF_VARS.fd` e um `profile.json` com `"os": "linux"`), sem ISO. Precisa de KVM e de acesso a
+`cloud-images.ubuntu.com`, `archive.ubuntu.com`, `security.ubuntu.com` e `packages.microsoft.com`. O
+`QEMU_PROFILE` continua sendo o do Windows: o DeepLook usa este template para as amostras de Linux. Para fazer
+o seu, ponha um `disk.qcow2` em outra pasta de `data/qemu/templates/`, com o `qemu-guest-agent`, o Sysmon para
+Linux, o `auditd` e o Python 3 (veja `scripts/qemu-template/setup-linux.sh`).
+
 ### 3.1 Construtor unattended
 
 `scripts/qemu-template/build-windows.sh` monta tudo num host Linux com QEMU, OVMF e

@@ -1,6 +1,6 @@
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
 import { copyFile, open, readFile, readdir, rm, stat, statfs } from 'node:fs/promises';
-import { openSync, closeSync } from 'node:fs';
+import { closeSync, existsSync, openSync } from 'node:fs';
 import os from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -83,6 +83,8 @@ export interface Vm {
   tags: string;
   description: string;
   config: VmConfig;
+  /** O sistema do template (profile.json); os antigos nao dizem e sao Windows. */
+  os?: GuestOs;
   network?: NetworkMode;
   /** Abrir o TLS no modo internet (na simulada ele e sempre aberto). */
   tlsInspect?: boolean;
@@ -98,6 +100,7 @@ interface State {
  * gateway. internet: saida real, pelo gateway e pelo proxy.
  */
 export const NETWORK_MODES = ['isolated', 'fake', 'internet'] as const;
+export type GuestOs = 'windows' | 'linux';
 export type NetworkMode = (typeof NETWORK_MODES)[number];
 
 /** Arquivos que o gateway deixa na pasta da VM e a API busca. */
@@ -229,7 +232,12 @@ export class QemuRunner {
       throw new VmError(`perfil invalido: ${profile}`, 400);
     }
     const dir = join(config.templatesDir, profile);
-    return { path: join(dir, 'windows.qcow2'), vars: join(dir, 'OVMF_VARS.fd') };
+    // disk.qcow2 nos templates novos (o de Linux); windows.qcow2 nos de sempre.
+    const disk = join(dir, 'disk.qcow2');
+    return {
+      path: existsSync(disk) ? disk : join(dir, 'windows.qcow2'),
+      vars: join(dir, 'OVMF_VARS.fd'),
+    };
   }
 
   async checkTemplate(profile = ''): Promise<boolean> {
@@ -244,22 +252,30 @@ export class QemuRunner {
   }
 
   /** Perfis instalados no volume do runner. */
-  async profiles(): Promise<{ id: string; active: boolean }[]> {
+  async profiles(): Promise<{ id: string; active: boolean; os: GuestOs }[]> {
     const entries = await readdir(config.templatesDir, { withFileTypes: true }).catch(() => []);
-    const out: { id: string; active: boolean }[] = [];
+    const out: { id: string; active: boolean; os: GuestOs }[] = [];
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
       const id = entry.name;
       if (!/^[a-z0-9][a-z0-9.-]*$/.test(id)) continue;
-      const files = await Promise.all([
-        stat(join(config.templatesDir, id, 'windows.qcow2'))
+      const isFile = (name: string) =>
+        stat(join(config.templatesDir, id, name))
           .then((s) => s.isFile() && s.size > 0)
-          .catch(() => false),
-        stat(join(config.templatesDir, id, 'OVMF_VARS.fd'))
-          .then((s) => s.isFile() && s.size > 0)
-          .catch(() => false),
-      ]);
-      if (files.every(Boolean)) out.push({ id, active: id === config.profile });
+          .catch(() => false);
+      const [disk, windows, vars] = await Promise.all(
+        ['disk.qcow2', 'windows.qcow2', 'OVMF_VARS.fd'].map(isFile),
+      );
+      if (!disk && !(windows && vars)) continue;
+      const meta = await readJson<{ os?: string }>(
+        join(config.templatesDir, id, 'profile.json'),
+        {},
+      );
+      out.push({
+        id,
+        active: id === config.profile,
+        os: meta.os === 'linux' ? 'linux' : 'windows',
+      });
     }
     return out.sort((a, b) => Number(b.active) - Number(a.active) || a.id.localeCompare(b.id));
   }
@@ -312,7 +328,7 @@ export class QemuRunner {
       '-uuid',
       vm.uuid,
       '-rtc',
-      'base=localtime,clock=host,driftfix=slew',
+      `base=${vm.os === 'linux' ? 'utc' : 'localtime'},clock=host,driftfix=slew`,
       '-boot',
       `order=${config.bootOrder},menu=off`,
       '-vga',
@@ -463,6 +479,7 @@ export class QemuRunner {
     let diskModel = config.diskModel;
     let macPrefix = config.macPrefix;
     let smbios = config.smbios;
+    let os: GuestOs = 'windows';
     if (profile) {
       try {
         const meta = JSON.parse(
@@ -481,6 +498,7 @@ export class QemuRunner {
           diskModel?: string;
           macPrefix?: string;
           smbios?: string;
+          os?: string;
         };
         if (meta.storage === 'nvme') storage = 'nvme';
         if (meta.nvmeIntel === false) nvmeIntel = false;
@@ -495,6 +513,7 @@ export class QemuRunner {
         if (meta.diskModel) diskModel = meta.diskModel;
         if (meta.macPrefix) macPrefix = meta.macPrefix;
         if (meta.smbios) smbios = meta.smbios;
+        if (meta.os === 'linux') os = 'linux';
       } catch {
         /* perfil antigo/sem metadata: usa configuracao global */
       }
@@ -528,6 +547,7 @@ export class QemuRunner {
       diskModel,
       macPrefix,
       smbios,
+      os,
       cpus,
       memoryMb,
       vncPassword: vncPassword(),

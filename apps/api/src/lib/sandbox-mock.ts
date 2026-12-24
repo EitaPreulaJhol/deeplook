@@ -52,6 +52,7 @@ const agentJobs = new Map<
   | 'dropstat'
   | 'roots'
   | 'generic'
+  | 'linux'
 >();
 /** O script de cada execucao do agente (o dump de memoria le o deslocamento dele). */
 const agentScripts = new Map<number, string>();
@@ -73,6 +74,8 @@ export const mockMemory = {
 export const mockGuest = {
   replies: new Map<string, string | (() => string)>(),
   ran: [] as { marker: string; script: string }[],
+  /** Uma VM Linux: responde aos comandos de shell e de Python (lib/sandbox-linux.ts). */
+  linux: null as ((script: string) => string) | null,
 };
 const MARKERS = [
   'WIN_UPDATE_SCRIPTS_ON',
@@ -81,6 +84,7 @@ const MARKERS = [
   'WIN_UPDATE_USER_CLICKS',
   'WIN_UPDATE_REBOOT',
   'WIN_UPDATE_BOOT',
+  'WIN_UPDATE_APIMON',
 ];
 /** Uma VM que da certo, para o ambiente simulado de desenvolvimento. */
 const DEFAULT_REPLIES: Record<string, string> = {
@@ -94,6 +98,8 @@ const markerOf = (script: string) => MARKERS.find((m) => script.startsWith(`# ${
 export const mockNetwork = {
   modes: ['isolated', 'fake'] as ('isolated' | 'fake' | 'internet')[],
   files: new Map<string, Buffer>(),
+  /** Templates alem do ativo (o de Linux, nos testes). */
+  profiles: [] as { id: string; active: boolean; os: 'windows' | 'linux' }[],
   /** Pedidos de mouse simulado. */
   mouse: [] as { vmid: number; seconds: number }[],
   /** CAs instaladas na VM. */
@@ -220,8 +226,10 @@ export function mockReset(): void {
   mockNetwork.files.clear();
   mockNetwork.roots.length = 0;
   mockNetwork.mouse.length = 0;
+  mockNetwork.profiles.length = 0;
   mockGuest.replies.clear();
   mockGuest.ran.length = 0;
+  mockGuest.linux = null;
   mockMemory.dump = null;
   mockMemory.gz = null;
   mockMemory.cleaned = [];
@@ -399,7 +407,9 @@ export async function controlMock(
       throw new Error(`VM ${vmid} qga command 'guest-exec' failed - got timeout`);
     }
     if (rest === '/agent/get-osinfo') {
-      return { result: { id: 'mswindows', name: 'Microsoft Windows 10' } };
+      return mockGuest.linux
+        ? { result: { id: 'ubuntu', name: 'Ubuntu' } }
+        : { result: { id: 'mswindows', name: 'Microsoft Windows 10' } };
     }
     if (rest === '/agent/exec' && method === 'POST') {
       const command = (body?.command ?? []) as string[];
@@ -408,27 +418,30 @@ export async function controlMock(
       const encoded = command.includes('-EncodedCommand') ? command.at(-1) : null;
       const script = encoded ? Buffer.from(encoded, 'base64').toString('utf16le') : '';
       const raw = command.at(-1) ?? '';
-      const kind = !encoded
-        ? raw.includes('WIN_UPDATE_CLEAN')
-          ? 'clean'
-          : 'processes'
-        : markerOf(script)
-          ? 'generic'
-          : script.includes('WIN_UPDATE_ROOTS')
-            ? 'roots'
-            : script.includes('WIN_UPDATE_DROPSTAT')
-              ? 'dropstat'
-              : script.includes('WIN_UPDATE_MEMDUMP')
-                ? 'memdump'
-                : script.includes('WIN_UPDATE_MEMREAD')
-                  ? 'memread'
-                  : script.includes('WIN_UPDATE_MEMCLEAN')
-                    ? 'memclean'
-                    : script.includes('WIN_UPDATE_AUTORUN')
-                      ? 'autorun'
-                      : script.includes('WIN_UPDATE_SYSMON_PROBE')
-                        ? 'probe'
-                        : 'sysmon';
+      const unix = mockGuest.linux && /^\/(?:usr\/)?bin\//.test(command[0] ?? '');
+      const kind = unix
+        ? 'linux'
+        : !encoded
+          ? raw.includes('WIN_UPDATE_CLEAN')
+            ? 'clean'
+            : 'processes'
+          : markerOf(script)
+            ? 'generic'
+            : script.includes('WIN_UPDATE_ROOTS')
+              ? 'roots'
+              : script.includes('WIN_UPDATE_DROPSTAT')
+                ? 'dropstat'
+                : script.includes('WIN_UPDATE_MEMDUMP')
+                  ? 'memdump'
+                  : script.includes('WIN_UPDATE_MEMREAD')
+                    ? 'memread'
+                    : script.includes('WIN_UPDATE_MEMCLEAN')
+                      ? 'memclean'
+                      : script.includes('WIN_UPDATE_AUTORUN')
+                        ? 'autorun'
+                        : script.includes('WIN_UPDATE_SYSMON_PROBE')
+                          ? 'probe'
+                          : 'sysmon';
       if (kind === 'autorun' && mockAgentBusy.autorunStart) {
         mockAgentBusy.autorunTries += 1;
         throw new Error(`VM ${vmid} qga command 'guest-exec' failed - got timeout`);
@@ -437,7 +450,7 @@ export async function controlMock(
       if (kind === 'processes') agentRuns += 1;
       agentPid += 1;
       agentJobs.set(agentPid, kind);
-      agentScripts.set(agentPid, script);
+      agentScripts.set(agentPid, unix ? command.join('\n') : script);
       return { pid: agentPid };
     }
     // VM 9998: Windows sem o Sysmon no template (plano pos-revisao, item 5.3).
@@ -455,6 +468,13 @@ export async function controlMock(
         exited: 1,
         exitcode: 0,
         'out-data': `DUMP_OK|${mockMemory.dump.length}|${mockMemory.gz.length}|${sha}|${path}\r\n`,
+      };
+    }
+    if (rest.startsWith('/agent/exec-status') && agentJobs.get(execPid) === 'linux') {
+      return {
+        exited: 1,
+        exitcode: 0,
+        'out-data': mockGuest.linux?.(agentScripts.get(execPid) ?? '') ?? '',
       };
     }
     if (rest.startsWith('/agent/exec-status') && agentJobs.get(execPid) === 'generic') {

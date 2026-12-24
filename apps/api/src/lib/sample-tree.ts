@@ -107,7 +107,7 @@ const pidOf = (v: string | null | undefined): number | null => {
 
 /** Extensoes que outro programa executa (wscript x.vbs, regsvr32 x.dll): valem na linha de comando. */
 const RUNNABLE =
-  /\.(exe|dll|scr|com|bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta|msi|lnk|jar|py|pyw|cpl|ocx|au3|sct|inf)$/;
+  /\.(exe|dll|scr|com|bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta|msi|lnk|jar|py|pyw|cpl|ocx|au3|sct|inf|sh|bash|elf|pl)$/;
 /** Quem abre o que foi agendado, registrado como servico ou pedido ao WMI. */
 const BROKERS = new Set([
   'svchost.exe',
@@ -149,6 +149,26 @@ export function registeredBy(cmd: string, by: string): boolean {
     : from.includes(`${name}.exe`);
 }
 
+/** Quem executa um script no Linux: o arquivo e o primeiro argumento que nao e opcao. */
+const UNIX_RUNNER =
+  /^(?:(?:ba|da|z|k|a)?sh|busybox|env|nohup|sudo|setsid|python[\d.]*|perl[\d.]*|php[\d.]*|node|ruby[\d.]*|qemu-\w+-static)$/;
+
+/** A linha de comando (Linux) executa este arquivo? `sh -c /dev/shm/.x voltei` sim; `cat /tmp/x` nao. */
+export function unixRuns(cmd: string, path: string): boolean {
+  for (const word of plain(cmd).split(' ')) {
+    if (word === path) return true;
+    if (!word.startsWith('-') && !UNIX_RUNNER.test(baseName(word))) return false;
+  }
+  return false;
+}
+
+/** O nome da amostra esta no processo? No Linux ele costuma ser curto ("bot", "x"): so o caminho. */
+function names(image: string, cmd: string, needle: string): boolean {
+  if (!image.startsWith('/')) return `${image}\n${cmd}`.includes(needle);
+  const paths = [image, ...cmd.split(/[\s"';|&()]+/)];
+  return paths.some((p) => p.endsWith(`/${needle}`) && !/^\/(?:usr\/)?(?:local\/)?s?bin\//.test(p));
+}
+
 /** Monta os processos da amostra a partir dos eventos 1, 8 e 11 (os outros sao ignorados). */
 export function buildSampleTree(events: TreeEvent[], sampleName: string): SampleTree {
   const members = new Map<string, SampleMember>();
@@ -180,8 +200,10 @@ export function buildSampleTree(events: TreeEvent[], sampleName: string): Sample
   });
 
   for (const p of procs) {
-    const hay = `${p.data.Image ?? ''}\n${p.data.CommandLine ?? ''}`.toLowerCase();
-    if (hay.includes(needle)) add(p.data.ProcessGuid!, member(p, 'sample', null));
+    // O lancador do monitor de API (lib/api-monitor.ts) leva o nome da amostra, mas nao e ela.
+    if (/^wcm(?:32|64)\.exe$/.test(baseName(p.data.Image))) continue;
+    const [image, cmd] = [p.data.Image, p.data.CommandLine].map((x) => (x ?? '').toLowerCase());
+    if (names(image, cmd, needle)) add(p.data.ProcessGuid!, member(p, 'sample', null));
   }
   if (!members.size) return new SampleTree();
   const start = procs.find((p) => members.has(p.data.ProcessGuid!))!.time;
@@ -199,7 +221,10 @@ export function buildSampleTree(events: TreeEvent[], sampleName: string): Sample
     const image = dropped.get((d.Image ?? '').toLowerCase());
     if (image && image.time <= p.time) return member(p, 'dropped', image.by);
     for (const [path, f] of dropped) {
-      if (f.time <= p.time && RUNNABLE.test(path) && cmd.includes(path)) {
+      const runs = path.startsWith('/')
+        ? unixRuns(cmd, path)
+        : RUNNABLE.test(path) && cmd.includes(path);
+      if (f.time <= p.time && runs) {
         return member(p, 'dropped', f.by);
       }
     }

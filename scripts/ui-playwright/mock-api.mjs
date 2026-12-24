@@ -1498,6 +1498,9 @@ export async function setupMock(context, state) {
         return json(route, 200, {
           ownOnly: Boolean(state.ownSamplesOnly) && state.role === 'USER',
         });
+      if (p === '/api/sandbox/profiles' && state.sandboxProfiles) {
+        return json(route, 200, { default: state.sandboxProfiles[0].id, profiles: state.sandboxProfiles });
+      }
       if (p === '/api/admin/sandbox-auto') {
         state.sandboxAuto ??= { enabled: false, minutes: 5, slots: 1, programs: true, scripts: true, documents: false, reboot: false };
         if (req.method() === 'PUT') state.sandboxAuto = body;
@@ -2219,6 +2222,8 @@ export async function setupMock(context, state) {
           ttlMinutes: state.sandboxTtl ?? 60,
           captureEnabled: state.sandboxCapture ?? false,
           autoPosition: state.sandboxAutoPosition ?? null,
+          sampleOs: state.sandboxSampleOs ?? null,
+          apiMonitorAvailable: state.sandboxApiMonitor ?? false,
           network: state.sandboxNetworkModes ? { modes: state.sandboxNetworkModes, default: 'fake' } : null,
           session: state.sandboxes[m[1]] ?? null,
           sysmonIndicators: state.sysmonIndicators?.[m[1]] ?? [],
@@ -2246,6 +2251,13 @@ export async function setupMock(context, state) {
         return json(route, 200, { sessions: state.sandboxRuns?.[m[1]] ?? fallback });
       }
       // Resumo de uma execucao (ficha impressa e Markdown; plans/ajustes-usabilidade, item 6).
+      m = p.match(/^\/api\/sandbox\/([\w-]+)\/api-calls$/);
+      if (m) {
+        const data = state.sandboxApiCalls?.[m[1]] ?? { enabled: false, counts: {}, fromMemory: 0, mutexes: [], calls: [] };
+        const only = url.searchParams.get('categories')?.split(',');
+        const calls = data.calls.filter((c) => (!only || only.includes(c.category)) && (url.searchParams.get('memory') !== 'true' || c.fromMemory));
+        return json(route, 200, { ...data, calls, total: calls.length, page: 1, pageSize: 200 });
+      }
       m = p.match(/^\/api\/sandbox\/([\w-]+)\/scripts$/);
       if (m) {
         return json(route, 200, state.sandboxScripts?.[m[1]] ?? { enabled: false, error: null, scripts: [] });

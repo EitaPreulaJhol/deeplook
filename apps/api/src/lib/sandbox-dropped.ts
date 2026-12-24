@@ -7,7 +7,8 @@ import { sampleTree } from './sample-tree';
 import { sampleFileName } from './sandbox';
 import { agentBusy, guestRun } from './sandbox-artifacts';
 import { sandboxChild, setChildLogger } from './sandbox-children';
-import { memdumpTiming, powershell, psQuote, pull } from './sandbox-memdump';
+import { linuxDropStatCommand, linuxReadCommand } from './sandbox-linux';
+import { memdumpTiming, memReadCommand, powershell, psQuote, pull } from './sandbox-memdump';
 
 /**
  * Arquivos que a amostra gravou na VM (evento 11 do Sysmon), recuperados como amostras filhas: o
@@ -25,7 +26,11 @@ export const droppedEnabled = (): boolean => env.SANDBOX_DROPPED_MAX_FILES > 0;
 const PROGRAM =
   /\.(exe|dll|scr|com|pif|sys|cpl|ocx|ps1|psm1|bat|cmd|vbs|vbe|js|jse|wsf|hta|msi|jar|py|lnk)$/i;
 const CONTAINER = /\.(zip|7z|rar|cab|iso|img|vhdx?|docm|xlsm|xll|one|chm)$/i;
-const DATA = /\.(bin|dat|tmp|log|cfg|ini|json|xml|txt|sqlite|db)$|\\[^.\\]+$/i;
+/** Codigo e configuracao que uma amostra de Linux costuma deixar. */
+const UNIX_CODE =
+  /\.(sh|elf|so|ko|py|pl|php|service|timer|run)(?:\.\d+)*$|^\/(?:etc\/(?:cron|init\.d|rc|ld\.so\.preload|profile|systemd)|var\/spool\/cron|(?:usr\/)?(?:local\/)?s?bin\/|dev\/shm\/|(?:var\/)?tmp\/(?:.*\/)?\.)|\/\.ssh\/|\/\.?(?:bashrc|profile)$/i;
+const UNIX_NOISE = /^\/(?:proc|sys|run|var\/(?:log|lib|cache))\//;
+const DATA = /\.(bin|dat|tmp|log|cfg|ini|json|xml|txt|sqlite|db)$|[\\/][^.\\/]+$/i;
 /** Ruido que o proprio Windows grava em nome do processo. */
 const NOISE =
   /__PSScriptPolicyTest_|\\Windows\\(Prefetch|Logs|appcompat|ServiceProfiles)\\|\\(INetCache|Explorer\\thumbcache|CLR_v[\d.]+)|\\StartupProfileData|\.pf$/i;
@@ -41,11 +46,19 @@ export function pickDropped(
 ): { path: string; image: string | null }[] {
   const seen = new Set<string>();
   const rank = (path: string) =>
-    PROGRAM.test(path) ? 0 : CONTAINER.test(path) ? 1 : DATA.test(path) ? 2 : 3;
+    PROGRAM.test(path) || (path.startsWith('/') && UNIX_CODE.test(path))
+      ? 0
+      : CONTAINER.test(path)
+        ? 1
+        : DATA.test(path)
+          ? 2
+          : 3;
   return events
     .filter(({ path }) => {
-      const key = path.toLowerCase();
-      if (!/^[A-Z]:\\/i.test(path) || NOISE.test(path) || seen.has(key)) return false;
+      // So o Windows ignora maiusculas.
+      const key = path.startsWith('/') ? path : path.toLowerCase();
+      if (!/^(?:[A-Z]:\\|\/)/i.test(path) || seen.has(key)) return false;
+      if (NOISE.test(path) || UNIX_NOISE.test(path)) return false;
       seen.add(key);
       return rank(path) < 3;
     })
@@ -108,6 +121,7 @@ export async function recoverDropped(sessionId: string): Promise<number> {
         node: true,
         vmid: true,
         status: true,
+        os: true,
         entry: {
           select: { id: true, title: true, ownerId: true, sha256: true, originalFilename: true },
         },
@@ -133,15 +147,17 @@ export async function recoverDropped(sessionId: string): Promise<number> {
     );
     let created = 0;
     for (const file of files) {
-      const result = await recoverOne(vm, session.entry, file).catch((err: unknown) => ({
-        size: null,
-        sha256: null,
-        childEntryId: null,
-        error: (agentBusy(err)
-          ? 'o agente da VM não respondeu a tempo (VM ocupada)'
-          : reason(err)
-        ).slice(0, 300),
-      }));
+      const result = await recoverOne(vm, session.entry, file, session.os === 'linux').catch(
+        (err: unknown) => ({
+          size: null,
+          sha256: null,
+          childEntryId: null,
+          error: (agentBusy(err)
+            ? 'o agente da VM não respondeu a tempo (VM ocupada)'
+            : reason(err)
+          ).slice(0, 300),
+        }),
+      );
       if (result.childEntryId) created += 1;
       else if (done.has(file.path)) continue;
       const data = { ...result, image: file.image };
@@ -161,6 +177,7 @@ async function recoverOne(
   vm: { node: string; vmid: number },
   sample: { id: string; title: string; ownerId: string; sha256: string | null },
   file: { path: string; image: string | null },
+  linux: boolean,
 ): Promise<{
   size: number | null;
   sha256: string | null;
@@ -170,7 +187,10 @@ async function recoverOne(
   const out = await guestRun(
     vm.node,
     vm.vmid,
-    dropStatCommand(file.path, env.SANDBOX_DROPPED_MAX_MB * 1024 * 1024),
+    (linux ? linuxDropStatCommand : dropStatCommand)(
+      file.path,
+      env.SANDBOX_DROPPED_MAX_MB * 1024 * 1024,
+    ),
     'a conferência do arquivo gravado',
     { waitMs: memdumpTiming.chunkWaitMs },
   );
@@ -180,7 +200,7 @@ async function recoverOne(
   if (sha256 === sample.sha256) {
     return { size, sha256, childEntryId: null, error: 'é uma cópia da própria amostra' };
   }
-  const name = file.path.split('\\').pop() || 'arquivo.bin';
+  const name = file.path.split(/[\\/]/).pop() || 'arquivo.bin';
   const childEntryId = await sandboxChild(
     sample,
     {
@@ -190,11 +210,18 @@ async function recoverOne(
       description: `Arquivo gravado em ${file.path} pela execução de "${sample.title}" no sandbox.`,
     },
     () =>
-      pull(vm, file.path, size, sha256, {
-        what: 'a leitura do arquivo gravado',
-        chunk: 'o arquivo mudou durante a leitura',
-        hash: 'o arquivo mudou durante a leitura',
-      }),
+      pull(
+        vm,
+        file.path,
+        size,
+        sha256,
+        {
+          what: 'a leitura do arquivo gravado',
+          chunk: 'o arquivo mudou durante a leitura',
+          hash: 'o arquivo mudou durante a leitura',
+        },
+        linux ? linuxReadCommand : memReadCommand,
+      ),
   );
   return { size, sha256, childEntryId, error: null };
 }

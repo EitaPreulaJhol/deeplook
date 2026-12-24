@@ -63,3 +63,6 @@ scripts/qemu-template/sysmonconfig.xml
 scripts/qemu-template/stealth-check.exe
 scripts/qemu-template/pafish64.exe
 scripts/qemu-template/al-khaser_x64.exe
+
+# Binarios do monitor de API (apps/api/apimon/build.sh): saem do build da imagem.
+apps/api/apimon/bin/

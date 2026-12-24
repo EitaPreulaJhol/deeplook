@@ -2,7 +2,7 @@ import { Checkbox, Select, SelectItem, TextInput } from '@carbon/react';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 
 import { api } from '../api/client';
-import type { SandboxNetworkMode } from '../api/types';
+import type { SandboxGuestOs, SandboxNetworkMode } from '../api/types';
 import { t } from '../i18n/sandbox';
 import { NETWORK_MODE_HELP, NETWORK_MODE_LABEL } from './sandboxNetworkMode';
 import {
@@ -13,6 +13,8 @@ import {
   saveAutoRun,
   useOpenSandbox,
 } from './sandboxOpen';
+
+type Profile = { id: string; active: boolean; os?: SandboxGuestOs };
 
 /**
  * As opcoes de inicio do ambiente isolado, num dialogo aberto pelo botao "Abrir ambiente isolado"
@@ -34,6 +36,8 @@ export function SandboxLaunchDialog({
   memoryDumpEnabled = false,
   dllExports = null,
   network = null,
+  sampleOs = null,
+  apiMonitorAvailable = false,
 }: {
   entryId: string;
   sampleName: string;
@@ -45,6 +49,10 @@ export function SandboxLaunchDialog({
   memoryDumpEnabled?: boolean;
   /** Funcoes que a DLL exporta; null = a amostra nao e uma DLL. */
   dllExports?: string[] | null;
+  /** O sistema em que a amostra roda: o dialogo parte do template dele. */
+  sampleOs?: SandboxGuestOs | null;
+  /** O monitor de API esta na imagem da API. */
+  apiMonitorAvailable?: boolean;
   /** Modos de rede do runner; com um so, nao ha escolha. */
   network?: { modes: SandboxNetworkMode[]; default: SandboxNetworkMode } | null;
   /** Abre a janela do console ao iniciar (false dentro da propria janela do console). */
@@ -67,7 +75,8 @@ export function SandboxLaunchDialog({
   const [mode, setMode] = useState<SandboxNetworkMode>(network?.default ?? 'isolated');
   const [tlsInspect, setTlsInspect] = useState(true);
   const choosesNetwork = (network?.modes.length ?? 0) > 1;
-  const [profiles, setProfiles] = useState<{ id: string; active: boolean }[]>([]);
+  const [apiMonitor, setApiMonitor] = useState(false);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
   const [profile, setProfile] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const opener = useOpenSandbox(entryId);
@@ -75,17 +84,23 @@ export function SandboxLaunchDialog({
   useEffect(() => {
     let alive = true;
     void api
-      .get<{ default: string; profiles: { id: string; active: boolean }[] }>('/sandbox/profiles')
+      .get<{ default: string; profiles: Profile[] }>('/sandbox/profiles')
       .then((data) => {
         if (!alive) return;
         setProfiles(data.profiles ?? []);
-        setProfile(data.profiles?.find((p) => p.active)?.id ?? data.default);
+        const all = data.profiles ?? [];
+        const active = all.find((p) => p.active);
+        // O ativo, a menos que seja de outro sistema e haja um do da amostra.
+        const fits = (p: Profile | undefined) => !sampleOs || (p?.os ?? 'windows') === sampleOs;
+        setProfile((fits(active) ? active : all.find(fits))?.id ?? active?.id ?? data.default);
       })
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, []);
+  }, [sampleOs]);
+  const os = profiles.find((p) => p.id === profile)?.os ?? 'windows';
+  const windows = os === 'windows';
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -105,11 +120,13 @@ export function SandboxLaunchDialog({
         autoRun,
         minutes,
         capture: captureEnabled ? capture : undefined,
-        memoryDump: memoryDumpEnabled && autoRun ? memoryDump : undefined,
+        memoryDump: memoryDumpEnabled && autoRun && windows ? memoryDump : undefined,
         profile,
         args: autoRun && args.trim() ? args.trim() : undefined,
-        dllExport: autoRun && dllExports && dllExport.trim() ? dllExport.trim() : undefined,
-        interact: autoRun ? interact : undefined,
+        dllExport:
+          autoRun && windows && dllExports && dllExport.trim() ? dllExport.trim() : undefined,
+        interact: autoRun && windows ? interact : undefined,
+        apiMonitor: autoRun && windows && apiMonitor ? true : undefined,
         reboot: autoRun && reboot ? true : undefined,
         network: choosesNetwork ? mode : undefined,
         tlsInspect: choosesNetwork && mode === 'internet' ? tlsInspect : undefined,
@@ -145,7 +162,7 @@ export function SandboxLaunchDialog({
             <Checkbox
               id={`sandbox-autorun-${entryId}`}
               labelText={t('autoRunLabel')}
-              helperText={t('autoRunHelp')}
+              helperText={t(windows ? 'autoRunHelp' : 'autoRunHelpLinux')}
               checked={autoRun}
               disabled={opener.busy}
               onChange={(_, { checked }) => {
@@ -153,7 +170,7 @@ export function SandboxLaunchDialog({
                 saveAutoRun(checked);
               }}
             />
-            {autoRun && dllExports && (
+            {autoRun && windows && dllExports && (
               <>
                 <TextInput
                   id={`sandbox-export-${entryId}`}
@@ -191,17 +208,29 @@ export function SandboxLaunchDialog({
             )}
             {autoRun && (
               <>
-                <Checkbox
-                  id={`sandbox-interact-${entryId}`}
-                  labelText={t('interactLabel')}
-                  helperText={t('interactHelp')}
-                  checked={interact}
-                  disabled={opener.busy}
-                  onChange={(_, { checked }) => setInteract(checked)}
-                />
+                {windows && (
+                  <Checkbox
+                    id={`sandbox-interact-${entryId}`}
+                    labelText={t('interactLabel')}
+                    helperText={t('interactHelp')}
+                    checked={interact}
+                    disabled={opener.busy}
+                    onChange={(_, { checked }) => setInteract(checked)}
+                  />
+                )}
+                {windows && apiMonitorAvailable && (
+                  <Checkbox
+                    id={`sandbox-apimon-${entryId}`}
+                    labelText={t('apiLabel')}
+                    helperText={t('apiLabelHelp')}
+                    checked={apiMonitor}
+                    disabled={opener.busy}
+                    onChange={(_, { checked }) => setApiMonitor(checked)}
+                  />
+                )}
                 <Checkbox
                   id={`sandbox-reboot-${entryId}`}
-                  labelText={t('rebootLabel')}
+                  labelText={t(windows ? 'rebootLabel' : 'rebootLabelLinux')}
                   helperText={t('rebootHelp')}
                   checked={reboot}
                   disabled={opener.busy}
@@ -209,7 +238,7 @@ export function SandboxLaunchDialog({
                 />
               </>
             )}
-            {memoryDumpEnabled && (
+            {memoryDumpEnabled && windows && (
               <Checkbox
                 id={`sandbox-memdump-${entryId}`}
                 labelText={t('memoryDumpLabel')}
@@ -266,7 +295,11 @@ export function SandboxLaunchDialog({
                 onChange={(e) => setProfile(e.target.value)}
               >
                 {profiles.map((p) => (
-                  <SelectItem key={p.id} value={p.id} text={p.id} />
+                  <SelectItem
+                    key={p.id}
+                    value={p.id}
+                    text={p.os === 'linux' ? `${p.id} (Linux)` : p.id}
+                  />
                 ))}
               </Select>
             )}

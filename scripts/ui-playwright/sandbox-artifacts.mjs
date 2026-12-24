@@ -79,6 +79,22 @@ ATTACK.techniques.push(
   { id: 'T1105', name: 'Ingress Tool Transfer', tactics: ['command-and-control'] },
   { id: 'T1547.001', name: 'Registry Run Keys / Startup Folder', tactics: ['persistence'] },
 );
+const apiCall = (id, category, api, args, extra = {}) => ({
+  id, category, api, args, time: new Date(Date.UTC(2026, 10, 13, 12, 0, 4)).toISOString(), pid: 4410, image: 'D:\\fatura.exe', result: '0', fromMemory: false, count: 1, ...extra,
+});
+state.sandboxApiCalls = {
+  'sb-e1': {
+    enabled: true,
+    counts: { crypto: 1, mutex: 1, input: 1 },
+    fromMemory: 1,
+    mutexes: ['Global\\DaMemoria'],
+    calls: [
+      apiCall('c1', 'crypto', 'BCryptEncrypt', [{ size: 32, text: 'senha=<b>x</b>' }]),
+      apiCall('c2', 'mutex', 'CreateMutexA', ['Global\\DaMemoria'], { fromMemory: true }),
+      apiCall('c3', 'input', 'GetAsyncKeyState', [13], { count: 1700 }),
+    ],
+  },
+};
 state.sandboxScripts = {
   'sb-e1': {
     enabled: true,
@@ -241,9 +257,18 @@ expect('assembly .NET: a amostra filha', (await lines.nth(1).locator('a[href="/e
 await scripts.screenshot({ path: `${OUT}/sandbox-scripts.png` });
 await scripts.locator('button', { hasText: 'Mostrar também os do Windows (1)' }).click();
 expect('os do Windows, a pedido', (await lines.count()) === 3);
+const apiBlock = block.locator('details.dl-api-calls');
+const apiRows = apiBlock.locator('tbody tr');
+const firstCall = (await apiRows.nth(0).innerText()).replace(/\s+/g, ' ');
+expect('chamadas de API: o texto antes de cifrar, sem virar HTML', firstCall.includes('BCryptEncrypt') && firstCall.includes('"senha=<b>x</b>" (32 bytes)') && (await apiRows.locator('b').count()) === 0, firstCall);
+expect('mutex em destaque e contagem', (await apiBlock.innerText()).includes('Global\\DaMemoria') && (await apiRows.nth(2).innerText()).includes('1.700'));
+await apiBlock.screenshot({ path: `${OUT}/sandbox-api.png` });
+await apiBlock.locator('button', { hasText: 'da memória (1)' }).click();
+await page.waitForFunction(() => document.querySelectorAll('.dl-api-calls tbody tr').length === 1);
+expect('filtro do código em memória', (await apiRows.first().innerText()).includes('CreateMutexA'));
 const clicks = block.locator('table[aria-label="Cliques do usuário simulado"]');
-expect('cliques do usuário simulado e o reinício', (await clicks.innerText()).includes('Avançar') && (await block.innerText()).includes('Windows reiniciado às'));
-const traffic = block.locator('details.dl-traffic:not(.dl-scripts)').first();
+expect('cliques do usuário simulado e o reinício', (await clicks.innerText()).includes('Avançar') && (await block.innerText()).includes('VM reiniciada às'));
+const traffic = block.locator('details.dl-traffic:not(.dl-scripts):not(.dl-api-calls)').first();
 const talks = traffic.locator('.dl-traffic__list > li');
 expect('conversas: o modo e as três linhas', (await traffic.innerText()).includes('Internet simulada') && (await talks.count()) === 3);
 await talks.nth(1).locator('summary').click();
@@ -295,7 +320,7 @@ expect(
     (await timeline.locator('.dl-timeline__marker a').getAttribute('href')) === '/api/sandbox/sb-e1/artifacts/s2',
   tl.join(' || '),
 );
-await timeline.getByLabel('Tudo (com o ruído do Windows)').check();
+await timeline.getByLabel('Tudo (com o ruído do sistema)').check();
 await page.waitForFunction(() => document.querySelectorAll('details.dl-timeline .dl-timeline__list > li').length === 12);
 tl = await tlRows();
 const noiseRow = tl.find((r) => r.includes('svchost.exe -k netsvcs')) ?? '';

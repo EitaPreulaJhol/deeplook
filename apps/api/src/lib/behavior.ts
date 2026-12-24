@@ -1,3 +1,4 @@
+import type { ApiArg } from './api-monitor';
 import { normalizeTechniques } from './attack';
 import { hostIndicator } from './ioc-normalize';
 import { eventOwners, type NetworkEvent, networkEvents } from './network-events';
@@ -138,7 +139,7 @@ export const BEHAVIOR_RULES: Rule[] = [
     level: 'high',
     techniques: ['T1486'],
     match: file(
-      /\\[^\\]*(decrypt|restore[-_ ]?(my|your)?[-_ ]?files|recover[-_ ]?(my|your)?[-_ ]?files|ransom|how[-_ ]to[-_ ](back|restore|recover)|your[-_ ]files)[^\\]*\.(txt|html?|hta|rtf)$/i,
+      /[\\/][^\\/]*(decrypt|restore[-_ ]?(my|your)?[-_ ]?files|recover[-_ ]?(my|your)?[-_ ]?files|ransom|how[-_ ]to[-_ ](back|restore|recover)|your[-_ ]files)[^\\]*\.(txt|html?|hta|rtf)$/i,
     ),
   },
   {
@@ -473,6 +474,113 @@ export const BEHAVIOR_RULES: Rule[] = [
         : null;
     },
   },
+  // ---- Linux (lib/sandbox-linux.ts)
+  {
+    id: 'linuxCron',
+    level: 'high',
+    techniques: ['T1053.003'],
+    match: any(file(/^\/(?:etc|var\/spool)\/cron/), cmd(/\bcrontab\b(?!\s+-l)/)),
+  },
+  {
+    id: 'linuxService',
+    level: 'high',
+    techniques: ['T1543.002'],
+    match: any(
+      file(
+        /^\/(?:etc|lib|usr\/lib)\/systemd\/.*\.(?:service|timer)$|^\/etc\/(?:init\.d\/|rc\.local)/,
+      ),
+      cmd(/\bsystemctl\s+(?:--now\s+)?enable\b|\bupdate-rc\.d\b|\bchkconfig\b.*\bon\b/),
+    ),
+  },
+  {
+    id: 'linuxShellStartup',
+    level: 'high',
+    techniques: ['T1546.004'],
+    match: file(/\/\.(?:bashrc|bash_profile|profile|zshrc)$|^\/etc\/(?:profile|bash\.bashrc)/),
+  },
+  {
+    id: 'sshKeys',
+    level: 'high',
+    techniques: ['T1098.004'],
+    match: any(file(/\/\.ssh\/authorized_keys/), cmd(/authorized_keys/)),
+  },
+  {
+    id: 'ldPreload',
+    level: 'high',
+    techniques: ['T1574.006'],
+    match: any(file(/^\/etc\/ld\.so\.preload$/), cmd(/\/etc\/ld\.so\.preload/)),
+  },
+  {
+    id: 'kernelModule',
+    level: 'high',
+    techniques: ['T1547.006'],
+    match: any(file(/^\/.*\.ko$/), cmd(/(?:^|[\s/])(?:insmod|modprobe)\s+\S/)),
+  },
+  {
+    id: 'reverseShell',
+    level: 'high',
+    techniques: ['T1059.004'],
+    match: cmd(/\/dev\/(?:tcp|udp)\/|\b(?:nc|ncat|netcat)\b.*\s-\w*[ec]\s|\bsh\s+-i\b|pty\.spawn/),
+  },
+  {
+    id: 'linuxDownload',
+    level: 'high',
+    techniques: ['T1105'],
+    match: cmd(/(?:^|[\s/])(?:curl|wget|tftp|ftpget)\s.*(?:https?|t?ftp):\/\/|(?:^|[\s/])tftp\s+-/),
+  },
+  {
+    id: 'linuxPasswords',
+    level: 'high',
+    techniques: ['T1003.008'],
+    match: cmd(/\/etc\/(?:shadow|gshadow)\b/),
+  },
+  {
+    id: 'linuxDefenses',
+    level: 'high',
+    techniques: ['T1686'],
+    match: cmd(
+      /\bip6?tables\b.*(?:\s-F\b|--flush|ACCEPT)|\bufw\s+disable|\bsetenforce\s+0|\bsystemctl\s+(?:stop|disable)\s+\S*(?:firewalld|apparmor|auditd|ufw)/,
+    ),
+  },
+  {
+    id: 'linuxHistory',
+    level: 'high',
+    techniques: ['T1070.003'],
+    match: any(
+      cmd(/\bhistory\s+-c\b|HISTFILE|\.(?:bash|zsh)_history/),
+      (e) =>
+        e.eventId === 23 && /_history$/.test(e.data.TargetFilename ?? '') && e.data.TargetFilename,
+    ),
+  },
+  {
+    id: 'linuxImmutable',
+    level: 'medium',
+    techniques: ['T1222.002'],
+    match: cmd(/\bchattr\s+[-+]\w*i/),
+  },
+  {
+    // Mineradores e botnets derrubam os concorrentes: um kill so nao diz nada.
+    id: 'linuxKills',
+    level: 'medium',
+    techniques: ['T1489'],
+    min: 3,
+    match: cmd(/(?:^|[\s/])(?:pkill|killall|kill\s+-9)\s+\S/),
+  },
+  {
+    id: 'linuxHidden',
+    level: 'medium',
+    techniques: ['T1564.001'],
+    match: file(/^\/(?:tmp|var\/tmp|dev\/shm|usr|etc|opt)\/(?:.*\/)?\.[^/.][^/]*$/),
+  },
+  {
+    id: 'linuxRecon',
+    level: 'low',
+    techniques: ['T1082'],
+    min: 3,
+    match: cmd(
+      /^\S*(?:uname|lscpu|nproc|lsb_release|whoami|id|last|w|df|free|ifconfig|ip|hostname)(?:\s+-?\w*){0,2}$|\/proc\/(?:cpuinfo|meminfo|version)|\/etc\/(?:os-release|issue|passwd)/,
+    ),
+  },
   {
     id: 'contactsInternet',
     level: 'low',
@@ -543,7 +651,8 @@ export async function sessionBehaviors(sessionId: string, tree: SampleTree): Pro
     await networkOwners(sessionId, tree),
   );
   const scripts = scriptBehaviors(await scriptViews(sessionId, tree));
-  if (!tree.size) return network;
+  const calls = callBehaviors(await sessionCalls(sessionId), await sysmonOffset(sessionId));
+  if (!tree.size) return byLevel([...network, ...calls]);
   const [rows, offsetMs] = await Promise.all([
     prisma.sandboxSysmonEvent.findMany({
       where: { sessionId, eventId: { in: EVENT_IDS }, ...tree.where() },
@@ -559,6 +668,7 @@ export async function sessionBehaviors(sessionId: string, tree: SampleTree): Pro
     ),
     ...network,
     ...scripts,
+    ...calls,
   ]);
 }
 
@@ -603,6 +713,143 @@ export function scriptBehaviors(scripts: ScriptView[]): Behavior[] {
     ];
   });
 }
+
+interface CallRule {
+  id: string;
+  level: BehaviorLevel;
+  techniques: string[];
+  match: (c: StoredCall) => string | null | undefined | false;
+}
+export interface StoredCall {
+  api: string;
+  args: ApiArg[];
+  pid: number;
+  image: string | null;
+  fromMemory: boolean;
+  count: number;
+  time: Date;
+}
+const words = (c: StoredCall) => c.args.filter((a) => typeof a === 'string').join(' ');
+const opens = (re: RegExp) => (c: StoredCall) =>
+  /^(?:CreateFile|CopyFile|FindFirstFile|GetFileAttributes)/.test(c.api) &&
+  re.test(words(c)) &&
+  words(c);
+
+/** Sobre as chamadas de API da amostra (lib/api-monitor.ts): o que o Sysmon nao registra. */
+export const CALL_RULES: CallRule[] = [
+  {
+    id: 'readsBrowser',
+    level: 'high',
+    techniques: ['T1555.003'],
+    match: (c) =>
+      opens(
+        /\\(?:Login Data|Web Data|Cookies|Local State|logins\.json|key4\.db|cookies\.sqlite)\b/i,
+      )(c),
+  },
+  {
+    id: 'readsWallet',
+    level: 'high',
+    techniques: ['T1555'],
+    match: opens(
+      /wallet\.dat|\\(?:Exodus|Electrum|Ethereum|Atomic|Coinomi|MetaMask|Ledger Live)\\|nkbihfbeogaeaoehlefnkodbefgpgknn/i,
+    ),
+  },
+  {
+    id: 'unprotectsData',
+    level: 'high',
+    techniques: ['T1555.004'],
+    match: (c) => c.api === 'CryptUnprotectData' && c.api,
+  },
+  {
+    // WH_KEYBOARD (2) e WH_KEYBOARD_LL (13), ou a consulta tecla a tecla, em laco.
+    id: 'keylogger',
+    level: 'high',
+    techniques: ['T1056.001'],
+    match: (c) =>
+      ((/^SetWindowsHookEx/.test(c.api) && (c.args[0] === 2 || c.args[0] === 13)) ||
+        (c.api === 'GetAsyncKeyState' && c.count > 100)) &&
+      `${c.api} (${c.count})`,
+  },
+  {
+    id: 'clipboard',
+    level: 'medium',
+    techniques: ['T1115'],
+    match: (c) => /ClipboardData$/.test(c.api) && c.api,
+  },
+  {
+    id: 'screenshot',
+    level: 'medium',
+    techniques: ['T1113'],
+    match: (c) =>
+      c.api === 'BitBlt' &&
+      Number(c.args[0]) >= 640 &&
+      Number(c.args[1]) >= 480 &&
+      `${c.args[0]}x${c.args[1]}`,
+  },
+  {
+    id: 'checksVm',
+    level: 'medium',
+    techniques: ['T1497.001'],
+    match: (c) =>
+      c.api === 'GetSystemFirmwareTable'
+        ? c.api
+        : /vbox|virtualbox|vmware|vmtools|qemu|xen(?:vbd|bus)|parallels|sbiedll|wine_get|sandboxie/i.test(
+            words(c),
+          ) && `${c.api}: ${words(c)}`,
+  },
+  {
+    id: 'checksDebugger',
+    level: 'low',
+    techniques: ['T1622'],
+    match: (c) =>
+      /^(?:IsDebuggerPresent|CheckRemoteDebuggerPresent|NtQueryInformationProcess)$/.test(c.api) &&
+      c.api,
+  },
+  {
+    id: 'checksLanguage',
+    level: 'medium',
+    techniques: ['T1614.001'],
+    match: (c) =>
+      /^(?:GetKeyboardLayoutList|GetUserDefaultUILanguage|GetSystemDefaultLangID)$/.test(c.api) &&
+      c.api,
+  },
+  {
+    id: 'memoryCode',
+    level: 'high',
+    techniques: ['T1620'],
+    match: (c) => c.fromMemory && `${c.api} ${words(c)}`.trim(),
+  },
+];
+
+export function callBehaviors(calls: StoredCall[], offsetMs = 0): Behavior[] {
+  return CALL_RULES.flatMap((rule) => {
+    const texts = new Map<string, StoredCall>();
+    for (const c of calls) {
+      const text = rule.match(c);
+      if (text && !texts.has(text)) texts.set(text, c);
+    }
+    if (!texts.size) return [];
+    return [
+      {
+        id: rule.id,
+        level: rule.level,
+        techniques: rule.techniques,
+        count: texts.size,
+        evidence: [...texts].slice(0, EVIDENCE_MAX).map(([text, c]) => ({
+          time: apiTime(c.time, offsetMs),
+          image: c.image,
+          pid: c.pid,
+          text: text.slice(0, TEXT_MAX),
+        })),
+      },
+    ];
+  });
+}
+
+const sessionCalls = async (sessionId: string): Promise<StoredCall[]> =>
+  (await prisma.sandboxApiCall.findMany({ where: { sessionId }, orderBy: { time: 'asc' } })).map(
+    (c) => ({ ...c, args: c.args as ApiArg[] }),
+  );
 
 interface NetworkRule {
   id: string;

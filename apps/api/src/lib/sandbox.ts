@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -12,6 +12,7 @@ import { GetObjectCommand } from '@aws-sdk/client-s3';
 
 import { env } from '../env';
 import type { Entry, Prisma, SandboxSession } from '../generated/prisma/client';
+import { MONITOR_FILES, monitorAvailable, monitorPath } from './api-monitor';
 import { recordEvent } from './events';
 import { log, reason } from './log';
 import { reconcileCaptures, startCapture, stopCapture } from './network-capture';
@@ -20,7 +21,15 @@ import { prisma } from './prisma';
 import { s3 } from './s3';
 import { collectArtifacts, startArtifactCollector } from './sandbox-artifacts';
 import { startAuto } from './sandbox-auto';
-import { control, controlNode, SandboxControlError, uploadIso, waitTask } from './sandbox-control';
+import {
+  control,
+  controlNode,
+  runnerProfiles,
+  SandboxControlError,
+  uploadIso,
+  waitTask,
+} from './sandbox-control';
+import { type GuestOs, sampleOs } from './sandbox-linux';
 import { type NetworkMode, networkOptions, startNetwork } from './sandbox-network';
 import { startReboot } from './sandbox-reboot';
 import { startWatch } from './sandbox-watch';
@@ -175,6 +184,42 @@ export async function countActive(): Promise<{
 export type CreateSessionResult =
   { ok: true; session: SandboxSession } | { ok: false; code: number; error: string };
 
+/** O sistema em que a amostra roda (lib/sandbox-linux.ts). */
+export function entryOs(entry: Pick<Entry, 'originalFilename' | 'staticInfo'>): GuestOs {
+  const info = entry.staticInfo as {
+    detectedType?: { id: string } | null;
+    script?: { language?: string } | null;
+  } | null;
+  return sampleOs(entry.originalFilename, info?.detectedType?.id, info?.script?.language);
+}
+
+/** O perfil pedido, ou o primeiro template do sistema da amostra. */
+async function targetProfile(
+  entry: Entry,
+  chosen: string | undefined,
+): Promise<{ ok: true; profile: string; os: GuestOs } | { ok: false; error: string }> {
+  const os = entryOs(entry);
+  // Um runner que nao lista os perfis (antigo, ou fora do ar) so tem o ativo, de Windows.
+  const profiles = await runnerProfiles().catch(() => []);
+  if (chosen) {
+    return {
+      ok: true,
+      profile: chosen,
+      os: profiles.find((p) => p.id === chosen)?.os ?? 'windows',
+    };
+  }
+  const active = profiles.find((p) => p.active) ?? { id: env.QEMU_PROFILE, os: 'windows' as const };
+  if (active.os === os) return { ok: true, profile: active.id, os };
+  const other = profiles.find((p) => p.os === os);
+  if (other) return { ok: true, profile: other.id, os };
+  return os === 'linux'
+    ? {
+        ok: false,
+        error: 'Esta amostra é de Linux, e o runner não tem um template Linux (docs/sandbox).',
+      }
+    : { ok: false, error: 'O runner não tem um template Windows.' };
+}
+
 /** Cria a sessao de sandbox e dispara o provisionamento em background. */
 export async function createSession(
   entry: Entry,
@@ -190,8 +235,9 @@ export async function createSession(
     tlsInspect = true,
     interact = false,
     reboot = false,
+    apiMonitor = false,
     auto = false,
-    profile = env.QEMU_PROFILE,
+    profile: chosen,
   }: {
     autoRun?: boolean;
     /** Duracao pedida no dialogo de inicio, ate o SANDBOX_TTL_MINUTES (o painel estende). */
@@ -210,6 +256,8 @@ export async function createSession(
     /** Usuario simulado e reinicio do Windows, na execucao automatica. */
     interact?: boolean;
     reboot?: boolean;
+    /** Monitor de API na amostra (so Windows). */
+    apiMonitor?: boolean;
     /** Aberto pela fila do envio: fora do limite por pessoa. */
     auto?: boolean;
     /** Perfil de hardware/template do clone (templates/<id>). */
@@ -249,6 +297,12 @@ export async function createSession(
     };
   }
 
+  // O template: o que o analista escolheu ou o do sistema em que a amostra roda.
+  const target = await targetProfile(entry, chosen);
+  if (!target.ok) return { ok: false, code: 409, error: target.error };
+  const { profile, os } = target;
+  const windows = os === 'windows';
+
   const available = await networkOptions();
   const mode = network ?? available.default;
   if (!available.modes.includes(mode)) {
@@ -261,6 +315,7 @@ export async function createSession(
       analystId,
       node: controlNode(),
       profile,
+      os,
       name: vmName(entry),
       status: 'REQUESTED',
       network: mode,
@@ -269,9 +324,17 @@ export async function createSession(
       expiresAt: new Date(Date.now() + Math.min(minutes, env.SANDBOX_TTL_MINUTES) * 60_000),
       ...(autoRun ? { autoRun: 'PENDING' as const } : {}),
       ...(capture ? {} : { captureOff: true }),
-      ...(autoRun && memoryDump && env.SANDBOX_MEMDUMP_MAX_MB > 0 ? { memoryDump: true } : {}),
+      ...(autoRun && memoryDump && windows && env.SANDBOX_MEMDUMP_MAX_MB > 0
+        ? { memoryDump: true }
+        : {}),
       ...(autoRun
-        ? { autoRunArgs: args || null, autoRunExport: dllExport || null, interact, reboot }
+        ? {
+            autoRunArgs: args || null,
+            autoRunExport: (windows && dllExport) || null,
+            interact: interact && windows,
+            apiMonitor: apiMonitor && windows && monitorAvailable(),
+            reboot,
+          }
         : {}),
       ...(auto ? { auto: true } : {}),
     },
@@ -343,7 +406,10 @@ async function runGenisoimage(payloadDir: string, outFile: string): Promise<void
  * amostra. Sem SHA-256, sem LEIA-ME e com label generico: o guest nao deve
  * encontrar nenhuma pista do laboratorio na midia.
  */
-async function buildSampleIso(entry: Entry): Promise<{ path: string; size: number; dir: string }> {
+async function buildSampleIso(
+  entry: Entry,
+  monitor: boolean,
+): Promise<{ path: string; size: number; dir: string }> {
   const dir = await mkdtemp(join(tmpdir(), 'deeplook-iso-'));
   const payloadDir = join(dir, 'payload');
   await mkdir(payloadDir, { recursive: true });
@@ -358,6 +424,11 @@ async function buildSampleIso(entry: Entry): Promise<{ path: string; size: numbe
     }),
   );
   await pipeline(obj.Body as NodeJS.ReadableStream, createWriteStream(samplePath));
+
+  // O monitor de API vai no mesmo CD, que o lancador ejeta antes de abrir a amostra.
+  if (monitor) {
+    for (const file of MONITOR_FILES) await copyFile(monitorPath(file), join(payloadDir, file));
+  }
 
   const isoPath = join(dir, 'sample.iso');
   await runGenisoimage(payloadDir, isoPath);
@@ -418,7 +489,7 @@ export async function provision(sessionId: string): Promise<void> {
 
     // 1. Gera a ISO com a amostra dentro.
     await setPhase(sessionId, 'gerando-iso');
-    const iso = await buildSampleIso(entry);
+    const iso = await buildSampleIso(entry, session.apiMonitor);
     tempDir = iso.dir;
 
     // 2. Sobe a ISO para o storage do runner.

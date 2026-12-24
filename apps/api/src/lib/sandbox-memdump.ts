@@ -262,6 +262,7 @@ export async function pull(
     chunk: 'pedaço do dump com tamanho errado',
     hash: 'o dump chegou diferente do que a VM gravou (SHA-256)',
   },
+  read = memReadCommand,
 ): Promise<Buffer> {
   const parts: Buffer[] = [];
   for (let offset = 0; offset < size; offset += CHUNK_BYTES) {
@@ -269,7 +270,7 @@ export async function pull(
     const out = await guestRun(
       session.node,
       session.vmid,
-      memReadCommand(path, offset, length),
+      read(path, offset, length),
       errors.what,
       { waitMs: memdumpTiming.chunkWaitMs },
     );
@@ -306,10 +307,12 @@ export async function captureMemory(
         node: true,
         vmid: true,
         status: true,
+        os: true,
         entryId: true,
         entry: { select: { originalFilename: true } },
       },
     });
+    if (session?.os === 'linux') return { started: 0, reason: 'linux' };
     if (!session?.vmid || session.status !== 'RUNNING') return { started: 0, reason: 'stopped' };
     const vm = { id: session.id, node: session.node, vmid: session.vmid };
     let list: Awaited<ReturnType<typeof targets>>;

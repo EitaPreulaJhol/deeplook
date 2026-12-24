@@ -8,6 +8,7 @@ import {
   BEHAVIOR_RULES,
   type BehaviorEvent,
   behaviorsOf,
+  CALL_RULES,
   NETWORK_RULES,
   SCRIPT_RULES,
 } from '../../src/lib/behavior';
@@ -33,7 +34,7 @@ const ids = (...events: BehaviorEvent[]) => behaviorsOf(events).map((b) => b.id)
 
 test('toda técnica existe no ATT&CK embutido e todo comportamento tem frase no dicionário', () => {
   const dictionary = readFileSync(`${__dirname}/../../../web/src/i18n/behavior.ts`, 'utf8');
-  const rules = [...BEHAVIOR_RULES, ...NETWORK_RULES, ...SCRIPT_RULES];
+  const rules = [...BEHAVIOR_RULES, ...NETWORK_RULES, ...SCRIPT_RULES, ...CALL_RULES];
   for (const rule of rules) {
     for (const id of rule.techniques) assert.ok(findTechnique(id), `${rule.id}: ${id}`);
     assert.match(dictionary, new RegExp(`^  ${rule.id}: \\[`, 'm'), rule.id);
@@ -41,6 +42,7 @@ test('toda técnica existe no ATT&CK embutido e todo comportamento tem frase no 
   assert.equal(new Set(rules.map((r) => r.id)).size, rules.length);
 });
 
+const LINUX = /^(?:linux|sshKeys$|ldPreload$|kernelModule$|reverseShell$)/;
 const POSITIVE: [string, BehaviorEvent[]][] = [
   ['deleteBackups', [run('vssadmin.exe Delete Shadows /All /Quiet')]],
   ['deleteBackups', [run('wmic shadowcopy delete')]],
@@ -118,7 +120,8 @@ test('cada comportamento é reconhecido', () => {
   for (const [id, events] of POSITIVE) assert.ok(ids(...events).includes(id), id);
   const covered = new Set(POSITIVE.map(([id]) => id));
   assert.deepEqual(
-    BEHAVIOR_RULES.map((r) => r.id).filter((id) => !covered.has(id)),
+    // As do Linux tem o proprio teste (sandbox-linux.test.ts).
+    BEHAVIOR_RULES.map((r) => r.id).filter((id) => !covered.has(id) && !LINUX.test(id)),
     [],
   );
 });

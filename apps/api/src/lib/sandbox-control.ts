@@ -5,6 +5,7 @@ import { Readable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { env, sandboxMock } from '../env';
+import type { GuestOs } from './sandbox-linux';
 import { controlMock, mockNetwork, mockScreenshot, mockUploadIso } from './sandbox-mock';
 
 export class SandboxControlError extends Error {
@@ -51,8 +52,16 @@ export function controlNode(): string {
 }
 
 /** Perfis instalados no runner (diretorios templates/<id>/ com disco e NVRAM). */
-export async function runnerProfiles(): Promise<{ id: string; active: boolean }[]> {
-  if (sandboxMock) return [{ id: env.QEMU_PROFILE, active: true }];
+export interface RunnerProfile {
+  id: string;
+  active: boolean;
+  os: GuestOs;
+}
+
+export async function runnerProfiles(): Promise<RunnerProfile[]> {
+  if (sandboxMock) {
+    return [{ id: env.QEMU_PROFILE, active: true, os: 'windows' }, ...mockNetwork.profiles];
+  }
   const res = await fetch(`${apiBase()}/runner/profiles`, {
     headers: { authorization: `Bearer ${env.QEMU_RUNNER_TOKEN}` },
     signal: AbortSignal.timeout(15_000),
@@ -60,14 +69,16 @@ export async function runnerProfiles(): Promise<{ id: string; active: boolean }[
   if (!res.ok) {
     throw new SandboxControlError(`o runner respondeu HTTP ${res.status} ao listar os perfis.`);
   }
-  const json = (await res.json()) as {
-    data?: { profiles?: { id?: string; active?: boolean }[] };
-    profiles?: { id?: string; active?: boolean }[];
-  };
+  type Raw = { id?: string; active?: boolean; os?: string };
+  const json = (await res.json()) as { data?: { profiles?: Raw[] }; profiles?: Raw[] };
   const list = json.data?.profiles ?? json.profiles ?? [];
   return list
-    .filter((p): p is { id: string; active?: boolean } => Boolean(p.id))
-    .map((p) => ({ id: p.id, active: p.active === true }));
+    .filter((p): p is Raw & { id: string } => Boolean(p.id))
+    .map((p) => ({
+      id: p.id,
+      active: p.active === true,
+      os: p.os === 'linux' ? ('linux' as const) : ('windows' as const),
+    }));
 }
 
 /** GET nos endpoints internos do runner (fora da API de controle), autenticado por token. */
@@ -277,6 +288,11 @@ function httpRequest(
     const isHttps = base.protocol === 'https:';
     const lib = isHttps ? https : http;
 
+    // Num DELETE, o Node nao declara o corpo sozinho, e o runner o leria como outra requisicao (400).
+    const sent =
+      typeof body === 'string'
+        ? { ...headers, 'Content-Length': String(Buffer.byteLength(body)) }
+        : headers;
     const req = lib.request(
       {
         protocol: base.protocol,
@@ -284,7 +300,7 @@ function httpRequest(
         port: base.port || (isHttps ? 443 : 80),
         path,
         method,
-        headers,
+        headers: sent,
         rejectUnauthorized: verifyControlTls(),
         timeout: timeoutMs,
       } as https.RequestOptions,

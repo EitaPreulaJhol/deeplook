@@ -187,6 +187,15 @@ profiles use QEMU's `Haswell` CPU model with the CPUID brand patched to Core i7-
 identities are catalog entries until built; like the other pre-existing templates, older templates
 need a rebuild (or refreshed `profile.json`) to use the per-profile runtime metadata.
 
+### 3.0.1 Linux template
+
+`./scripts/sandbox-linux.sh` builds and installs `data/qemu/templates/linux-ubuntu` (`disk.qcow2`,
+`OVMF_VARS.fd` and a `profile.json` with `"os": "linux"`), without ISOs. It needs KVM and access to
+`cloud-images.ubuntu.com`, `archive.ubuntu.com`, `security.ubuntu.com` and `packages.microsoft.com`.
+`QEMU_PROFILE` remains the Windows one: DeepLook uses this template for Linux samples. To make your own, put a
+`disk.qcow2` in another folder of `data/qemu/templates/`, with `qemu-guest-agent`, Sysmon for Linux, `auditd`
+and Python 3 (see `scripts/qemu-template/setup-linux.sh`).
+
 ### 3.1 Unattended builder
 
 `scripts/qemu-template/build-windows.sh` builds it on a Linux host with QEMU, OVMF and

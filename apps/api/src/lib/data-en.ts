@@ -1123,7 +1123,14 @@ export const DATA_EN: readonly (readonly [pt: string, en: string])[] = [
     'o agente da VM não respondeu a tempo; a amostra não foi executada',
     'the VM agent did not answer in time; the sample was not run',
   ],
-  ['a execução automática é só para VMs Windows', 'automatic run is only for Windows VMs'],
+  [
+    'o Linux não conseguiu abrir a amostra (arquitetura sem suporte ou interpretador ausente)',
+    'Linux could not open the sample (unsupported architecture or missing interpreter)',
+  ],
+  ['o systemd não abriu a amostra (código {0})', 'systemd did not open the sample (code {0})'],
+  // Chamadas de API (api-monitor.ts)
+  ['a leitura das chamadas de API', 'reading the API calls'],
+  ['chamadas de API', 'API calls'],
   ['a amostra não foi encontrada no CD da VM', 'the sample was not found on the VM CD'],
   [
     'a tarefa que abre a amostra terminou com o código {0}',

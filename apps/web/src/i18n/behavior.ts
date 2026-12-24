@@ -102,6 +102,64 @@ export const messages = {
   cryptoMiner: ['Minera criptomoeda', 'Mines cryptocurrency'],
   oddPort: ['Conecta numa porta incomum', 'Connects to an unusual port'],
   contactsInternet: ['Conecta num endereço da internet', 'Connects to an internet address'],
+  readsBrowser: [
+    'Lê as senhas e os cookies do navegador',
+    "Reads the browser's passwords and cookies",
+  ],
+  readsWallet: ['Procura carteiras de criptomoeda', 'Looks for cryptocurrency wallets'],
+  unprotectsData: ['Decifra senhas guardadas pelo Windows', 'Decrypts passwords stored by Windows'],
+  keylogger: ['Registra o que é digitado', 'Records what is typed'],
+  clipboard: ['Lê ou troca a área de transferência', 'Reads or replaces the clipboard'],
+  screenshot: ['Captura a tela', 'Captures the screen'],
+  checksVm: ['Procura sinais de máquina virtual', 'Looks for signs of a virtual machine'],
+  checksDebugger: ['Verifica se está sendo depurado', 'Checks whether it is being debugged'],
+  checksLanguage: [
+    'Verifica o idioma do computador, talvez para poupar um país',
+    "Checks the computer's language, maybe to spare a country",
+  ],
+  memoryCode: ['Executa código que só existe na memória', 'Runs code that exists only in memory'],
+  linuxCron: ['Agenda a própria execução no cron', 'Schedules its own run in cron'],
+  linuxService: [
+    'Cria um serviço que inicia com o Linux',
+    'Creates a service that starts with Linux',
+  ],
+  linuxShellStartup: [
+    'Roda a cada vez que alguém abre um terminal',
+    'Runs every time someone opens a terminal',
+  ],
+  sshKeys: [
+    'Mexe nas chaves SSH, para entrar sem senha',
+    'Touches the SSH keys, to log in without a password',
+  ],
+  ldPreload: [
+    'Injeta uma biblioteca em todos os programas (ld.so.preload)',
+    'Injects a library into every program (ld.so.preload)',
+  ],
+  kernelModule: ['Carrega um módulo no kernel do Linux', 'Loads a module into the Linux kernel'],
+  reverseShell: [
+    'Abre um terminal remoto para o atacante',
+    'Opens a remote shell for the attacker',
+  ],
+  linuxDownload: [
+    'Baixa arquivos com curl, wget ou tftp',
+    'Downloads files with curl, wget or tftp',
+  ],
+  linuxPasswords: [
+    'Lê as senhas do Linux (/etc/shadow)',
+    'Reads the Linux passwords (/etc/shadow)',
+  ],
+  linuxDefenses: [
+    'Desliga o firewall ou outra proteção do Linux',
+    'Turns off the firewall or another Linux protection',
+  ],
+  linuxHistory: ['Apaga o histórico de comandos', 'Erases the command history'],
+  linuxImmutable: [
+    'Trava arquivos contra alteração (chattr)',
+    'Locks files against changes (chattr)',
+  ],
+  linuxKills: ['Derruba vários outros processos', 'Kills several other processes'],
+  linuxHidden: ['Grava arquivos ocultos', 'Writes hidden files'],
+  linuxRecon: ['Levanta informações do servidor', 'Gathers information about the server'],
   scriptEvades: [
     'Tenta escapar do antivírus dentro de um script',
     'Tries to evade the antivirus from inside a script',

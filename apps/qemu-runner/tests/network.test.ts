@@ -141,6 +141,29 @@ test('simulada: o gateway sobe antes, os registros saem pela API e tudo cai com 
   assert.equal(existsSync(net), false);
 });
 
+test('perfis: o sistema de cada template, e o disco de cada um', async () => {
+  for (const [id, disk, meta] of [
+    ['linux-ubuntu', 'disk.qcow2', '{"os":"linux","memoryMb":2048}'],
+    ['dell', 'windows.qcow2', '{}'],
+    ['incompleto', 'outro.txt', '{}'],
+  ]) {
+    mkdirSync(join(dir, 'templates', id));
+    writeFileSync(join(dir, 'templates', id, disk), 'disco');
+    writeFileSync(join(dir, 'templates', id, 'profile.json'), meta);
+    if (id === 'dell') writeFileSync(join(dir, 'templates', id, 'OVMF_VARS.fd'), 'vars');
+  }
+  assert.deepEqual(await runner.profiles(), [
+    { id: 'dell', active: false, os: 'windows' },
+    { id: 'linux-ubuntu', active: false, os: 'linux' },
+  ]);
+  await runner.clone(2004, 'vm', false, 'linux-ubuntu');
+  await runner.start(2004);
+  // O relogio de um Linux e em UTC; o do Windows, na hora local.
+  assert.match(args(), /-rtc base=utc,/);
+  assert.match(args(), /-m 2048 /);
+  await runner.destroy(2004);
+});
+
 test('modo desconhecido é recusado, e sem o gateway a VM não liga', async () => {
   await runner.clone(2003, 'vm');
   await assert.rejects(runner.configPut(2003, { network: 'ponte' }), /modo de rede indisponivel/);

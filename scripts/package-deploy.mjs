@@ -65,6 +65,7 @@ export const INCLUDE = [
   'scripts/ws-console-check.mjs',
   'scripts/sandbox-real-check.mjs',
   'scripts/sandbox-bootstrap.sh',
+  'scripts/sandbox-linux.sh',
   'scripts/qemu-template',
   // Papeis de parede da VM (wallpaper/) e material de referencia do template Windows.
   'scripts/template-windows',
@@ -72,6 +73,7 @@ export const INCLUDE = [
 
 /** O que sai de dentro do INCLUDE: so serve para desenvolver e testar. */
 export const EXCLUDE = [
+  'apps/api/apimon/test',
   'apps/api/tests', // o .dockerignore da API ja deixa fora do build
   'apps/netcap/tests', // idem, netcap
   'apps/*/eslint.config.mjs',

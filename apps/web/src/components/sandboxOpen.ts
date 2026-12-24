@@ -70,6 +70,8 @@ export interface LaunchOptions {
   /** Usuario simulado e reinicio do Windows, na execucao automatica. */
   interact?: boolean;
   reboot?: boolean;
+  /** Monitor de API na amostra (so Windows). */
+  apiMonitor?: boolean;
 }
 
 /** Resultado de abrir o ambiente: o aviso, quando houver (popup bloqueado ou erro da API). */

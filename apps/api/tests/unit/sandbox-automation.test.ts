@@ -149,7 +149,7 @@ test('fila automática: o tipo pelo conteúdo e pelo nome', () => {
     ['pedido.docm', 'zip', 'documents'],
     ['foto.png', 'png', null],
     ['quebrado.exe', null, null],
-    ['programa', 'elf', null],
+    ['programa', 'elf', 'programs'],
   ];
   for (const [name, type, kind] of cases) assert.equal(autoKind(name, type), kind, name);
 });

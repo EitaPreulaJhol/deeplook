@@ -336,6 +336,48 @@ template does not change. `SANDBOX_SCRIPTS=false` turns it off.
 A sample that disables AMSI or PowerShell logging stops showing up here from then on (the attempt usually
 shows up, and becomes a behaviour). AMSI keeps up to 64 KB per event.
 
+### API calls (experimental)
+
+With **"Record API calls"** in the dialog (unchecked by default), DeepLook opens the sample with a monitor
+loaded into it. The panel then shows what the other sources do not:
+
+- the data **before encryption** and after decryption, with the key, when the sample uses the Windows
+  cryptography;
+- browser password stores and cryptocurrency wallets that were opened **for reading**;
+- mutexes, keyboard, clipboard and screen, checks for a virtual machine, a debugger or the language;
+- which calls came from **code that exists only in memory** (unpacked or injected).
+
+It follows the child processes, in 32 and 64 bits. Repeated calls share one line, and each function has a cap
+of lines per process, with the total. The text shows the first 512 bytes of each buffer.
+
+- **It can be noticed:** the monitor is a DLL inside the sample, and changes the start of the Windows
+  functions it watches. A sample that checks this may behave differently: run it without the monitor too.
+- It does not see a sample that calls the kernel directly, nor cryptography the sample carries in its own code.
+- It covers programs, DLLs and scripts. Installers (`.msi`), documents and shortcuts open as usual, without it.
+- The source is in `apps/api/apimon`, built along with the API image.
+
+### Linux samples
+
+ELF programs and shell scripts run in a **Linux VM**. The template is built once, on the server, without any
+ISO (Ubuntu 24.04 and its packages come from the official repositories):
+
+```bash
+./scripts/sandbox-linux.sh
+```
+
+From then on, DeepLook picks the template by the sample; the dialog lets you change it. Without a Linux
+template, opening a Linux sample is refused with the reason. The Windows template is not touched.
+
+- The sample runs as `root`, from `/tmp`. Programs for **ARM and MIPS**, common in router malware, run
+  through emulation, without the libraries of those architectures: static ones work.
+- The process tree, timeline, network (with TLS opened for programs that use the system's certificates), written files,
+  Sigma, comparison, restart and automatic sandbox work as on Windows. The events come from Sysmon for Linux
+  and from the kernel audit, which adds connections and processes that split without running another program, as every daemon
+  does.
+- Behaviours of its own: cron, systemd, `authorized_keys`, `ld.so.preload`, kernel modules, reverse shell,
+  password reading, firewall turned off, competitors killed, hidden files in temporary folders, and others.
+- Only on Windows: memory dump, simulated user, API calls, and scripts as they ran.
+
 ### Windows restart
 
 **"Restart Windows during the analysis"** in the dialog, or the button in the panel with the environment up,
@@ -415,7 +457,7 @@ it.
   process tree, network and DNS were not recorded.
 - With no user logged in to the VM, the request fails instead of running as SYSTEM; set up automatic
   logon in the template ([QEMU guide](qemu.md)).
-- Windows VMs only. If the agent doesn't answer within 10 minutes, it gives up with the reason.
+- If the agent doesn't answer within 10 minutes, it gives up with the reason.
 - Before opening the sample, the user's console becomes the classic one (`conhost`) in that disposable
   VM (the template does not change). On Windows 11, a program's console goes to Windows Terminal, and
   the handoff right after the launcher's sometimes got lost: the sample stalled before its first
@@ -453,7 +495,7 @@ it.
 | GET | `/api/entries/:id/hex` | File bytes (`offset`, `length` up to 4 KB), in base64 (analysts) |
 | GET | `/api/entries/:id/hex/search` | Search the whole file (`q`, `kind=text\|bytes`): up to 200 positions |
 | GET | `/api/entries/:id/sandbox` | Active session of the sample (used in the panel) |
-| POST | `/api/entries/:id/sandbox` | Opens the environment (analyst); `{"autoRun":true}` runs the sample by itself, with optional `args` and `dllExport`, `interact` simulates a user and `reboot` restarts Windows halfway through, `network` (`isolated`, `fake` or `internet`) picks the network and `{"tlsInspect":false}` leaves TLS closed on the real internet, `minutes` (5 up to `SANDBOX_TTL_MINUTES`) sets the duration and `{"capture":false}` turns network capture off |
+| POST | `/api/entries/:id/sandbox` | Opens the environment (analyst); `{"autoRun":true}` runs the sample by itself, with optional `args` and `dllExport`, `interact` simulates a user, `apiMonitor` records the API calls and `reboot` restarts the VM halfway through, `network` (`isolated`, `fake` or `internet`) picks the network and `{"tlsInspect":false}` leaves TLS closed on the real internet, `minutes` (5 up to `SANDBOX_TTL_MINUTES`) sets the duration and `{"capture":false}` turns network capture off |
 | GET | `/api/sandbox` | Lists environments (`?active=true`, `?scope=all` for admin) |
 | GET | `/api/sandbox/:id` | Details + current VM state (panel polling) |
 | POST | `/api/sandbox/:id/extend` | Extends the deadline |
@@ -464,7 +506,8 @@ it.
 | GET | `/api/sandbox/:id/console/ws` | WebSocket (authenticated proxy to the runner) |
 | GET | `/api/sandbox/:id/screenshot` | Screen capture (PNG) from QMP `screendump`; the panel can also capture the noVNC canvas |
 | GET | `/api/sandbox/:id/scripts` | Scripts as they ran; `/scripts/:id` downloads the whole text |
-| POST | `/api/sandbox/:id/reboot` | Restarts the VM's Windows |
+| GET | `/api/sandbox/:id/api-calls` | API calls (`?categories=crypto,mutex&memory=true&page=1`) |
+| POST | `/api/sandbox/:id/reboot` | Restarts the VM's system |
 | GET/PUT | `/api/admin/sandbox-auto` | Automatic sandbox on upload (admin) |
 | GET | `/api/sandbox/:id/network` | Network conversations (`?kinds=http,dns&page=1`) |
 | GET | `/api/sandbox/:id/network/keys` | TLS keys (SSLKEYLOGFILE), after the environment ends |

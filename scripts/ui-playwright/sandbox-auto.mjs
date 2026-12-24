@@ -53,6 +53,30 @@ await page.waitForTimeout(300);
 expect('reiniciar pede confirmação e vai à API', state.rebootRequests?.length === 1, JSON.stringify(state.rebootRequests));
 await page.screenshot({ path: `${OUT}/sandbox-auto-ficha.png` });
 
+// Amostra de Linux: o dialogo parte do template Linux e some com o que e so do Windows.
+state.sandboxes.e1 = undefined;
+state.sandboxSampleOs = 'linux';
+state.sandboxApiMonitor = true;
+state.sandboxProfiles = [
+  { id: 'dell', active: true, os: 'windows' },
+  { id: 'linux-ubuntu', active: false, os: 'linux' },
+];
+await page.evaluate(() => localStorage.setItem('dl.sandbox.autoRun', 'true'));
+await page.goto(ORIGIN + '/entries/e1', { waitUntil: 'networkidle' });
+await page.locator('.hpsm-toolbar button', { hasText: 'Abrir ambiente isolado' }).click();
+const dialog = page.locator('dialog.dl-launch-dialog');
+await dialog.waitFor();
+const profile = dialog.locator('select#sandbox-profile-e1');
+await profile.waitFor();
+expect('amostra de Linux: o template Linux escolhido', (await profile.inputValue()) === 'linux-ubuntu');
+expect(
+  'sem as opções do Windows',
+  (await dialog.locator('#sandbox-interact-e1').count()) === 0 && (await dialog.locator('#sandbox-apimon-e1').count()) === 0 && (await dialog.innerText()).includes('Reiniciar o Linux durante a análise'),
+);
+await dialog.screenshot({ path: `${OUT}/sandbox-iniciar-linux.png` });
+await profile.selectOption('dell');
+expect('trocado para o Windows, elas voltam', (await dialog.locator('#sandbox-interact-e1').count()) === 1 && (await dialog.locator('#sandbox-apimon-e1').count()) === 1);
+
 await browser.close();
 console.log(failures ? `sandbox automático: ${failures} falha(s)` : 'sandbox automático: tudo ok');
 process.exit(failures ? 1 : 0);

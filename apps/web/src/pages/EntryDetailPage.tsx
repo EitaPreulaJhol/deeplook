@@ -4,7 +4,13 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { api } from '../api/client';
-import type { Entry, SandboxNetworkMode, SandboxSession, SlaConfig } from '../api/types';
+import type {
+  Entry,
+  SandboxGuestOs,
+  SandboxNetworkMode,
+  SandboxSession,
+  SlaConfig,
+} from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { AddToCaseDialog } from '../components/AddToCaseDialog';
 import { AntivirusSection, useAntivirus } from '../components/AntivirusSection';
@@ -132,6 +138,8 @@ export function EntryDetailPage() {
         captureEnabled?: boolean;
         memoryDumpEnabled?: boolean;
         dllExports?: string[] | null;
+        sampleOs?: SandboxGuestOs | null;
+        apiMonitorAvailable?: boolean;
         network?: { modes: SandboxNetworkMode[]; default: SandboxNetworkMode } | null;
         session: SandboxSession | null;
         sysmonIndicators?: string[];
@@ -606,6 +614,8 @@ export function EntryDetailPage() {
           captureEnabled={sandboxQuery.data?.captureEnabled}
           memoryDumpEnabled={sandboxQuery.data?.memoryDumpEnabled}
           dllExports={sandboxQuery.data?.dllExports}
+          sampleOs={sandboxQuery.data?.sampleOs}
+          apiMonitorAvailable={sandboxQuery.data?.apiMonitorAvailable}
           network={sandboxQuery.data?.network}
           onClose={() => setLaunchOpen(false)}
           onStarted={(result) => {

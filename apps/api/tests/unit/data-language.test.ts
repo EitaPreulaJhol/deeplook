@@ -53,6 +53,7 @@ const FILES = [
   'sandbox-dropped',
   'sandbox-network',
   'sandbox-scripts',
+  'api-monitor',
   'network-events',
   // Motivo do trabalho cancelado no Monitoramento (plans/monitoramento).
   'job-control',
@@ -91,6 +92,7 @@ const SAME = new Set([
   'com.apple.rootless.install',
   // Comando do PowerShell da execucao automatica (sandbox-autorun.ts).
   'Start-Sleep -Seconds 2',
+  "  '^\\.(exe|scr|com|pif)$' { $q{0}; break }",
   'try {',
   'no-sysmon',
   "if (Get-WinEvent -ListLog {0} -ErrorAction SilentlyContinue) { 'SYSMON_OK' } else { 'SYSMON_AUSENTE' }",

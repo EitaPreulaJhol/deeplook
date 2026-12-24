@@ -84,6 +84,7 @@ state.sandboxOpenError = undefined;
 // configurada, a caixa dela aparece marcada; aqui o analista a desliga e escolhe 30 min.
 await dialog.locator('label[for="sandbox-autorun-e1"]').click();
 state.sandboxCapture = true;
+state.sandboxApiMonitor = true;
 state.sandboxNetworkModes = ['isolated', 'fake', 'internet'];
 await page.goto(ORIGIN + '/entries/e1', { waitUntil: 'networkidle' });
 await toolbarOpen.click();
@@ -103,6 +104,8 @@ await dialog.screenshot({ path: `${OUT}/sandbox-rede.png` });
 await dialog.locator('label[for="sandbox-tls-e1"]').click();
 expect('usuário simulado marcado, reinício não', (await dialog.locator('#sandbox-interact-e1').isChecked()) && !(await dialog.locator('#sandbox-reboot-e1').isChecked()));
 await dialog.locator('label[for="sandbox-reboot-e1"]').click();
+expect('monitor de API: opcional, desmarcado', !(await dialog.locator('#sandbox-apimon-e1').isChecked()));
+await dialog.locator('label[for="sandbox-apimon-e1"]').click();
 await dialog.locator('#sandbox-args-e1').fill(' /install "a b" ');
 await dialog.screenshot({ path: `${OUT}/sandbox-iniciar-opcoes.png` });
 await dialog.locator('button', { hasText: 'Iniciar ambiente' }).click();
@@ -110,11 +113,11 @@ await dialog.waitFor({ state: 'detached' });
 await page.locator('.dl-sandbox__autorun').first().waitFor();
 expect(
   'pedido com autoRun, 30 min e sem captura, e a aba Análise aberta',
-  JSON.stringify(state.sandboxOpens?.at(-1)?.body) === JSON.stringify({ autoRun: true, minutes: 30, capture: false, args: '/install "a b"', interact: true, reboot: true, network: 'internet', tlsInspect: false }) && page.url().includes('tab=analise'),
+  JSON.stringify(state.sandboxOpens?.at(-1)?.body) === JSON.stringify({ autoRun: true, minutes: 30, capture: false, args: '/install "a b"', interact: true, apiMonitor: true, reboot: true, network: 'internet', tlsInspect: false }) && page.url().includes('tab=analise'),
   JSON.stringify(state.sandboxOpens),
 );
 state.sandboxCapture = undefined;
-expect('esperando o Windows e o Sysmon', (await panelText()).includes('Execução automática: aguardando o Windows e o Sysmon'));
+expect('esperando o Windows e o Sysmon', (await panelText()).includes('Execução automática: aguardando a VM e o Sysmon'));
 
 // 2. Executada, sem o Sysmon: a hora, o usuario e o aviso.
 const at = new Date(Date.UTC(2026, 10, 14, 15, 2)).toISOString();

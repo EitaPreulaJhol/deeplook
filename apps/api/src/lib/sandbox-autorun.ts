@@ -1,4 +1,5 @@
 import { env, sandboxEnabled } from '../env';
+import { MONITOR_DIR, MONITOR_FILES } from './api-monitor';
 import { recordEvent } from './events';
 import { log, reason } from './log';
 import type { PeInfo } from './pe-analysis';
@@ -7,6 +8,7 @@ import { sampleFileName } from './sandbox';
 import { agentBusy, collectArtifacts, guestIsWindows, guestRun } from './sandbox-artifacts';
 import { autoDeadline } from './sandbox-auto';
 import { startInteraction } from './sandbox-interact';
+import { linuxAutoRunCommand, linuxProbeCommand } from './sandbox-linux';
 import { installCa } from './sandbox-network';
 import { enableScripts } from './sandbox-scripts';
 
@@ -24,7 +26,8 @@ import { enableScripts } from './sandbox-scripts';
  * pelo rundll32). Sem
  * usuario logado, o pedido falha: a amostra nunca roda como SYSTEM/sessao 0.
  *
- * So Windows. Sem o Sysmon no template, roda depois de uma espera, e a tela avisa.
+ * No Linux (lib/sandbox-linux.ts), o agente monta o CD e abre a amostra como root, por uma unidade do
+ * systemd. Sem o Sysmon no template, roda depois de uma espera, e a tela avisa.
  */
 
 /** Tempos da execucao automatica; os testes os encurtam. */
@@ -75,6 +78,8 @@ export interface LaunchHow {
   dllExport?: string | null;
   /** Extensao a acrescentar (".exe"): o Windows nao abre um programa chamado so pelo hash. */
   extension?: string | null;
+  /** Abrir com o monitor de API (lib/api-monitor.ts), que veio no CD. */
+  monitor?: boolean;
 }
 
 /** Sem funcao escolhida, a primeira da DLL; carregar a DLL ja roda o DllMain. */
@@ -108,6 +113,37 @@ export function launcherScript(fileName: string, how: LaunchHow = {}): string {
           : `  default { Start-Process -FilePath 'explorer.exe' -ArgumentList (${quoted}) }`,
         '}',
       ];
+  // Pelo lancador do monitor: ele abre o programa suspenso, poe a DLL e solta. Os tipos que outro
+  // programa abre levam o programa junto; os demais (documentos, MSI) abrem como sempre.
+  const watched = how.monitor
+    ? [
+        `$q = ${quoted}`,
+        `$mon = '${MONITOR_DIR}'`,
+        'New-Item -ItemType Directory -Force -Path $mon | Out-Null',
+        `foreach ($m in ${MONITOR_FILES.map((f) => `'${f}'`).join(', ')}) { Copy-Item -LiteralPath (Join-Path $root $m) -Destination $mon -Force }`,
+      ]
+    : [];
+  const command = dll
+    ? `'rundll32.exe ' + $q + ',' + $export${tail}`
+    : [
+        'switch -Regex ([IO.Path]::GetExtension($dst)) {',
+        `  '^\\.(exe|scr|com|pif)$' { $q${tail}; break }`,
+        `  '^\\.ps1$' { 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File ' + $q${tail}; break }`,
+        `  '^\\.(js|jse|vbs|vbe|wsf)$' { 'wscript.exe ' + $q${tail}; break }`,
+        `  '^\\.(bat|cmd)$' { 'cmd.exe /c ' + $q${tail}; break }`,
+        `  '^\\.hta$' { 'mshta.exe ' + $q${tail}; break }`,
+        '}',
+      ].join('\n');
+  const run = how.monitor
+    ? [
+        `$cmd = ${command}`,
+        'if ($cmd -and (Test-Path -LiteralPath (Join-Path $mon $m))) {',
+        "  Start-Process -FilePath (Join-Path $mon 'wcm64.exe') -WorkingDirectory $dir -ArgumentList $cmd",
+        '} else {',
+        ...open.filter((l) => !l.startsWith('$export')),
+        '}',
+      ]
+    : open;
   return [
     '# WIN_UPDATE_OPEN',
     `$name = ${psQuote(fileName)}`,
@@ -123,9 +159,11 @@ export function launcherScript(fileName: string, how: LaunchHow = {}): string {
     '(Get-Item -LiteralPath $dst).CreationTime = $when',
     '(Get-Item -LiteralPath $dst).LastWriteTime = $when',
     '$root = [IO.Path]::GetPathRoot($src)',
+    ...watched,
     "try { (New-Object -ComObject Shell.Application).Namespace(17).ParseName($root).InvokeVerb('Eject') } catch {}",
     ...(args ? [`$extra = ${text(args)}`] : []),
-    ...open,
+    ...(how.monitor && dll ? [`$export = ${text(dll)}`] : []),
+    ...run,
   ].join('\n');
 }
 
@@ -207,6 +245,7 @@ type Waiting = {
   interact: boolean;
   reboot: boolean;
   auto: boolean;
+  apiMonitor: boolean;
   expiresAt: Date;
   entry: { originalFilename: string | null };
 };
@@ -238,23 +277,26 @@ async function step(s: Waiting, now: number): Promise<void> {
     }
     return;
   }
-  if (!windows) {
-    await fail(s, 'a execução automática é só para VMs Windows');
-    return;
-  }
   if (!agentSince.has(s.id)) agentSince.set(s.id, now);
 
-  const probe = await guestRun(s.node, s.vmid, sysmonProbeCommand(), 'a conferência do Sysmon')
+  const probe = await guestRun(
+    s.node,
+    s.vmid,
+    windows ? sysmonProbeCommand() : linuxProbeCommand(),
+    'a conferência do Sysmon',
+  )
     .then((out) => out.trim())
     .catch(() => '');
   const sysmon = probe.includes('SYSMON_OK');
   if (!sysmon && now - agentSince.get(s.id)! < autoRunTiming.sysmonWaitMs) return;
 
   // A CA que abre o TLS, antes da amostra (lib/sandbox-network.ts). A falha nao impede a execucao.
-  if (s.tlsInspect && !s.tlsCaAt) await installCa({ id: s.id, node: s.node, vmid: s.vmid });
+  if (s.tlsInspect && !s.tlsCaAt) {
+    await installCa({ id: s.id, node: s.node, vmid: s.vmid }, windows ? 'windows' : 'linux');
+  }
 
   // O registro dos scripts, tambem antes (lib/sandbox-scripts.ts).
-  if (!s.scriptsAt) await enableScripts(s);
+  if (windows && !s.scriptsAt) await enableScripts(s);
 
   // A lista de processos de referencia sai antes da amostra: "processos que surgiram" compara com
   // a primeira lista, e uma primeira lista tirada depois da amostra (a coleta periodica so roda a
@@ -277,11 +319,14 @@ async function step(s: Waiting, now: number): Promise<void> {
     out = await guestRun(
       s.node,
       s.vmid,
-      autoRunCommand(sampleFileName(s.entry), {
-        args: s.autoRunArgs,
-        dllExport: s.autoRunExport,
-        extension: await missingExtension(s.entryId),
-      }),
+      windows
+        ? autoRunCommand(sampleFileName(s.entry), {
+            args: s.autoRunArgs,
+            dllExport: s.autoRunExport,
+            extension: await missingExtension(s.entryId),
+            monitor: s.apiMonitor,
+          })
+        : linuxAutoRunCommand(sampleFileName(s.entry), s.autoRunArgs),
       'a execução da amostra',
       // Nunca repete o pedido: o agente pode te-lo recebido, e a amostra rodaria duas vezes.
       { retryStart: false },
@@ -305,6 +350,15 @@ async function step(s: Waiting, now: number): Promise<void> {
     return;
   }
   const failed = /^AUTORUN_FALHOU\|(-?\d+)/.exec(line);
+  if (failed && !windows) {
+    await fail(
+      s,
+      failed[1] === '203'
+        ? 'o Linux não conseguiu abrir a amostra (arquitetura sem suporte ou interpretador ausente)'
+        : `o systemd não abriu a amostra (código ${failed[1]})`,
+    );
+    return;
+  }
   if (failed) {
     await fail(s, `a tarefa que abre a amostra terminou com o código ${failed[1]}`);
     return;
@@ -379,6 +433,7 @@ export async function autoRunTick(now = Date.now()): Promise<void> {
         interact: true,
         reboot: true,
         auto: true,
+        apiMonitor: true,
         expiresAt: true,
         entry: { select: { originalFilename: true } },
       },

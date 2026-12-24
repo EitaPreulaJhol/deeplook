@@ -51,7 +51,7 @@ export async function saveAutoSettings(value: AutoSettings): Promise<void> {
 }
 
 const PROGRAM = /\.(exe|scr|com|pif|dll|msi|cpl|jar)$/i;
-const SCRIPT = /\.(ps1|bat|cmd|vbs|vbe|js|jse|wsf|hta|lnk)$/i;
+const SCRIPT = /\.(sh|ps1|bat|cmd|vbs|vbe|js|jse|wsf|hta|lnk)$/i;
 const DOCUMENT = /\.(docm?|docx|dotm|xlsm?|xlsx|xlsb|xltm|pptm?|pptx|rtf|one|pdf|chm)$/i;
 
 /** O tipo da amostra para a fila; null = nao roda no Windows por si. */
@@ -62,6 +62,7 @@ export function autoKind(
   const name = filename ?? '';
   // Um .js ou .txt que e um PE disfarcado conta como programa.
   if (detected === 'pe') return /\.(sys|drv|efi)$/i.test(name) ? null : 'programs';
+  if (detected === 'elf') return /\.(so|o|a|ko)(\.\d+)*$/i.test(name) ? null : 'programs';
   if (SCRIPT.test(name)) return 'scripts';
   if (DOCUMENT.test(name)) return 'documents';
   // Um .exe que nao e PE nao roda; o .msi e o .jar tem o proprio formato.

@@ -3,6 +3,7 @@ import { log, reason } from './log';
 import { prisma } from './prisma';
 import { guestIsWindows, guestRun } from './sandbox-artifacts';
 import { runnerNetworkFile, runnerNetworkModes } from './sandbox-control';
+import { type GuestOs, linuxCaCommand } from './sandbox-linux';
 import { powershell } from './sandbox-memdump';
 import { enableScripts } from './sandbox-scripts';
 
@@ -45,7 +46,7 @@ type Vm = { id: string; node: string; vmid: number | null };
  * Instala a CA. Uma falha nao impede a execucao: quem nao confere o certificado e aberto mesmo
  * assim, e o motivo aparece na tela.
  */
-export async function installCa(s: Vm): Promise<void> {
+export async function installCa(s: Vm, os: GuestOs = 'windows'): Promise<void> {
   if (!s.vmid) return;
   let error: string | null = null;
   try {
@@ -55,7 +56,7 @@ export async function installCa(s: Vm): Promise<void> {
     const out = await guestRun(
       s.node,
       s.vmid,
-      installCaCommand(der),
+      os === 'linux' ? linuxCaCommand(pem) : installCaCommand(der),
       'a instalação da CA do sandbox',
     );
     if (!out.includes('CA_OK')) throw new Error('a VM não confirmou a instalação da CA');
@@ -83,7 +84,7 @@ export async function networkTick(): Promise<void> {
         {
           OR: [
             { tlsInspect: true, tlsCaAt: null },
-            ...(env.SANDBOX_SCRIPTS === 'true' ? [{ scriptsAt: null }] : []),
+            ...(env.SANDBOX_SCRIPTS === 'true' ? [{ os: 'windows', scriptsAt: null }] : []),
           ],
         },
         { OR: [{ autoRun: null }, { autoRun: { in: ['DONE', 'FAILED'] } }] },
@@ -103,9 +104,9 @@ export async function networkTick(): Promise<void> {
     if (!s.vmid) continue;
     // Ainda dando boot: tenta na proxima.
     const windows = await guestIsWindows(s.node, s.vmid).catch(() => null);
-    if (!windows) continue;
-    if (s.tlsInspect && !s.tlsCaAt) await installCa(s);
-    if (!s.scriptsAt) await enableScripts(s);
+    if (windows === null) continue;
+    if (s.tlsInspect && !s.tlsCaAt) await installCa(s, windows ? 'windows' : 'linux');
+    if (windows && !s.scriptsAt) await enableScripts(s);
   }
 }
 

@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 import { env, sandboxEnabled, sandboxMock } from '../env';
 import type { Prisma } from '../generated/prisma/client';
+import { API_CATEGORIES, monitorAvailable, sampleMutexes } from '../lib/api-monitor';
 import { audit } from '../lib/audit';
 import { isAnalyst, loadUser, requireUser } from '../lib/auth';
 import { attackMatrix, sessionBehaviors } from '../lib/behavior';
@@ -24,6 +25,7 @@ import { type SampleTree, sampleTree } from '../lib/sample-tree';
 import {
   createSession,
   dispose,
+  entryOs,
   getSession,
   latestSessionForEntry,
   listSessions,
@@ -169,6 +171,14 @@ async function dllExportsOf(entryId: string): Promise<string[] | null> {
   return symbols.slice(0, DLL_EXPORTS_MAX).map((s) => s.name ?? `#${s.ordinal}`);
 }
 
+const sampleOsOf = async (entryId: string) => {
+  const entry = await prisma.entry.findUnique({
+    where: { id: entryId },
+    select: { originalFilename: true, staticInfo: true },
+  });
+  return entry ? entryOs(entry) : null;
+};
+
 /** Opcoes de inicio do ambiente (dialogo "Abrir ambiente isolado"; ajustes, item 5). */
 const LaunchBody = z.object({
   autoRun: z.boolean().optional(),
@@ -206,6 +216,8 @@ const LaunchBody = z.object({
   interact: z.boolean().optional(),
   /** Reiniciar o Windows depois da execucao (SANDBOX_REBOOT_DELAY_S). */
   reboot: z.boolean().optional(),
+  /** Monitor de API na amostra (so Windows). */
+  apiMonitor: z.boolean().optional(),
   /** Perfil de hardware/template construido no runner. */
   profile: z
     .string()
@@ -241,6 +253,21 @@ const withoutServerTls = (r: SuricataResult): SuricataResult => ({
 /** Processos ligados a amostra por evidencia (sem ser por parentesco) na resposta. */
 const LINKED_MAX = 50;
 
+const CALLS_PAGE = 200;
+const CallsQuery = z.object({
+  categories: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v.split(',') : [...API_CATEGORIES]))
+    .pipe(z.array(z.enum(API_CATEGORIES)).min(1)),
+  /** So as que partiram de memoria sem arquivo. */
+  memory: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+});
+
 /** Quanto de cada script vai na lista (caracteres). */
 const SCRIPT_PREVIEW = 4000;
 
@@ -275,7 +302,9 @@ export async function sandboxRoutes(app: FastifyInstance) {
       const profiles = await runnerProfiles();
       return reply.send({
         default: env.QEMU_PROFILE,
-        profiles: profiles.length ? profiles : [{ id: env.QEMU_PROFILE, active: true }],
+        profiles: profiles.length
+          ? profiles
+          : [{ id: env.QEMU_PROFILE, active: true, os: 'windows' }],
       });
     } catch (err) {
       return reply.code(502).send({ error: err instanceof Error ? err.message : String(err) });
@@ -388,8 +417,12 @@ export async function sandboxRoutes(app: FastifyInstance) {
       // Dump de memoria depois da execucao automatica (plans/novas-analises, item 3).
       memoryDumpEnabled: memdumpEnabled(),
       dllExports,
+      // O monitor de API esta na imagem.
+      apiMonitorAvailable: monitorAvailable(),
       // Modos de rede do runner e o que vale sem escolha.
       network: isAnalyst(user) ? await networkOptions() : null,
+      // O sistema em que a amostra roda: o dialogo parte do template dele.
+      sampleOs: isAnalyst(user) ? await sampleOsOf(id) : null,
       // A posicao na fila do sandbox automatico (null = nao espera).
       autoPosition: isAnalyst(user) ? await autoPosition(id) : null,
       session: session ? localizeSession(session, requestLang(req)) : null,
@@ -431,6 +464,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
         autoRunExport: true,
         network: true,
         auto: true,
+        os: true,
         analyst: { select: { id: true, displayName: true } },
       },
     });
@@ -997,6 +1031,61 @@ export async function sandboxRoutes(app: FastifyInstance) {
             })),
           },
         })),
+    });
+  });
+
+  // ---- Chamadas de API da amostra (lib/api-monitor.ts) ----
+  app.get('/api/sandbox/:id/api-calls', async (req, reply) => {
+    const session = await artifactSession(req, reply);
+    if (!session) return;
+    const parsed = CallsQuery.safeParse(req.query);
+    if (!parsed.success) return sendValidationError(reply, parsed.error, 'Parâmetros inválidos.');
+    const { categories, page, memory } = parsed.data;
+    const where = {
+      sessionId: session.id,
+      category: { in: categories },
+      ...(memory && { fromMemory: true }),
+    };
+    const [row, counts, fromMemory, total, calls, offsetMs] = await Promise.all([
+      prisma.sandboxSession.findUnique({
+        where: { id: session.id },
+        select: { apiMonitor: true },
+      }),
+      prisma.sandboxApiCall.groupBy({
+        by: ['category'],
+        where: { sessionId: session.id },
+        _count: true,
+      }),
+      prisma.sandboxApiCall.count({ where: { sessionId: session.id, fromMemory: true } }),
+      prisma.sandboxApiCall.count({ where }),
+      prisma.sandboxApiCall.findMany({
+        where,
+        orderBy: [{ time: 'asc' }, { id: 'asc' }],
+        skip: (page - 1) * CALLS_PAGE,
+        take: CALLS_PAGE,
+      }),
+      sysmonOffset(session.id),
+    ]);
+    return reply.send({
+      enabled: row?.apiMonitor ?? false,
+      counts: Object.fromEntries(counts.map((c) => [c.category, c._count])),
+      fromMemory,
+      total,
+      page,
+      pageSize: CALLS_PAGE,
+      mutexes: await sampleMutexes(session.id),
+      calls: calls.map((c) => ({
+        id: c.id,
+        time: apiTime(c.time, offsetMs),
+        pid: c.pid,
+        image: c.image,
+        api: c.api,
+        category: c.category,
+        args: c.args,
+        result: c.result,
+        fromMemory: c.fromMemory,
+        count: c.count,
+      })),
     });
   });
 

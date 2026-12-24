@@ -3,6 +3,7 @@ import { log, reason } from './log';
 import { prisma } from './prisma';
 import { collectArtifacts, guestRun } from './sandbox-artifacts';
 import { startInteraction } from './sandbox-interact';
+import { linuxBootCommand, linuxRebootCommand } from './sandbox-linux';
 import { powershell } from './sandbox-memdump';
 import { BOOT_TRACE, enableScripts } from './sandbox-scripts';
 
@@ -78,21 +79,27 @@ export async function rebootGuest(id: string): Promise<boolean> {
   if (!claimed.count) return false;
   const s = await prisma.sandboxSession.findUniqueOrThrow({
     where: { id },
-    select: { node: true, vmid: true },
+    select: { node: true, vmid: true, os: true },
   });
   if (!s.vmid) return false;
   await collectArtifacts(id, { force: true }).catch(() => undefined);
   try {
-    const out = await guestRun(s.node, s.vmid, rebootCommand(), 'o reinício do Windows', {
-      retryStart: false,
-    });
+    const out = await guestRun(
+      s.node,
+      s.vmid,
+      s.os === 'linux' ? linuxRebootCommand() : rebootCommand(),
+      'o reinício da VM',
+      {
+        retryStart: false,
+      },
+    );
     const boot = /REBOOT_OK\|(\S+)/.exec(out)?.[1];
     if (!boot) throw new Error('a VM não aceitou o reinício');
     await prisma.sandboxSession.update({
       where: { id },
       data: { rebootAt: new Date(), rebootBoot: boot },
     });
-    log.info(`[reinicio] ambiente ${id}: Windows reiniciando`);
+    log.info(`[reinicio] ambiente ${id}: a VM reiniciando`);
     return true;
   } catch (err) {
     await fail(id, reason(err));
@@ -109,26 +116,33 @@ async function check(
     rebootAt: Date | null;
     rebootBoot: string | null;
     interact: boolean;
+    os: string;
     expiresAt: Date;
   },
   now: number,
 ): Promise<void> {
   if (!s.vmid || !s.rebootBoot) return;
-  const out = await guestRun(s.node, s.vmid, bootCommand(), 'a conferência do boot', {
-    waitMs: 15_000,
-  }).catch(() => '');
+  const out = await guestRun(
+    s.node,
+    s.vmid,
+    s.os === 'linux' ? linuxBootCommand() : bootCommand(),
+    'a conferência do boot',
+    {
+      waitMs: 15_000,
+    },
+  ).catch(() => '');
   const m = /BOOT\|([^|\s]+)\|([^\r\n]*)/.exec(out);
   // A mesma hora de boot: ainda desligando. Sem usuario: ainda entrando.
   if (!m || Math.abs(Date.parse(m[1]) - Date.parse(s.rebootBoot)) < 5000 || !m[2].trim()) {
     if (now - (s.rebootAt?.getTime() ?? now) > rebootTiming.waitMs) {
-      await fail(s.id, 'o Windows não voltou a tempo');
+      await fail(s.id, 'a VM não voltou a tempo');
     }
     return;
   }
-  await enableScripts(s);
+  if (s.os !== 'linux') await enableScripts(s);
   await prisma.sandboxSession.update({ where: { id: s.id }, data: { rebootStatus: 'DONE' } });
   if (s.interact) await startInteraction(s, s.expiresAt);
-  log.info(`[reinicio] ambiente ${s.id}: Windows de volta`);
+  log.info(`[reinicio] ambiente ${s.id}: a VM de volta`);
 }
 
 /** Uma rodada: os reinicios marcados e os que esperam o Windows voltar. */
@@ -154,6 +168,7 @@ export async function rebootTick(now = Date.now()): Promise<void> {
       rebootAt: true,
       rebootBoot: true,
       interact: true,
+      os: true,
       expiresAt: true,
     },
   });

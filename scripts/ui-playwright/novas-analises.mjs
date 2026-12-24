@@ -170,6 +170,7 @@ state.sandboxCompare = {
     scope: 'sample',
     sample: { name: 'fatura.exe', foundA: true, foundB: true },
     categories: {
+      injection: cat([], [], []),
       process: cat([], ['cmd.exe /c whoami /all'], ['"D:\\fatura.exe" /silent']),
       dns: cat(['c2.evil.example'], [], []),
       network: cat([], [], []),
@@ -224,7 +225,7 @@ await settle();
 const sigma = page.locator('.dl-sigma');
 const sigmaText = await sigma.innerText();
 expect('Sigma: só a amostra por padrão', sigmaText.includes('CurrentVersion Autorun') && !sigmaText.includes('Suspicious Encoded PowerShell'), sigmaText.slice(0, 200));
-await sigma.getByLabel('Tudo (inclusive o Windows)').check();
+await sigma.getByLabel('Tudo (inclusive o sistema)').check();
 expect('Sigma: "Tudo" mostra o resto do Windows', (await sigma.innerText()).includes('Suspicious Encoded PowerShell'));
 await sigma.getByRole('button', { name: 'CurrentVersion Autorun Keys Modification' }).click();
 expect('Sigma: o evento ao abrir a linha', (await sigma.innerText()).includes('Falsos positivos conhecidos'));

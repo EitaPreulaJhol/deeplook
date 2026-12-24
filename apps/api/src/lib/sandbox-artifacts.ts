@@ -2,6 +2,7 @@ import { DeleteObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 
 import { env, sandboxEnabled, sandboxMock } from '../env';
 import type { Prisma } from '../generated/prisma/client';
+import { collectCalls } from './api-monitor';
 import { log, reason } from './log';
 import { collectNetwork } from './network-events';
 import { prisma } from './prisma';
@@ -17,6 +18,7 @@ import {
   verifyControlTls,
 } from './sandbox-control';
 import { collectClicks } from './sandbox-interact';
+import { linuxSysmonCommand } from './sandbox-linux';
 import { collectScripts } from './sandbox-scripts';
 import { evaluateSigma } from './sigma-store';
 import {
@@ -250,11 +252,19 @@ export async function guestSysmon(
   node: string,
   vmid: number,
   from: SysmonFrom,
+  /** Numa VM Linux, a leitura parte do ultimo registro guardado, e nao da hora. */
+  linuxAfter?: bigint,
 ): Promise<SysmonRead> {
   return parseSysmonRead(
-    await guestRun(node, vmid, sysmonCommand(from), 'a leitura do Sysmon', {
-      waitMs: SYSMON_WAIT_MS,
-    }),
+    await guestRun(
+      node,
+      vmid,
+      linuxAfter === undefined ? sysmonCommand(from) : linuxSysmonCommand(linuxAfter),
+      'a leitura do Sysmon',
+      {
+        waitMs: SYSMON_WAIT_MS,
+      },
+    ),
   );
 }
 
@@ -289,6 +299,7 @@ async function readSysmon(
   node: string,
   vmid: number,
   since: Date,
+  windows: boolean,
 ): Promise<boolean> {
   let stored = await prisma.sandboxSysmonEvent.count({ where: { sessionId } });
   let offsetMs: number | null = null;
@@ -297,8 +308,8 @@ async function readSysmon(
   while (reads < READS_PER_COLLECTION && stored < SYSMON_SESSION_MAX) {
     const last = await prisma.sandboxSysmonEvent.findFirst({
       where: { sessionId },
-      orderBy: { time: 'desc' },
-      select: { time: true },
+      orderBy: windows ? { time: 'desc' } : { recordId: 'desc' },
+      select: { time: true, recordId: true },
     });
     let read: SysmonRead;
     try {
@@ -306,6 +317,7 @@ async function readSysmon(
         node,
         vmid,
         last ? { after: last.time } : { windowS: sysmonWindowS(since) },
+        windows ? undefined : (last?.recordId ?? 0n),
       );
     } catch (err) {
       read = { available: false, reason: agentProblem(err) };
@@ -451,10 +463,23 @@ export async function pollSysmon(sessionId: string): Promise<boolean> {
   try {
     const s = await prisma.sandboxSession.findUnique({
       where: { id: sessionId },
-      select: { node: true, vmid: true, status: true, startedAt: true, createdAt: true },
+      select: {
+        node: true,
+        vmid: true,
+        status: true,
+        startedAt: true,
+        createdAt: true,
+        os: true,
+      },
     });
     if (!s?.vmid || s.status !== 'RUNNING') return false;
-    return await readSysmon(sessionId, s.node, s.vmid, s.startedAt ?? s.createdAt);
+    return await readSysmon(
+      sessionId,
+      s.node,
+      s.vmid,
+      s.startedAt ?? s.createdAt,
+      s.os !== 'linux',
+    );
   } finally {
     reading.delete(sessionId);
   }
@@ -551,10 +576,16 @@ async function collect(
     note = agentProblem(err);
   }
 
-  // Sysmon (plano pos-revisao, item 5.3): so no Windows, e so com o agente respondendo. Cada
+  // Sysmon (plano pos-revisao, item 5.3), no Windows e no Linux, so com o agente respondendo. Cada
   // coleta le so os eventos novos (plans/sandbox-execucoes, fase 2).
-  if (result.processes && windows) {
-    result.sysmon = await readSysmon(sessionId, node, vmid, session.startedAt ?? session.createdAt);
+  if (result.processes) {
+    result.sysmon = await readSysmon(
+      sessionId,
+      node,
+      vmid,
+      session.startedAt ?? session.createdAt,
+      windows,
+    );
     // Regras Sigma sobre os eventos novos (plans/novas-analises, item 1). Falha so vai para o log:
     // a proxima coleta tenta de novo (os eventos seguem marcados como nao avaliados).
     if (result.sysmon) {
@@ -568,6 +599,7 @@ async function collect(
     for (const [what, run] of [
       ['scripts', collectScripts],
       ['cliques', collectClicks],
+      ['chamadas de API', collectCalls],
     ] as const) {
       await run(sessionId).catch((err: unknown) =>
         log.warn(`[sandbox] ${what} do ambiente ${sessionId}: ${reason(err)}`),

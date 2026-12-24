@@ -221,6 +221,7 @@ export function SandboxPanel({ entryId, purgedNote }: Props) {
 
   // ---- Ambiente pronto: console + ações ----
   if (session.status === 'RUNNING') {
+    const rebootLabel = t(session.os === 'linux' ? 'rebootNowLinux' : 'rebootNow');
     return (
       <HpsmSection title={t('title')}>
         <div className="dl-sandbox__head">
@@ -263,15 +264,15 @@ export function SandboxPanel({ entryId, purgedNote }: Props) {
             onClick={async () => {
               if (
                 await confirm({
-                  title: t('rebootNow'),
+                  title: rebootLabel,
                   message: t('rebootConfirm'),
-                  confirmLabel: t('rebootNow'),
+                  confirmLabel: rebootLabel,
                 })
               )
                 void run('reboot', () => api.post(`/sandbox/${session.id}/reboot`));
             }}
           >
-            {t('rebootNow')}
+            {rebootLabel}
           </Button>
           <Button
             size="sm"

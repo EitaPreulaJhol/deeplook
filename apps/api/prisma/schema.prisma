@@ -429,6 +429,8 @@ model SandboxSession {
   node           String
   /// Perfil de hardware usado no clone (templates/<profile>/).
   profile        String?
+  /// O sistema da VM (do template): windows ou linux.
+  os             String                @default("windows")
   vmid           Int?
   name           String
   status         SandboxStatus         @default(REQUESTED)
@@ -503,6 +505,10 @@ model SandboxSession {
   rebootAt       DateTime?
   /// A hora do boot antes do reinicio (para saber que ele voltou).
   rebootBoot     String?
+  /// Monitor de API na amostra (lib/api-monitor.ts) e ate onde cada registro foi lido, por PID.
+  apiMonitor     Boolean               @default(false)
+  apiOffsets     Json?
+  apiCalls       SandboxApiCall[]
   /// Aberto pela fila automatica do envio (lib/sandbox-auto.ts), em nome do dono da amostra.
   auto           Boolean               @default(false)
 
@@ -1935,6 +1941,28 @@ model SandboxScript {
   childEntryId String?
 
   @@unique([sessionId, sha256])
+}
+
+/// Uma chamada de API da amostra, uma vez por processo, funcao e argumentos (com a contagem).
+model SandboxApiCall {
+  id         String         @id @default(cuid())
+  sessionId  String
+  session    SandboxSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  key        String
+  pid        Int
+  image      String?
+  api        String
+  category   String
+  args       Json
+  result     String?
+  /// Partiu de memoria sem arquivo (codigo desempacotado ou injetado).
+  fromMemory Boolean        @default(false)
+  /// A primeira vez, no relogio da VM.
+  time       DateTime
+  count      Int            @default(1)
+
+  @@unique([sessionId, key])
+  @@index([sessionId, time])
 }
 
 /// Fila do sandbox automatico no envio.

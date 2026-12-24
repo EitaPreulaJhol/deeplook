@@ -25,6 +25,14 @@ RUN apt-get update \
   && apt-get purge -y curl && apt-get autoremove -y \
   && rm -rf /var/lib/apt/lists/*
 
+# Monitor de API do sandbox (apimon/, em C): os binarios de Windows que vao no CD da amostra.
+FROM debian:bookworm-slim AS apimon
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-win32 gcc-mingw-w64-i686-win32 \
+  && rm -rf /var/lib/apt/lists/*
+COPY apimon /src
+RUN sh /src/build.sh /out
+
 # Compila com as dependencias de desenvolvimento, que nao vao para a imagem final.
 FROM base AS build
 # Versoes exatas do lockfile: o npm ci falha se ele divergir do package.json.
@@ -56,6 +64,8 @@ COPY rules ./rules
 COPY sigma ./sigma
 # Leitores do Kaitai Struct (plans/analise-estatica-ampliada, item 27): scripts/vendor-kaitai.mjs.
 COPY kaitai ./kaitai
+# Monitor de API do sandbox.
+COPY --from=apimon /out ./apimon/bin
 COPY docker-entrypoint.sh ./
 RUN chmod +x docker-entrypoint.sh
 

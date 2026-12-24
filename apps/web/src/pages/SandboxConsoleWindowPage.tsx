@@ -4,7 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 
 import { api } from '../api/client';
-import type { SandboxNetworkMode, SandboxSession, SandboxStatus } from '../api/types';
+import type {
+  SandboxGuestOs,
+  SandboxNetworkMode,
+  SandboxSession,
+  SandboxStatus,
+} from '../api/types';
 import { useConfirm } from '../components/HpsmConfirm';
 import { HpsmToolbar, HpsmToolbarButton, HpsmToolbarDivider } from '../components/HpsmToolbar';
 import { IconRefresh, IconScreen, IconTrash } from '../components/icons';
@@ -56,6 +61,8 @@ export function SandboxConsoleWindowPage() {
         captureEnabled?: boolean;
         memoryDumpEnabled?: boolean;
         dllExports?: string[] | null;
+        sampleOs?: SandboxGuestOs | null;
+        apiMonitorAvailable?: boolean;
         network?: { modes: SandboxNetworkMode[]; default: SandboxNetworkMode } | null;
         session: SandboxSession | null;
       }>(`/entries/${entryId}/sandbox`),
@@ -152,6 +159,8 @@ export function SandboxConsoleWindowPage() {
             captureEnabled={query.data?.captureEnabled}
             memoryDumpEnabled={query.data?.memoryDumpEnabled}
             dllExports={query.data?.dllExports}
+            sampleOs={query.data?.sampleOs}
+            apiMonitorAvailable={query.data?.apiMonitorAvailable}
             network={query.data?.network}
             onClose={() => setLaunchOpen(false)}
             onStarted={() => setError(null)}

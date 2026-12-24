@@ -1171,6 +1171,45 @@ export interface SandboxRanScript {
   childEntryId: string | null;
 }
 
+export type SandboxGuestOs = 'windows' | 'linux';
+export type SandboxApiCategory =
+  | 'crypto'
+  | 'network'
+  | 'input'
+  | 'environment'
+  | 'memory'
+  | 'execution'
+  | 'file'
+  | 'registry'
+  | 'mutex'
+  | 'system';
+/** Um argumento: texto, numero ou o comeco de um buffer. */
+export type SandboxApiArg = string | number | null | { size: number; text?: string; hex?: string };
+
+/** GET /api/sandbox/:id/api-calls. */
+export interface SandboxApiCalls {
+  enabled: boolean;
+  counts: Partial<Record<SandboxApiCategory, number>>;
+  /** Quantas partiram de memoria sem arquivo. */
+  fromMemory: number;
+  total: number;
+  page: number;
+  pageSize: number;
+  mutexes: string[];
+  calls: {
+    id: string;
+    time: string;
+    pid: number;
+    image: string | null;
+    api: string;
+    category: SandboxApiCategory;
+    args: SandboxApiArg[];
+    result: string | null;
+    fromMemory: boolean;
+    count: number;
+  }[];
+}
+
 /** GET /api/sandbox/:id/scripts. */
 export interface SandboxScripts {
   enabled: boolean;
@@ -2020,6 +2059,8 @@ export interface SandboxSession {
   autoRunError?: string | null;
   /** Aberto pela fila automatica do envio. */
   auto?: boolean;
+  /** O sistema da VM. */
+  os?: SandboxGuestOs;
   rebootStatus?: 'REBOOTING' | 'DONE' | 'FAILED' | null;
 }
 

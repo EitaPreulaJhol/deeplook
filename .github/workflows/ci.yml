@@ -160,6 +160,19 @@ jobs:
         run: npm run test:coverage
 
   # ---------------------------------------------------------------------------
+  # Monitor de API do sandbox (C, para Windows): compila com o mingw e roda no Wine uma "amostra" que
+  # cifra, le, injeta e cria um filho da outra arquitetura.
+  # ---------------------------------------------------------------------------
+  apimon:
+    name: Monitor de API (Wine)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Testes em 32 e 64 bits
+        run: docker run --rm -v "$PWD/apps/api/apimon:/src:ro" debian:bookworm-slim sh /src/test/run.sh
+
+  # ---------------------------------------------------------------------------
   # Navegador isolado da captura de pagina: testes do proxy de saida, sem rede.
   # ---------------------------------------------------------------------------
   capture:
