@@ -80,8 +80,14 @@ export function helperScript(minutes: number): string {
     '      if (-not $name -or -not $i.IsEnabled -or $i.IsOffscreen) { continue }',
     '      $choice = $i.ControlType -eq $ct::CheckBox -or $i.ControlType -eq $ct::RadioButton',
     '      if ($choice) { if ($name -notmatch $accepts) { continue } } elseif ($name -notmatch $proceeds) { continue }',
-    // A barra de titulo tem um "Fechar" que encerraria a amostra.
+    // A barra de titulo tem um "Fechar" que encerraria a amostra. Alguns programas desenham a deles, sem
+    // identificacao: vale o canto da janela. No navegador, fechar e sempre a janela ou a aba.
     "      if ($i.AutomationId -eq 'Close' -or $i.ClassName -like '*TitleBar*') { continue }",
+    "      if ($name -match '^(close|fechar)$') {",
+    "        if ('msedge', 'chrome', 'firefox', 'iexplore' -contains $proc) { continue }",
+    '        $b = $i.BoundingRectangle; $f = $c.BoundingRectangle',
+    '        if ($b.Top - $f.Top -lt 16 -and $f.Right - $b.Right -lt 16) { continue }',
+    '      }',
     "      $key = (($e.GetRuntimeId() -join '.') + '|' + $name)",
     '      if ($seen[$key] -ge 2) { continue }',
     '      if (-not (Use-Element $e $choice)) { continue }',
