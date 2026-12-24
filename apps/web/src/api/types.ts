@@ -2090,6 +2090,11 @@ export interface SandboxProcessNode {
   integrity: string | null;
   cwd: string | null;
   sha256: string | null;
+  description: string | null;
+  company: string | null;
+  version: string | null;
+  originalName: string | null;
+  openedBy: { image: string; pid: number | null } | null;
   time: string;
   via: 'sample' | 'child' | SandboxLinkedProcess['via'];
   by: string | null;

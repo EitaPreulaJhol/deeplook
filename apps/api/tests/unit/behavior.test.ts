@@ -44,6 +44,57 @@ test('toda técnica existe no ATT&CK embutido e todo comportamento tem frase no 
 
 const LINUX = /^(?:linux|sshKeys$|ldPreload$|kernelModule$|reverseShell$)/;
 const POSITIVE: [string, BehaviorEvent[]][] = [
+  [
+    'officeRuns',
+    [
+      ev(1, {
+        Image: 'C:\\Windows\\System32\\cmd.exe',
+        ParentImage: 'C:\\Program Files\\Microsoft Office\\root\\Office16\\EXCEL.EXE',
+        CommandLine: 'cmd /c calc',
+      }),
+    ],
+  ],
+  [
+    'disablesUpdates',
+    [reg('HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU\\NoAutoUpdate')],
+  ],
+  ['editsHosts', [file('C:\\Windows\\System32\\drivers\\etc\\hosts')]],
+  ['wifiPasswords', [run('netsh wlan show profile name="casa" key=clear')]],
+  [
+    'appInitDll',
+    [
+      reg(
+        'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Windows\\AppInit_DLLs',
+        'C:\\x.dll',
+      ),
+    ],
+  ],
+  [
+    'browserExtension',
+    [
+      file(
+        'C:\\Users\\a\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Extensions\\abc\\1\\m.js',
+      ),
+    ],
+  ],
+  ['hiddenPowershell', [run('powershell -w hidden -c calc')]],
+  ['decodesFile', [run('certutil -decode a.txt a.exe')]],
+  [
+    'compilesCode',
+    [run('csc.exe /out:a.exe a.cs', 'C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe')],
+  ],
+  [
+    'runsCopy',
+    [
+      ev(1, { Image: 'D:\\fatura.exe', Hashes: `MD5=1,SHA256=${'AB'.repeat(32)}` }),
+      ev(1, { Image: 'C:\\Users\\a\\x.exe', Hashes: `SHA256=${'ab'.repeat(32)}` }),
+    ],
+  ],
+  ['hidesFiles', [run('attrib +h +s C:\\Users\\a\\x.exe')]],
+  ['changesPermissions', [run('icacls . /grant Everyone:F /T /C /Q')]],
+  ['hidesInStream', [ev(15, { TargetFilename: 'C:\\Users\\a\\nota.txt:carga.exe' })]],
+  ['scansNetwork', Array.from({ length: 10 }, (_, i) => net(`10.0.0.${i + 1}`, '445'))],
+  ['directIp', [net('45.9.9.9', '443')]],
   ['deleteBackups', [run('vssadmin.exe Delete Shadows /All /Quiet')]],
   ['deleteBackups', [run('wmic shadowcopy delete')]],
   ['massEncrypt', Array.from({ length: 15 }, (_, i) => file(`C:\\Users\\a\\n${i}.docx.lokd`))],
@@ -149,10 +200,34 @@ test('uso comum do Windows não vira comportamento', () => {
         'DWORD (0x00000001)',
       ),
       net('10.0.0.5', '4444'),
+      net('10.0.0.5', '445'),
       dns('settings-win.data.microsoft.com'),
+      ev(15, { TargetFilename: 'C:\\Users\\a\\x.exe:Zone.Identifier' }),
+      run('attrib -r C:\\Temp\\a.txt'),
+      run('icacls C:\\Temp'),
+      reg(
+        'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Windows\\AppInit_DLLs',
+        '(Empty)',
+      ),
+      // O PowerShell compila por conta propria (Add-Type).
+      ev(1, {
+        Image: 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe',
+        ParentImage: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+        CommandLine: 'csc.exe /noconfig @a.cmdline',
+      }),
     ),
     [],
   );
+});
+
+test('endereço que o DNS respondeu não é conexão direta, mesmo registrado depois', () => {
+  const list = ids(
+    net('45.9.9.9', '443'),
+    ev(22, { QueryName: 'site.com', QueryResults: 'type:  5 cdn.net;::ffff:45.9.9.9;' }),
+  );
+  assert.ok(list.includes('contactsInternet') && !list.includes('directIp'), list.join());
+  // Na internet simulada, o endereco inventado pelo gateway.
+  assert.ok(!ids(net('198.18.0.22', '443')).includes('directIp'));
 });
 
 test('provas sem repetir, no máximo 5, e o mais grave primeiro', () => {
@@ -167,6 +242,7 @@ test('provas sem repetir, no máximo 5, e o mais grave primeiro', () => {
     [
       ['clearLogs', 1, 1],
       ['dropExecutable', 7, 5],
+      ['directIp', 1, 1],
       ['contactsInternet', 1, 1],
     ],
   );

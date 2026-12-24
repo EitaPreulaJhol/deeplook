@@ -130,6 +130,14 @@ function ProcessDetails({
     [t('procIntegrity'), p.integrity],
     [t('procCwd'), p.cwd],
     ['SHA-256', p.sha256],
+    [
+      t('procVersion'),
+      [p.description, p.company, p.version, p.originalName].filter(Boolean).join(' · ') || null,
+    ],
+    [
+      t('procOpenedBy'),
+      p.openedBy && `${p.openedBy.image}${p.openedBy.pid ? ` (${p.openedBy.pid})` : ''}`,
+    ],
     [t('procWhy'), why],
     [t('procFindings'), findings.join(' · ') || null],
   ];

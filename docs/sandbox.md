@@ -575,6 +575,12 @@ What ANY.RUN lists in its plans (December 2026), next to what DeepLook has:
 | Threat intelligence from millions of public analyses | **no**: only your samples and the feeds you turn on |
 | Opening in seconds | depends on your server: each environment boots the system |
 
+**How this was checked.** The behaviours named in 33 public ANY.RUN reports (ransomware, stealers, RATs, macros
+and Linux) were compared with DeepLook's, and the ones that recurred and were missing were added. Still not
+named here: the family that a network signature points to (the Suricata alert shows it), the country and network
+owner (ASN) of each destination, and small steps of a script, which DeepLook shows as the script itself. The same
+sample was not run on both services.
+
 ### Endpoints
 
 | Method | Route | Function |

@@ -88,6 +88,20 @@ test('cada comportamento por chamada, e o uso comum de fora', () => {
   const positive: [string, StoredCall][] = [
     ['readsBrowser', call('CreateFileW', ['C:\\u\\Chrome\\User Data\\Default\\Login Data'])],
     ['readsWallet', call('FindFirstFileW', ['C:\\u\\Exodus\\*'])],
+    ['readsSecrets', call('CreateFileW', ['C:\\u\\FileZilla\\recentservers.xml'])],
+    [
+      'readsMailProfiles',
+      call('RegOpenKeyExW', [
+        'HKCU',
+        'Software\\Microsoft\\Office\\16.0\\Outlook\\Profiles\\Outlook',
+      ]),
+    ],
+    [
+      'listsSoftware',
+      call('RegOpenKeyExW', ['HKLM', 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall']),
+    ],
+    ['readsMachineId', call('RegQueryValueExW', ['MachineGuid'])],
+    ['knownMutex', call('CreateMutexW', ['Rmc-AB12CD'])],
     ['unprotectsData', call('CryptUnprotectData', [{ size: 3 }])],
     ['keylogger', call('SetWindowsHookExW', [13, 0])],
     ['keylogger', call('GetAsyncKeyState', [], { count: 700 })],
@@ -132,6 +146,8 @@ test('cada comportamento por chamada, e o uso comum de fora', () => {
       call('GetAsyncKeyState', [1], { count: 2 }),
       call('BitBlt', [32, 32, '0xcc0020']),
       call('SetWindowsHookExW', [5, 0]),
+      call('CreateMutexW', ['Global\\MeuPrograma']),
+      call('RegQueryValueExW', ['MachineGuid'], { image: 'C:\\Windows\\System32\\cmd.exe' }),
     ]),
     [],
   );

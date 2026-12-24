@@ -5,6 +5,53 @@ import { define, type Pairs } from './core';
  * presente e sem jargao. O teste tests/unit/behavior.test.ts da API reprova um id sem frase.
  */
 export const messages = {
+  officeRuns: [
+    'O documento abre programas do Windows que executam código',
+    'The document opens Windows programs that run code',
+  ],
+  disablesUpdates: ['Desliga as atualizações do Windows', 'Turns off Windows updates'],
+  editsHosts: [
+    'Altera o arquivo hosts, para desviar ou bloquear sites',
+    'Changes the hosts file, to redirect or block sites',
+  ],
+  wifiPasswords: ['Lê as senhas das redes Wi-Fi', 'Reads the Wi-Fi passwords'],
+  appInitDll: ['Faz uma DLL carregar em todos os programas', 'Makes a DLL load into every program'],
+  browserExtension: [
+    'Instala uma extensão no navegador por fora da loja',
+    'Installs a browser extension outside the store',
+  ],
+  hiddenPowershell: [
+    'Roda o PowerShell com a janela escondida',
+    'Runs PowerShell with its window hidden',
+  ],
+  decodesFile: ['Decodifica um arquivo com o certutil', 'Decodes a file with certutil'],
+  compilesCode: ['Compila código na própria máquina', 'Compiles code on the machine itself'],
+  runsCopy: ['Roda uma cópia de si em outra pasta', 'Runs a copy of itself from another folder'],
+  hidesFiles: ['Esconde arquivos com o attrib', 'Hides files with attrib'],
+  changesPermissions: [
+    'Muda o dono ou as permissões de arquivos',
+    'Changes the owner or the permissions of files',
+  ],
+  hidesInStream: [
+    'Esconde dados num fluxo alternativo de um arquivo',
+    'Hides data in an alternate stream of a file',
+  ],
+  scansNetwork: ['Varre a rede atrás de outras máquinas', 'Scans the network for other machines'],
+  directIp: [
+    'Conecta direto a um endereço IP, sem consultar um nome',
+    'Connects straight to an IP address, without looking up a name',
+  ],
+  readsSecrets: [
+    'Lê senhas e sessões guardadas por outros programas',
+    'Reads passwords and sessions saved by other programs',
+  ],
+  readsMailProfiles: ['Lê as contas do Outlook', 'Reads the Outlook accounts'],
+  listsSoftware: ['Lista os programas instalados', 'Lists the installed programs'],
+  readsMachineId: ['Lê a identificação da máquina', 'Reads what identifies the machine'],
+  knownMutex: [
+    'Usa um mutex próprio de um malware conhecido',
+    'Uses a mutex that belongs to a known malware',
+  ],
   deleteBackups: [
     'Apaga as cópias de segurança do Windows ou impede a recuperação do sistema',
     'Deletes Windows backups or blocks system recovery',

@@ -576,6 +576,12 @@ O que o ANY.RUN lista nos planos (dezembro de 2026), ao lado do que o DeepLook t
 | Inteligência de milhões de análises públicas | **não**: só as suas amostras e os feeds que você ligar |
 | Abrir em segundos | depende do seu servidor: cada ambiente liga o sistema |
 
+**Como foi conferido.** Os comportamentos nomeados em 33 relatórios públicos do ANY.RUN (ransomware, ladrões de
+dados, RATs, macros e Linux) foram comparados com os do DeepLook, e os que se repetiam e faltavam entraram. Ainda
+não aparecem com nome: a família que uma assinatura de rede aponta (o alerta do Suricata a mostra), o país e o
+dono da rede (ASN) de cada destino, e os passos miúdos de um script, que o DeepLook mostra pelo próprio script.
+A mesma amostra não foi rodada nos dois serviços.
+
 ### Endpoints
 
 | Método | Rota | Função |

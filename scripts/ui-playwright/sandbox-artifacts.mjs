@@ -187,7 +187,7 @@ state.sandboxTimelines = {
   },
 };
 const procNode = (guid, parent, pid, image, cmd, extra = {}) => ({
-  guid, parent, pid, image, cmd, user: 'FIN-042\\ana', integrity: 'High', cwd: 'C:\\Users\\ana\\Downloads\\', sha256: 'ab'.repeat(32), time: at(1, 0), via: parent ? 'child' : 'sample', by: null, counts: {}, apiCalls: 0, behaviors: [], sigma: [], ...extra,
+  guid, parent, pid, image, cmd, user: 'FIN-042\\ana', integrity: 'High', cwd: 'C:\\Users\\ana\\Downloads\\', sha256: 'ab'.repeat(32), description: 'Fatura', company: 'Acme', version: '1.0', originalName: null, openedBy: { image: 'C:\\Windows\\explorer.exe', pid: 4328 }, time: at(1, 0), via: parent ? 'child' : 'sample', by: null, counts: {}, apiCalls: 0, behaviors: [], sigma: [], ...extra,
 });
 state.sandboxProcesses = {
   'sb-e1': {

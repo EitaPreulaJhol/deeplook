@@ -593,6 +593,8 @@ export const messages = {
   procUser: ['Usuário', 'User'],
   procIntegrity: ['Integridade', 'Integrity'],
   procCwd: ['Pasta', 'Folder'],
+  procVersion: ['Diz ser', 'Claims to be'],
+  procOpenedBy: ['Aberto por', 'Opened by'],
   procWhy: ['Por que está aqui', 'Why it is here'],
   procFindings: ['Achados', 'Findings'],
   procEvents: ['O que ele fez', 'What it did'],

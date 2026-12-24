@@ -24,6 +24,13 @@ export interface ProcessNode {
   integrity: string | null;
   cwd: string | null;
   sha256: string | null;
+  /** O que o programa diz de si: descricao, empresa, versao e o nome original. */
+  description: string | null;
+  company: string | null;
+  version: string | null;
+  originalName: string | null;
+  /** Quem o abriu, mesmo de fora da arvore. */
+  openedBy: { image: string; pid: number | null } | null;
   time: string;
   via: SampleVia;
   /** O processo da amostra que o ligou (injecao, arquivo gravado...). */
@@ -83,6 +90,13 @@ export async function processTree(
       integrity: str(d.IntegrityLevel),
       cwd: str(d.CurrentDirectory),
       sha256: /SHA256=([0-9A-F]{64})/i.exec(str(d.Hashes) ?? '')?.[1].toLowerCase() ?? null,
+      description: str(d.Description),
+      company: str(d.Company),
+      version: str(d.FileVersion),
+      originalName: str(d.OriginalFileName),
+      openedBy: str(d.ParentImage)
+        ? { image: str(d.ParentImage)!, pid: Number(d.ParentProcessId) || null }
+        : null,
       time: apiTime(m.at, offsetMs),
       via: m.via,
       by: m.by,

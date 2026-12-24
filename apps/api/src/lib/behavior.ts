@@ -62,6 +62,10 @@ interface Context {
   written: Set<string>;
   /** Imagens dos processos da amostra (minusculas): apagar uma delas e se apagar. */
   own: Set<string>;
+  /** SHA-256 de cada programa da amostra que rodou, com o caminho da primeira vez. */
+  hashes: Map<string, string>;
+  /** Enderecos que o DNS respondeu na execucao. */
+  resolved: Set<string>;
 }
 
 const EVIDENCE_MAX = 5;
@@ -110,11 +114,30 @@ const publicPeer = (e: BehaviorEvent): string | null => {
     : null;
 };
 
+const sha256Of = (e: BehaviorEvent): string | undefined =>
+  /SHA256=([0-9A-F]{64})/i.exec(e.data.Hashes ?? '')?.[1].toLowerCase();
+const OFFICE = /\\(?:winword|excel|powerpnt|onenote|outlook|mspub|msaccess|eqnedt32)\.exe$/i;
+/** Portas de administracao e de compartilhamento: muitos destinos numa delas e varredura. */
+const SCANNED = new Set(['22', '23', '135', '139', '445', '1433', '3306', '3389', '5555', '5900']);
 const EXECUTABLE = /\.(exe|dll|scr|com|pif|sys|cpl|ps1|bat|cmd|vbs|vbe|js|jse|wsf|hta|msi|jar)$/i;
 const DISCOVERY =
-  /(?:^|[\\"\s])(whoami|systeminfo|ipconfig|tasklist|quser|qwinsta|netstat|nltest|arp|hostname|route|klist|wevtutil\s+qe)(?:\.exe)?(?=["\s]|$)|\bnet1?(?:\.exe)?"?\s+(?:view|user|group|localgroup|config|accounts|share)\b/i;
+  /(?:^|[\\"\s])(whoami|systeminfo|ipconfig|tasklist|quser|qwinsta|netstat|nltest|arp|hostname|route|klist|wevtutil\s+qe|wmic\s+(?:os|computersystem|bios|cpu|logicaldisk|diskdrive|process|product|useraccount|startup))(?:\.exe)?(?=["\s]|$)|\bnet1?(?:\.exe)?"?\s+(?:view|user|group|localgroup|config|accounts|share)\b/i;
 
 export const BEHAVIOR_RULES: Rule[] = [
+  // ---- entrada
+  {
+    // Um documento que abre um interpretador ou um programa do Windows que carrega codigo.
+    id: 'officeRuns',
+    level: 'high',
+    techniques: ['T1204.002'],
+    match: (e) =>
+      e.eventId === 1 &&
+      OFFICE.test(e.data.ParentImage ?? '') &&
+      /\\(?:cmd|powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin|msbuild|installutil|wmic|curl|schtasks|explorer)\.exe$/i.test(
+        e.data.Image ?? '',
+      ) &&
+      (e.data.CommandLine ?? e.data.Image),
+  },
   // ---- impacto
   {
     id: 'deleteBackups',
@@ -167,6 +190,23 @@ export const BEHAVIOR_RULES: Rule[] = [
       ),
       reg(/\\Windows Defender\\.*(Disable\w+|Exclusions\\.+)$/i, /^(?!DWORD \(0x00000000\)$)/i),
     ),
+  },
+  {
+    id: 'disablesUpdates',
+    level: 'medium',
+    techniques: ['T1685'],
+    match: any(
+      reg(/\\WindowsUpdate\\AU\\(?:NoAutoUpdate|AUOptions)$/i),
+      cmd(
+        /\b(?:sc|net1?)(?:\.exe)?"?\s+(?:stop|config|delete)\s+"?(?:wuauserv|usosvc|waasmedicsvc)/i,
+      ),
+    ),
+  },
+  {
+    id: 'editsHosts',
+    level: 'high',
+    techniques: ['T1565.001'],
+    match: file(/\\drivers\\etc\\hosts$/i),
   },
   {
     id: 'changeFirewall',
@@ -241,6 +281,12 @@ export const BEHAVIOR_RULES: Rule[] = [
       cmd(/\\Login Data\b|logins\.json|key4\.db|cookies\.sqlite/i),
     ),
   },
+  {
+    id: 'wifiPasswords',
+    level: 'high',
+    techniques: ['T1016.002'],
+    match: cmd(/netsh.*wlan.*(?:key\s*=\s*clear|export\s+profile)/i),
+  },
   // ---- injecao
   {
     id: 'injectThread',
@@ -295,6 +341,32 @@ export const BEHAVIOR_RULES: Rule[] = [
       (e.data.Destination ?? e.data.Query ?? e.data.Consumer ?? e.data.Name ?? 'WMI'),
   },
   {
+    id: 'appInitDll',
+    level: 'high',
+    techniques: ['T1546.010'],
+    match: reg(
+      /\\Windows NT\\CurrentVersion\\Windows\\(?:AppInit_DLLs|LoadAppInit_DLLs)$/i,
+      /^(?!DWORD \(0x00000000\)$|\(Empty\)$)./i,
+    ),
+  },
+  {
+    // Uma extensao gravada direto na pasta do perfil, por fora da loja.
+    id: 'browserExtension',
+    level: 'high',
+    techniques: ['T1176'],
+    match: any(
+      (e) =>
+        e.eventId === 11 &&
+        !/\\(?:chrome|msedge|brave|firefox|opera|vivaldi)\.exe$/i.test(e.data.Image ?? '') &&
+        /\\User Data\\[^\\]+\\Extensions\\|\\Profiles\\[^\\]+\\extensions\\/i.test(
+          e.data.TargetFilename ?? '',
+        ) &&
+        e.data.TargetFilename,
+      cmd(/--load-extension=/i),
+      reg(/\\ExtensionInstallForcelist\\/i),
+    ),
+  },
+  {
     id: 'hijackDebugger',
     level: 'high',
     techniques: ['T1546.012'],
@@ -318,6 +390,66 @@ export const BEHAVIOR_RULES: Rule[] = [
     ),
   },
   {
+    // So a janela escondida: o -ExecutionPolicy Bypass sozinho, muito instalador usa.
+    id: 'hiddenPowershell',
+    level: 'medium',
+    techniques: ['T1059.001', 'T1564.003'],
+    match: cmd(/\b(?:powershell|pwsh)(?:\.exe)?\b.*\s[-/]w[a-z]*\s+["']?(?:hidden|1\b)/i),
+  },
+  {
+    id: 'decodesFile',
+    level: 'medium',
+    techniques: ['T1140'],
+    match: cmd(/certutil.*\s[-/]decode(?:hex)?\b/i),
+  },
+  {
+    // O .NET compila sozinho para o PowerShell: so conta aberto por outro programa.
+    id: 'compilesCode',
+    level: 'medium',
+    techniques: ['T1027.004'],
+    match: (e) =>
+      e.eventId === 1 &&
+      /\\(?:csc|vbc|jsc)\.exe$/i.test(e.data.Image ?? '') &&
+      !/\\(?:powershell|pwsh|msbuild)\.exe$/i.test(e.data.ParentImage ?? '') &&
+      e.data.CommandLine,
+  },
+  {
+    // O mesmo programa, de outra pasta: a copia que fica na maquina.
+    id: 'runsCopy',
+    level: 'medium',
+    techniques: ['T1036.005'],
+    match: (e, ctx) => {
+      const sha = e.eventId === 1 && sha256Of(e);
+      const first = sha && ctx.hashes.get(sha);
+      return first && first !== (e.data.Image ?? '').toLowerCase() && e.data.Image;
+    },
+  },
+  {
+    id: 'hidesFiles',
+    level: 'medium',
+    techniques: ['T1564.001'],
+    match: cmd(/\battrib(?:\.exe)?"?\s.*\+[hs]\b/i),
+  },
+  {
+    id: 'changesPermissions',
+    level: 'medium',
+    techniques: ['T1222.001'],
+    match: cmd(
+      /\b(?:icacls|cacls|xcacls)(?:\.exe)?"?\s.*\/(?:grant|deny|reset|setowner|inheritance|[gpd]\b)|\btakeown(?:\.exe)?"?\s/i,
+    ),
+  },
+  {
+    // Zone.Identifier e a marca de arquivo baixado, que o proprio Windows grava.
+    id: 'hidesInStream',
+    level: 'medium',
+    techniques: ['T1564.004'],
+    match: (e) =>
+      e.eventId === 15 &&
+      /^[A-Z]:\\.*:[^\\:]+/i.test(e.data.TargetFilename ?? '') &&
+      !/:(?:Zone\.Identifier|SmartScreen|\$DATA)(?::\$DATA)?$/i.test(e.data.TargetFilename ?? '') &&
+      e.data.TargetFilename,
+  },
+  {
     id: 'downloadTool',
     level: 'high',
     techniques: ['T1105'],
@@ -330,7 +462,7 @@ export const BEHAVIOR_RULES: Rule[] = [
     level: 'medium',
     techniques: ['T1218'],
     match: cmd(
-      /mshta(\.exe)?"?\s+.*(https?:|javascript:|vbscript:)|regsvr32.*(scrobj|\/i:http)|rundll32.*(javascript:|\\(Temp|Public|ProgramData|AppData)\\)|(installutil|regasm|regsvcs|msbuild|cmstp)(\.exe)?"?\s.*\\(Temp|Public|ProgramData|AppData)\\/i,
+      /mshta(\.exe)?"?\s+.*(https?:|javascript:|vbscript:)|regsvr32.*(scrobj|\/i:http|\\(Temp|Public|ProgramData|AppData|Downloads)\\)|rundll32.*(javascript:|\\(Temp|Public|ProgramData|AppData)\\)|(installutil|regasm|regsvcs|msbuild|cmstp)(\.exe)?"?\s.*\\(Temp|Public|ProgramData|AppData)\\/i,
     ),
   },
   {
@@ -474,6 +606,27 @@ export const BEHAVIOR_RULES: Rule[] = [
         : null;
     },
   },
+  {
+    id: 'scansNetwork',
+    level: 'high',
+    techniques: ['T1046'],
+    min: 10,
+    match: (e) =>
+      e.eventId === 3 &&
+      SCANNED.has(e.data.DestinationPort ?? '') &&
+      e.data.DestinationIp &&
+      `${e.data.DestinationIp}:${e.data.DestinationPort}`,
+  },
+  {
+    // Endereco escrito no proprio programa: nenhum nome foi consultado.
+    id: 'directIp',
+    level: 'low',
+    techniques: ['T1071'],
+    match: (e, ctx) => {
+      const ip = e.data.DestinationIp ?? '';
+      return !/^198\.1[89]\./.test(ip) && !ctx.resolved.has(ip) && publicPeer(e);
+    },
+  },
   // ---- Linux (lib/sandbox-linux.ts)
   {
     id: 'linuxCron',
@@ -596,7 +749,21 @@ const ORDER: BehaviorLevel[] = ['high', 'medium', 'low'];
  * processos da amostra, em ordem de tempo.
  */
 export function behaviorsOf(events: BehaviorEvent[], offsetMs = 0): Behavior[] {
-  const ctx: Context = { written: new Set(), own: new Set() };
+  const ctx: Context = {
+    written: new Set(),
+    own: new Set(),
+    hashes: new Map(),
+    // Antes de tudo: o Sysmon as vezes registra a consulta depois da conexao.
+    resolved: new Set(
+      events
+        .flatMap((e) =>
+          e.eventId === 22
+            ? ((e.data.QueryResults ?? '').match(/[0-9a-f:.]*[.:][0-9a-f:.]+/gi) ?? [])
+            : [],
+        )
+        .map((ip) => ip.replace(/^::ffff:/i, '')),
+    ),
+  };
   const found = new Map<Rule, { keys: Set<string>; evidence: BehaviorEvidence[] }>();
   for (const e of events) {
     for (const rule of BEHAVIOR_RULES) {
@@ -623,6 +790,8 @@ export function behaviorsOf(events: BehaviorEvent[], offsetMs = 0): Behavior[] {
     // Programas do Windows abertos pela amostra (cmd, powershell) nao sao ela.
     if (e.eventId === 1 && e.data.Image && !/^[A-Z]:\\Windows\\/i.test(e.data.Image)) {
       ctx.own.add(e.data.Image.toLowerCase());
+      const sha = sha256Of(e);
+      if (sha && !ctx.hashes.has(sha)) ctx.hashes.set(sha, e.data.Image.toLowerCase());
     }
   }
   return BEHAVIOR_RULES.flatMap((rule) => {
@@ -642,7 +811,7 @@ export function behaviorsOf(events: BehaviorEvent[], offsetMs = 0): Behavior[] {
 }
 
 /** Os tipos de evento que alguma regra le (os outros nem saem do banco). */
-const EVENT_IDS = [1, 3, 8, 10, 11, 13, 19, 20, 21, 22, 23, 25, 26];
+const EVENT_IDS = [1, 3, 8, 10, 11, 13, 15, 19, 20, 21, 22, 23, 25, 26];
 
 /** Os comportamentos da amostra numa execucao. */
 export async function sessionBehaviors(sessionId: string, tree: SampleTree): Promise<Behavior[]> {
@@ -735,6 +904,18 @@ const opens = (re: RegExp) => (c: StoredCall) =>
   re.test(words(c)) &&
   words(c);
 
+const opensKey = (re: RegExp) => (c: StoredCall) =>
+  /^RegOpenKeyEx/.test(c.api) && re.test(String(c.args[1] ?? '')) && String(c.args[1]);
+/** Chamada de um programa que nao e do Windows: o PowerShell le isso tudo por conta propria. */
+const byProgram = (c: StoredCall) => !/^[A-Z]:\\Windows\\/i.test(c.image ?? '');
+const MUTEXES: [RegExp, string][] = [
+  [/^Rmc-[A-Z0-9]{6}$/, 'Remcos'],
+  [/^AsyncMutex_/, 'AsyncRAT'],
+  [/^DcRatMutex_/, 'DcRat'],
+  [/^(?:Global\\)?QSR_MUTEX_/, 'Quasar'],
+  [/^(?:Global\\)?MsWinZonesCacheCounterMutexA/, 'WannaCry'],
+];
+
 /** Sobre as chamadas de API da amostra (lib/api-monitor.ts): o que o Sysmon nao registra. */
 /** Android: consulta a dados do aparelho, e telas que o aplicativo abre. */
 const queries = (c: StoredCall, uri: RegExp) =>
@@ -759,6 +940,51 @@ export const CALL_RULES: CallRule[] = [
     match: opens(
       /wallet\.dat|\\(?:Exodus|Electrum|Ethereum|Atomic|Coinomi|MetaMask|Ledger Live)\\|nkbihfbeogaeaoehlefnkodbefgpgknn/i,
     ),
+  },
+  {
+    // O que os ladroes de dados levam alem do navegador.
+    id: 'readsSecrets',
+    level: 'high',
+    techniques: ['T1552.001'],
+    match: opens(
+      /\\(?:FileZilla\\(?:recentservers|sitemanager)\.xml|WinSCP\.ini|Thunderbird\\Profiles|Telegram Desktop\\tdata|discord\w*\\Local Storage|Steam\\config|\.ssh\\id_|\.aws\\credentials|\.azure\\|OpenVPN\\config|NordVPN|\.purple\\accounts\.xml)/i,
+    ),
+  },
+  {
+    id: 'readsMailProfiles',
+    level: 'high',
+    techniques: ['T1114.001'],
+    match: (c) => opensKey(/\\Outlook\\Profiles|\\Windows Messaging Subsystem\\Profiles/i)(c),
+  },
+  {
+    id: 'listsSoftware',
+    level: 'low',
+    techniques: ['T1518'],
+    match: (c) => byProgram(c) && opensKey(/\\CurrentVersion\\Uninstall(?:\\|$)/i)(c),
+  },
+  {
+    id: 'readsMachineId',
+    level: 'low',
+    techniques: ['T1082'],
+    match: (c) =>
+      byProgram(c) &&
+      /^RegQueryValueEx/.test(c.api) &&
+      /^(?:MachineGuid|SystemBiosVersion|SystemManufacturer|SystemProductName|ProcessorNameString|InstallDate|DigitalProductId|ProductId)$/i.test(
+        words(c),
+      ) &&
+      words(c),
+  },
+  {
+    // Nomes que so um malware conhecido usa, e que ele traz de fabrica.
+    id: 'knownMutex',
+    level: 'high',
+    techniques: [],
+    match: (c) => {
+      if (!/Mutex/.test(c.api)) return null;
+      const name = words(c);
+      const family = MUTEXES.find(([re]) => re.test(name))?.[1];
+      return family && `${family}: ${name}`;
+    },
   },
   {
     id: 'unprotectsData',
