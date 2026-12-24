@@ -4,6 +4,7 @@ import { prisma } from './prisma';
 import { guestIsWindows, guestRun } from './sandbox-artifacts';
 import { runnerNetworkFile, runnerNetworkModes } from './sandbox-control';
 import { powershell } from './sandbox-memdump';
+import { enableScripts } from './sandbox-scripts';
 
 /**
  * Modos de rede do ambiente (docs/sandbox):
@@ -71,24 +72,40 @@ export async function installCa(s: Vm): Promise<void> {
 const TICK_MS = 10_000;
 
 /**
- * Os ambientes sem execucao automatica: a CA entra assim que o agente responde, para quem vai rodar
+ * Os ambientes sem execucao automatica: a CA (e o registro dos scripts) entra assim que o agente responde, para quem vai rodar
  * a amostra a mao. Na execucao automatica, ela e instalada logo antes da amostra (sandbox-autorun).
  */
 export async function networkTick(): Promise<void> {
   const waiting = await prisma.sandboxSession.findMany({
     where: {
       status: 'RUNNING',
-      tlsInspect: true,
-      tlsCaAt: null,
-      OR: [{ autoRun: null }, { autoRun: { in: ['DONE', 'FAILED'] } }],
+      AND: [
+        {
+          OR: [
+            { tlsInspect: true, tlsCaAt: null },
+            ...(env.SANDBOX_SCRIPTS === 'true' ? [{ scriptsAt: null }] : []),
+          ],
+        },
+        { OR: [{ autoRun: null }, { autoRun: { in: ['DONE', 'FAILED'] } }] },
+        { OR: [{ rebootStatus: null }, { rebootStatus: { not: 'REBOOTING' } }] },
+      ],
     },
-    select: { id: true, node: true, vmid: true },
+    select: {
+      id: true,
+      node: true,
+      vmid: true,
+      tlsInspect: true,
+      tlsCaAt: true,
+      scriptsAt: true,
+    },
   });
   for (const s of waiting) {
     if (!s.vmid) continue;
     // Ainda dando boot: tenta na proxima.
     const windows = await guestIsWindows(s.node, s.vmid).catch(() => null);
-    if (windows) await installCa(s);
+    if (!windows) continue;
+    if (s.tlsInspect && !s.tlsCaAt) await installCa(s);
+    if (!s.scriptsAt) await enableScripts(s);
   }
 }
 

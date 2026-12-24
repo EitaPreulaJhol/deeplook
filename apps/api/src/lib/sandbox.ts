@@ -19,8 +19,11 @@ import { finishNetwork } from './network-events';
 import { prisma } from './prisma';
 import { s3 } from './s3';
 import { collectArtifacts, startArtifactCollector } from './sandbox-artifacts';
+import { startAuto } from './sandbox-auto';
 import { control, controlNode, SandboxControlError, uploadIso, waitTask } from './sandbox-control';
 import { type NetworkMode, networkOptions, startNetwork } from './sandbox-network';
+import { startReboot } from './sandbox-reboot';
+import { startWatch } from './sandbox-watch';
 
 const execFileAsync = promisify(execFile);
 
@@ -164,7 +167,7 @@ export async function countActive(): Promise<{
     total,
     perAnalyst: (analystId: string) =>
       prisma.sandboxSession.count({
-        where: { analystId, status: { in: ACTIVE_STATUSES } },
+        where: { analystId, auto: false, status: { in: ACTIVE_STATUSES } },
       }),
   };
 }
@@ -185,6 +188,9 @@ export async function createSession(
     dllExport,
     network,
     tlsInspect = true,
+    interact = false,
+    reboot = false,
+    auto = false,
     profile = env.QEMU_PROFILE,
   }: {
     autoRun?: boolean;
@@ -201,6 +207,11 @@ export async function createSession(
     network?: NetworkMode;
     /** Abrir o TLS no modo internet (no simulado, sempre). */
     tlsInspect?: boolean;
+    /** Usuario simulado e reinicio do Windows, na execucao automatica. */
+    interact?: boolean;
+    reboot?: boolean;
+    /** Aberto pela fila do envio: fora do limite por pessoa. */
+    auto?: boolean;
     /** Perfil de hardware/template do clone (templates/<id>). */
     profile?: string;
   } = {},
@@ -229,7 +240,7 @@ export async function createSession(
       error: `Limite de ${env.SANDBOX_MAX_ACTIVE} ambientes ativos atingido. Descarte um ambiente antes de criar outro.`,
     };
   }
-  const mine = await active.perAnalyst(analystId);
+  const mine = auto ? 0 : await active.perAnalyst(analystId);
   if (mine >= env.SANDBOX_MAX_PER_USER) {
     return {
       ok: false,
@@ -259,7 +270,10 @@ export async function createSession(
       ...(autoRun ? { autoRun: 'PENDING' as const } : {}),
       ...(capture ? {} : { captureOff: true }),
       ...(autoRun && memoryDump && env.SANDBOX_MEMDUMP_MAX_MB > 0 ? { memoryDump: true } : {}),
-      ...(autoRun ? { autoRunArgs: args || null, autoRunExport: dllExport || null } : {}),
+      ...(autoRun
+        ? { autoRunArgs: args || null, autoRunExport: dllExport || null, interact, reboot }
+        : {}),
+      ...(auto ? { auto: true } : {}),
     },
   });
 
@@ -590,7 +604,7 @@ export function closeSessionsOf(
 ): void {
   void prisma.sandboxSession
     .findMany({
-      where: { analystId, status: { in: ACTIVE_STATUSES } },
+      where: { analystId, auto: false, status: { in: ACTIVE_STATUSES } },
       select: { id: true, entryId: true },
     })
     .then((sessions) =>
@@ -613,18 +627,19 @@ export function closeSessionsOf(
 export async function reapExpired(): Promise<number> {
   const expired = await prisma.sandboxSession.findMany({
     where: { status: { in: ACTIVE_STATUSES }, expiresAt: { lt: new Date() } },
-    select: { id: true, entryId: true },
+    select: { id: true, entryId: true, auto: true },
   });
 
   for (const item of expired) {
-    await dispose(item.id, 'EXPIRED')
+    // O automatico acabou o que tinha a fazer: nao "expirou".
+    await dispose(item.id, item.auto ? 'STOPPED' : 'EXPIRED')
       .then(() =>
         // Encerramento automatico: o "autor" do evento e o sistema (actorId null).
         recordEvent(prisma, {
           entryId: item.entryId,
           actorId: null,
           type: 'SANDBOX_CLOSED',
-          detail: 'expirado',
+          detail: item.auto ? 'fim da análise automática' : 'expirado',
         }),
       )
       .catch((err: unknown) => {
@@ -778,6 +793,10 @@ export async function initSandbox(log: {
     startArtifactCollector();
     // A CA da rede nos ambientes em que o analista roda a amostra a mao.
     startNetwork();
+    // Dump na injecao, reinicio do Windows e a fila automatica do envio.
+    startWatch();
+    startReboot();
+    startAuto();
   } catch (err) {
     log.error({ err }, '[sandbox] falha ao inicializar o sandbox');
   } finally {

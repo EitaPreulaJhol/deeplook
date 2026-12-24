@@ -116,6 +116,21 @@ export async function runnerNetworkFile(
   return Buffer.from(await res.arrayBuffer());
 }
 
+/** Usuario simulado: o runner mexe no mouse da VM pelos proximos segundos (0 para). */
+export async function runnerMouse(vmid: number, seconds: number): Promise<void> {
+  if (sandboxMock) {
+    mockNetwork.mouse.push({ vmid, seconds });
+    return;
+  }
+  const res = await fetch(`${apiBase()}/runner/vms/${vmid}/mouse?seconds=${seconds}`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${env.QEMU_RUNNER_TOKEN}` },
+    signal: AbortSignal.timeout(15_000),
+  });
+  await res.body?.cancel();
+  if (!res.ok) throw new SandboxControlError(`o runner respondeu HTTP ${res.status} ao mouse.`);
+}
+
 export function verifyControlTls(): boolean {
   return env.SANDBOX_VERIFY_TLS === 'true';
 }

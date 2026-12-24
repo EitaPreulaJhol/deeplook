@@ -525,6 +525,37 @@ export const messages = {
   switchOff: ['Desligar', 'Turn off'],
   loadingSettings: ['Carregando as configurações...', 'Loading the settings...'],
   loadErr: ['Erro ao carregar: {error}', 'Error loading: {error}'],
+  'auto.title': ['Sandbox automático no envio', 'Automatic sandbox on upload'],
+  'auto.enabled': [
+    'Executar no sandbox as amostras enviadas',
+    'Run uploaded samples in the sandbox',
+  ],
+  'auto.enabledHelp': [
+    'Cada envio entra numa fila e roda sozinho, com usuário simulado e dump de memória. Usa a rede padrão, nunca a internet real.',
+    'Each upload goes into a queue and runs by itself, with a simulated user and a memory dump. It uses the default network, never the real internet.',
+  ],
+  'auto.programs': ['Programas (EXE, DLL, MSI...)', 'Programs (EXE, DLL, MSI...)'],
+  'auto.scripts': [
+    'Scripts e atalhos (PS1, JS, VBS, LNK...)',
+    'Scripts and shortcuts (PS1, JS, VBS, LNK...)',
+  ],
+  'auto.documents': ['Documentos (Office, PDF, OneNote...)', 'Documents (Office, PDF, OneNote...)'],
+  'auto.documentsHelp': [
+    'O template precisa ter o programa que abre cada um.',
+    'The template needs the program that opens each one.',
+  ],
+  'auto.reboot': ['Reiniciar o Windows durante a análise', 'Restart Windows during the analysis'],
+  'auto.rebootHelp': [
+    'Revela persistência, e cada análise leva mais que o dobro do tempo.',
+    'Reveals persistence, and each analysis takes more than twice as long.',
+  ],
+  'auto.minutes': ['Duração, a partir da execução', 'Duration, from the moment it runs'],
+  'auto.slots': ['Ambientes automáticos ao mesmo tempo', 'Automatic environments at the same time'],
+  'auto.slotsHelp': [
+    'O servidor comporta {n} no total; o que sobrar fica para os analistas.',
+    'The server holds {n} in total; the rest is left for the analysts.',
+  ],
+  'auto.pending': ['{n} amostra(s) na fila.', '{n} sample(s) in the queue.'],
   sampleAccess: ['Acesso às amostras', 'Sample access'],
   ownOnly: [
     'Usuários comuns veem só as amostras que eles mesmos enviaram',

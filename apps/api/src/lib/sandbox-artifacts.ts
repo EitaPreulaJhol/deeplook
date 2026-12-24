@@ -16,6 +16,8 @@ import {
   SandboxControlError,
   verifyControlTls,
 } from './sandbox-control';
+import { collectClicks } from './sandbox-interact';
+import { collectScripts } from './sandbox-scripts';
 import { evaluateSigma } from './sigma-store';
 import {
   parseSysmonRead,
@@ -436,10 +438,49 @@ async function cleanupGuestOnce(sessionId: string, node: string, vmid: number): 
   );
 }
 
+/** Ambientes com o agente ocupado por uma leitura nossa: duas ao mesmo tempo so se atrapalham. */
+const reading = new Set<string>();
+
+/**
+ * So o Sysmon, entre uma coleta e outra (lib/sandbox-watch.ts). False se a coleta ja esta em
+ * andamento, se o Sysmon nao respondeu ou se o ambiente nao esta no ar.
+ */
+export async function pollSysmon(sessionId: string): Promise<boolean> {
+  if (reading.has(sessionId)) return false;
+  reading.add(sessionId);
+  try {
+    const s = await prisma.sandboxSession.findUnique({
+      where: { id: sessionId },
+      select: { node: true, vmid: true, status: true, startedAt: true, createdAt: true },
+    });
+    if (!s?.vmid || s.status !== 'RUNNING') return false;
+    return await readSysmon(sessionId, s.node, s.vmid, s.startedAt ?? s.createdAt);
+  } finally {
+    reading.delete(sessionId);
+  }
+}
+
 /** Uma coleta: print e processos. Nunca lanca; o motivo de falha do agente fica na sessao. */
 export async function collectArtifacts(
   sessionId: string,
-  { final = false }: { final?: boolean } = {},
+  options: { final?: boolean; force?: boolean } = {},
+): Promise<{ shot: boolean; processes: boolean; sysmon: boolean }> {
+  // A coleta de antes de encerrar ou reiniciar nao pode ser pulada: espera a que esta em andamento.
+  for (let i = 0; reading.has(sessionId) && (options.final || options.force) && i < 60; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  if (reading.has(sessionId)) return { shot: false, processes: false, sysmon: false };
+  reading.add(sessionId);
+  try {
+    return await collect(sessionId, options);
+  } finally {
+    reading.delete(sessionId);
+  }
+}
+
+async function collect(
+  sessionId: string,
+  { final = false, force = false }: { final?: boolean; force?: boolean },
 ): Promise<{ shot: boolean; processes: boolean; sysmon: boolean }> {
   const result = { shot: false, processes: false, sysmon: false };
   const session = await prisma.sandboxSession.findUnique({
@@ -452,6 +493,7 @@ export async function collectArtifacts(
       artifactsNote: true,
       startedAt: true,
       createdAt: true,
+      rebootStatus: true,
     },
   });
   if (!session?.vmid) return result;
@@ -484,6 +526,9 @@ export async function collectArtifacts(
     log.warn(`[sandbox] print da VM ${vmid} falhou: ${reason(err)}`);
   }
 
+  // Reiniciando (lib/sandbox-reboot.ts): o agente cai e volta, e isso nao e um problema da VM.
+  if (session.rebootStatus === 'REBOOTING' && !force) return result;
+
   let note: string | null = null;
   let windows = false;
   try {
@@ -515,6 +560,17 @@ export async function collectArtifacts(
     if (result.sysmon) {
       await evaluateSigma(sessionId).catch((err: unknown) =>
         log.warn(`[sigma] avaliação do ambiente ${sessionId} falhou: ${reason(err)}`),
+      );
+    }
+  }
+  if (result.processes && windows) {
+    // Os scripts como rodaram e os cliques do usuario simulado.
+    for (const [what, run] of [
+      ['scripts', collectScripts],
+      ['cliques', collectClicks],
+    ] as const) {
+      await run(sessionId).catch((err: unknown) =>
+        log.warn(`[sandbox] ${what} do ambiente ${sessionId}: ${reason(err)}`),
       );
     }
   }

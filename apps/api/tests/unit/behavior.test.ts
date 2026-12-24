@@ -9,6 +9,7 @@ import {
   type BehaviorEvent,
   behaviorsOf,
   NETWORK_RULES,
+  SCRIPT_RULES,
 } from '../../src/lib/behavior';
 
 // Assinaturas de comportamento (lib/behavior.ts): o que casa, o que nao pode casar, e o dicionario.
@@ -32,7 +33,7 @@ const ids = (...events: BehaviorEvent[]) => behaviorsOf(events).map((b) => b.id)
 
 test('toda técnica existe no ATT&CK embutido e todo comportamento tem frase no dicionário', () => {
   const dictionary = readFileSync(`${__dirname}/../../../web/src/i18n/behavior.ts`, 'utf8');
-  const rules = [...BEHAVIOR_RULES, ...NETWORK_RULES];
+  const rules = [...BEHAVIOR_RULES, ...NETWORK_RULES, ...SCRIPT_RULES];
   for (const rule of rules) {
     for (const id of rule.techniques) assert.ok(findTechnique(id), `${rule.id}: ${id}`);
     assert.match(dictionary, new RegExp(`^  ${rule.id}: \\[`, 'm'), rule.id);

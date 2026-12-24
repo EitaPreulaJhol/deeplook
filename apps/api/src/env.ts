@@ -375,6 +375,10 @@ const EnvSchema = z
     SANDBOX_MEMDUMP_MAX_MB: z.coerce.number().int().min(0).max(4096).default(512),
     SANDBOX_MEMDUMP_MAX_PROCESSES: z.coerce.number().int().min(1).max(20).default(4),
     SANDBOX_MEMDUMP_DELAY_S: z.coerce.number().int().min(0).max(3600).default(120),
+    // Registro dos scripts como rodaram (PowerShell 4104 e AMSI), ligado na VM antes da amostra.
+    SANDBOX_SCRIPTS: z.enum(['true', 'false']).default('true'),
+    // Reinicio do Windows pedido ao abrir: quanto tempo depois da execucao automatica.
+    SANDBOX_REBOOT_DELAY_S: z.coerce.number().int().min(30).max(3600).default(240),
     // Modo de rede sem escolha do analista, se o runner o oferece: isolated ou fake (o internet,
     // so escolhido a cada ambiente).
     SANDBOX_NETWORK: z.enum(['isolated', 'fake']).default('fake'),

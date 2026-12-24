@@ -60,6 +60,8 @@ export function SandboxLaunchDialog({
   const [minutes, setMinutes] = useState<number | undefined>(ttlMinutes);
   const [capture, setCapture] = useState(true);
   const [memoryDump, setMemoryDump] = useState(true);
+  const [interact, setInteract] = useState(true);
+  const [reboot, setReboot] = useState(false);
   const [args, setArgs] = useState('');
   const [dllExport, setDllExport] = useState('');
   const [mode, setMode] = useState<SandboxNetworkMode>(network?.default ?? 'isolated');
@@ -107,6 +109,8 @@ export function SandboxLaunchDialog({
         profile,
         args: autoRun && args.trim() ? args.trim() : undefined,
         dllExport: autoRun && dllExports && dllExport.trim() ? dllExport.trim() : undefined,
+        interact: autoRun ? interact : undefined,
+        reboot: autoRun && reboot ? true : undefined,
         network: choosesNetwork ? mode : undefined,
         tlsInspect: choosesNetwork && mode === 'internet' ? tlsInspect : undefined,
       },
@@ -184,6 +188,26 @@ export function SandboxLaunchDialog({
                 disabled={opener.busy}
                 onChange={(e) => setArgs(e.target.value)}
               />
+            )}
+            {autoRun && (
+              <>
+                <Checkbox
+                  id={`sandbox-interact-${entryId}`}
+                  labelText={t('interactLabel')}
+                  helperText={t('interactHelp')}
+                  checked={interact}
+                  disabled={opener.busy}
+                  onChange={(_, { checked }) => setInteract(checked)}
+                />
+                <Checkbox
+                  id={`sandbox-reboot-${entryId}`}
+                  labelText={t('rebootLabel')}
+                  helperText={t('rebootHelp')}
+                  checked={reboot}
+                  disabled={opener.busy}
+                  onChange={(_, { checked }) => setReboot(checked)}
+                />
+              </>
             )}
             {memoryDumpEnabled && (
               <Checkbox

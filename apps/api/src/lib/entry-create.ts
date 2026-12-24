@@ -27,6 +27,7 @@ import { enqueueQrIfEligible } from './qr';
 import { createWithinQuota, QuotaExceeded } from './quota';
 import { checkReputationInBackground } from './reputation';
 import { s3 } from './s3';
+import { enqueueAuto } from './sandbox-auto';
 import { enqueueServicesIfEligible } from './services';
 import type { StaticInfo } from './static-analysis';
 import { analyzeInThread } from './static-analysis-thread';
@@ -85,6 +86,8 @@ export async function createFileEntry(
     tags: { id: string }[];
     /** Anexo de um e-mail (item 54): amostra pai. */
     parentEntryId?: string;
+    /** false: filha do proprio sandbox ou de um desempacotamento, que nao volta para a fila dele. */
+    autoSandbox?: boolean;
     /** Filha de um desempacotamento ja identificada pelo servico (item 7.9). */
     identified?: Identified;
   },
@@ -187,6 +190,10 @@ export async function createFileEntry(
   } else {
     await enqueueIdentify(entry.id, buffer.length, staticInfo, req.log);
   }
+  // Sandbox automatico, se o admin ligou (lib/sandbox-auto.ts).
+  if (input.autoSandbox !== false) {
+    await enqueueAuto(entry.id, filename, staticInfo?.detectedType?.id);
+  }
   await notifyWatchers(prisma, sampleIndicators(entry), entry.id, ownerId, 'sample');
   if (quota.remaining !== null) quota.remaining -= 1;
   // OneNote, HTML smuggling e MSI (plans/caca-e-formatos, item 4): o que estava escondido vira
@@ -223,6 +230,7 @@ export const unpackChildCreator =
         description: child.description,
         tags: child.tags,
         parentEntryId: child.parentId,
+        autoSandbox: false,
         identified: child.identified,
       },
       { remaining: null },

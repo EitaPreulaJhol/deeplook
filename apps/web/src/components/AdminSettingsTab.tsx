@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { api } from '../api/client';
 import type { YaraPack } from '../api/types';
 import { t } from '../i18n/admin';
+import { AdminSandboxAuto } from './AdminSandboxAuto';
 import { AdminYaraUpdates } from './AdminYaraUpdates';
 import { DocumentIconsSettings } from './DocumentIcons';
 import { useConfirm } from './HpsmConfirm';
@@ -110,6 +111,7 @@ export function AdminSettingsTab() {
           </HpsmForm>
         </HpsmSection>
       )}
+      <AdminSandboxAuto />
       {packsQuery.data && (
         <HpsmSection title={t('yaraPacks')} className="dl-form-col">
           <HpsmForm>

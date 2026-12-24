@@ -40,6 +40,7 @@ export async function sandboxChild(
       description: file.description,
       tags: [],
       parentEntryId: sample.id,
+      autoSandbox: false,
     },
     { remaining: null },
     1,

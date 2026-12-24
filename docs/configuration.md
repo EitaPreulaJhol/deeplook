@@ -93,6 +93,8 @@ Every environment variable.
 | `PYDEC_URL` / `PYDEC_TOKEN` | Python decompilation service (pycdc); empty URL turns it off | `http://pydec:4200` / — |
 | `ML_URL` / `ML_TOKEN` | ML models service (StringSifter and EMBER2024); empty URL turns it off | `http://ml:4300` / — |
 | `JAR_MAX_MB` / `JAR_TIMEOUT_S` / `JAR_DECOMPILE_S` / `JAR_MEM_LIMIT` | largest JAR, ceiling of one analysis, CFR ceiling and container memory | `30` / `240` / `200` / `2g` |
+| `SANDBOX_SCRIPTS` | Records the scripts as they ran in the VM (PowerShell 4104 and AMSI) | `true` |
+| `SANDBOX_REBOOT_DELAY_S` | Windows restart asked for at launch: how many seconds after the run | `240` |
 | `SANDBOX_NETWORK` | VM network when the analyst picks none: `fake` (simulated internet) or `isolated` | `fake` |
 | `SANDBOX_DROPPED_MAX_FILES` / `SANDBOX_DROPPED_MAX_MB` | files the sample wrote, recovered as child samples: how many per run (`0` turns it off) and the cap for each | `10` / `32` |
 | `SANDBOX_MEMDUMP_MAX_MB` / `SANDBOX_MEMDUMP_MAX_PROCESSES` / `SANDBOX_MEMDUMP_DELAY_S` | memory dump: cap per process (`0` turns it off), processes per capture, wait after the automatic run | `512` / `4` / `120` |

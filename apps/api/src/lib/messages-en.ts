@@ -612,6 +612,8 @@ export const MESSAGES_EN: readonly (readonly [pt: string, en: string])[] = [
     'The runner does not offer that network mode right now.',
   ],
   ['Chaves do TLS não encontradas.', 'TLS keys not found.'],
+  ['Script não encontrado.', 'Script not found.'],
+  ['O Windows já está reiniciando.', 'Windows is already restarting.'],
   [
     'A recuperação de arquivos está desligada (SANDBOX_DROPPED_MAX_FILES=0).',
     'File recovery is turned off (SANDBOX_DROPPED_MAX_FILES=0).',

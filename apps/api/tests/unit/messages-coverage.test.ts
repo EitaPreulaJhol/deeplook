@@ -79,6 +79,11 @@ const NOT_SENT: [text: string, reason: string][] = [
   ['o processo já terminou', DATA],
   ['dump de {0} MB, acima do teto (SANDBOX_MEMDUMP_MAX_MB)', DATA],
   ['resposta inesperada da VM ao tirar o dump', DATA],
+  // Scripts e reinicio do Windows: o motivo fica no ambiente ou so no log.
+  ['a VM não confirmou o registro de scripts', DATA],
+  ['resposta inesperada da VM ao ler os scripts', 'so log: a proxima coleta tenta de novo'],
+  ['a VM não aceitou o reinício', 'so log: a tela mostra que o reinicio falhou'],
+  ['o runner respondeu HTTP {0} ao mouse.', 'so log: a execucao segue sem o mouse'],
   // Rede do sandbox: o motivo fica no ambiente (CA) ou so no log.
   ['o runner não entregou a CA da rede', DATA],
   ['a VM não confirmou a instalação da CA', DATA],

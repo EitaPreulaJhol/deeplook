@@ -1,11 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
+import { env, sandboxEnabled } from '../env';
 import { audit } from '../lib/audit';
 import { requireAdmin, requireUser, visibleEntries } from '../lib/auth';
 import { localizeData } from '../lib/data-language';
 import { requestLang } from '../lib/error-language';
 import { prisma } from '../lib/prisma';
+import { autoPending, AutoSettings, autoSettings, saveAutoSettings } from '../lib/sandbox-auto';
 import { ownSamplesOnly, setOwnSamplesOnly } from '../lib/settings';
 import { sendValidationError } from '../lib/validation';
 import { setYaraPackEnabled, yaraPackList, yaraPacks } from '../lib/yara-packs';
@@ -44,6 +46,37 @@ export async function settingsRoutes(app: FastifyInstance) {
       });
     }
     return reply.send({ ownSamplesOnly: value });
+  });
+
+  // Sandbox automatico no envio (lib/sandbox-auto.ts).
+  const autoView = async () => ({
+    available: sandboxEnabled,
+    settings: await autoSettings(),
+    maxActive: env.SANDBOX_MAX_ACTIVE,
+    pending: await autoPending(),
+  });
+  app.get('/api/admin/sandbox-auto', async (req, reply) => {
+    const user = await requireAdmin(req, reply);
+    if (!user) return;
+    return reply.send(await autoView());
+  });
+
+  app.put('/api/admin/sandbox-auto', async (req, reply) => {
+    const user = await requireAdmin(req, reply);
+    if (!user) return;
+    const parsed = AutoSettings.safeParse(req.body);
+    if (!parsed.success) return sendValidationError(reply, parsed.error);
+    const before = await autoSettings();
+    await saveAutoSettings(parsed.data);
+    if (JSON.stringify(before) !== JSON.stringify(parsed.data)) {
+      await audit(prisma, req, {
+        action: 'SETTING_CHANGED',
+        actorId: user.id,
+        targetLabel: 'Sandbox automático no envio',
+        detail: parsed.data.enabled ? 'ligado' : 'desligado',
+      });
+    }
+    return reply.send(await autoView());
   });
 
   // Atualizacao dos pacotes (item 150).

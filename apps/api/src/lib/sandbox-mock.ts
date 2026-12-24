@@ -51,6 +51,7 @@ const agentJobs = new Map<
   | 'clean'
   | 'dropstat'
   | 'roots'
+  | 'generic'
 >();
 /** O script de cada execucao do agente (o dump de memoria le o deslocamento dele). */
 const agentScripts = new Map<number, string>();
@@ -65,10 +66,36 @@ export const mockMemory = {
   cleaned: [] as string[],
   dumped: [] as number[],
 };
+/**
+ * Respostas do agente por marcador do script (WIN_UPDATE_...), para os comandos sem simulacao
+ * propria; `ran` guarda os que rodaram, em ordem.
+ */
+export const mockGuest = {
+  replies: new Map<string, string | (() => string)>(),
+  ran: [] as { marker: string; script: string }[],
+};
+const MARKERS = [
+  'WIN_UPDATE_SCRIPTS_ON',
+  'WIN_UPDATE_SCRIPTS_READ',
+  'WIN_UPDATE_USER_ON',
+  'WIN_UPDATE_USER_CLICKS',
+  'WIN_UPDATE_REBOOT',
+  'WIN_UPDATE_BOOT',
+];
+/** Uma VM que da certo, para o ambiente simulado de desenvolvimento. */
+const DEFAULT_REPLIES: Record<string, string> = {
+  WIN_UPDATE_SCRIPTS_ON: 'SCRIPTS_ON\r\n',
+  WIN_UPDATE_SCRIPTS_READ: 'SCRIPTS|0|\r\n',
+  WIN_UPDATE_USER_ON: 'USER_OK\r\n',
+};
+const markerOf = (script: string) => MARKERS.find((m) => script.startsWith(`# ${m}\n`));
+
 /** A rede do runner: os modos oferecidos e os registros do gateway, por nome (ou SHA-256). */
 export const mockNetwork = {
   modes: ['isolated', 'fake'] as ('isolated' | 'fake' | 'internet')[],
   files: new Map<string, Buffer>(),
+  /** Pedidos de mouse simulado. */
+  mouse: [] as { vmid: number; seconds: number }[],
   /** CAs instaladas na VM. */
   roots: [] as string[],
 };
@@ -192,6 +219,9 @@ export function mockReset(): void {
   mockNetwork.modes = ['isolated', 'fake'];
   mockNetwork.files.clear();
   mockNetwork.roots.length = 0;
+  mockNetwork.mouse.length = 0;
+  mockGuest.replies.clear();
+  mockGuest.ran.length = 0;
   mockMemory.dump = null;
   mockMemory.gz = null;
   mockMemory.cleaned = [];
@@ -382,21 +412,23 @@ export async function controlMock(
         ? raw.includes('WIN_UPDATE_CLEAN')
           ? 'clean'
           : 'processes'
-        : script.includes('WIN_UPDATE_ROOTS')
-          ? 'roots'
-          : script.includes('WIN_UPDATE_DROPSTAT')
-            ? 'dropstat'
-            : script.includes('WIN_UPDATE_MEMDUMP')
-              ? 'memdump'
-              : script.includes('WIN_UPDATE_MEMREAD')
-                ? 'memread'
-                : script.includes('WIN_UPDATE_MEMCLEAN')
-                  ? 'memclean'
-                  : script.includes('WIN_UPDATE_AUTORUN')
-                    ? 'autorun'
-                    : script.includes('WIN_UPDATE_SYSMON_PROBE')
-                      ? 'probe'
-                      : 'sysmon';
+        : markerOf(script)
+          ? 'generic'
+          : script.includes('WIN_UPDATE_ROOTS')
+            ? 'roots'
+            : script.includes('WIN_UPDATE_DROPSTAT')
+              ? 'dropstat'
+              : script.includes('WIN_UPDATE_MEMDUMP')
+                ? 'memdump'
+                : script.includes('WIN_UPDATE_MEMREAD')
+                  ? 'memread'
+                  : script.includes('WIN_UPDATE_MEMCLEAN')
+                    ? 'memclean'
+                    : script.includes('WIN_UPDATE_AUTORUN')
+                      ? 'autorun'
+                      : script.includes('WIN_UPDATE_SYSMON_PROBE')
+                        ? 'probe'
+                        : 'sysmon';
       if (kind === 'autorun' && mockAgentBusy.autorunStart) {
         mockAgentBusy.autorunTries += 1;
         throw new Error(`VM ${vmid} qga command 'guest-exec' failed - got timeout`);
@@ -423,6 +455,17 @@ export async function controlMock(
         exited: 1,
         exitcode: 0,
         'out-data': `DUMP_OK|${mockMemory.dump.length}|${mockMemory.gz.length}|${sha}|${path}\r\n`,
+      };
+    }
+    if (rest.startsWith('/agent/exec-status') && agentJobs.get(execPid) === 'generic') {
+      const script = agentScripts.get(execPid) ?? '';
+      const marker = markerOf(script) ?? '';
+      mockGuest.ran.push({ marker, script });
+      const reply = mockGuest.replies.get(marker) ?? DEFAULT_REPLIES[marker] ?? '';
+      return {
+        exited: 1,
+        exitcode: 0,
+        'out-data': typeof reply === 'function' ? reply() : reply,
       };
     }
     if (rest.startsWith('/agent/exec-status') && agentJobs.get(execPid) === 'roots') {

@@ -291,7 +291,8 @@ O serviço `extract` então lê o minidump:
 
 - na janela de abertura, a caixa **Capturar a memória da amostra depois de executá-la** (junto com
   a execução automática) agenda a captura para `SANDBOX_MEMDUMP_DELAY_S` (padrão 120 s) depois de a
-  amostra rodar;
+  amostra rodar. Nos primeiros 15 minutos, se ela injetar código em outro processo (Sysmon 8 e 25), o
+  dump do alvo sai na hora, sem esperar o agendado;
 - com o ambiente no ar, o botão **Capturar memória agora**, no bloco **Memória dos processos da
   amostra**.
 
@@ -300,6 +301,48 @@ O bloco mostra cada dump (processo, tamanho, regiões suspeitas, amostras filhas
 `0` desliga) e `SANDBOX_MEMDUMP_MAX_PROCESSES` (padrão 4). No teste real, o dump de um processo
 pequeno levou cerca de 20 s (11 MB, 4 MB com gzip). O Volatility 3 não lê minidump: a busca das
 regiões é a do `malfind`, feita no próprio dump.
+
+### Sandbox automático no envio
+
+Em **Administração › Configurações**, o admin pode mandar para o sandbox tudo o que for enviado. Vem
+desligado. Cada amostra entra numa fila e roda sozinha, com usuário simulado e dump de memória, na rede
+padrão (nunca na internet real); quando o analista abre a ficha, o comportamento já está lá.
+
+- **O que entra:** programas (inclusive os enviados sem extensão ou com outra, pelo conteúdo), scripts e
+  atalhos e, se marcado, documentos. Anexos de e-mail também entram. As amostras filhas do próprio
+  sandbox e do desempacotador, não.
+- **Quanto dura:** os minutos escolhidos, contados de quando a amostra abre. Depois, o ambiente se encerra.
+- **Vagas:** quantos ambientes automáticos ao mesmo tempo, dentro do `SANDBOX_MAX_ACTIVE`; o resto fica
+  para os analistas. Com o runner fora do ar, a fila espera.
+- O mesmo arquivo não roda duas vezes. Qualquer analista pode operar um ambiente automático.
+
+### Usuário simulado
+
+Instaladores e documentos esperam por alguém. Com **"Simular um usuário"** (marcado por padrão na execução
+automática), o runner mexe no mouse da VM por fora, como um dispositivo USB, e um ajudante na sessão do
+usuário aperta os botões que fazem a amostra andar: "Avançar", "Aceito", "Instalar", "Executar assim
+mesmo", "Habilitar conteúdo"... Nunca "Cancelar", "Não" ou "Desinstalar". Os cliques ficam registrados,
+com a janela. Enquanto alguém está com o console aberto, o mouse simulado para.
+
+O ajudante é um PowerShell oculto na VM: uma amostra que liste processos pode vê-lo.
+
+### Scripts como rodaram
+
+O DeepLook liga na VM, antes da amostra, dois registros do próprio Windows: o de blocos do PowerShell
+(evento 4104) e o AMSI, por onde passam macros do Office, VBScript, JScript, PowerShell e assemblies .NET
+carregados da memória. Assim o analista lê o script **depois** de desfeita a ofuscação de fora, com o
+risco, os achados e as URLs (que vão para os IOCs sugeridos). Um assembly .NET inteiro vira amostra filha.
+O template não muda. `SANDBOX_SCRIPTS=false` desliga.
+
+Uma amostra que desativa o AMSI ou o registro do PowerShell deixa de aparecer aqui dali em diante (a
+tentativa costuma aparecer, e vira comportamento). Por evento, o AMSI guarda até 64 KB.
+
+### Reinício do Windows
+
+**"Reiniciar o Windows durante a análise"** no diálogo, ou o botão no painel com o ambiente no ar, mostra o
+que a amostra deixou para rodar sozinha: chave Run, tarefa, serviço ou pasta Inicializar. O reinício marcado
+no diálogo acontece `SANDBOX_REBOOT_DELAY_S` (padrão 240) depois da execução, e nunca antes do dump de
+memória e da recuperação de arquivos. Precisa do logon automático no template.
 
 ### Rede da VM
 
@@ -409,7 +452,7 @@ histórico da amostra registra a execução e quem a pediu.
 | GET | `/api/entries/:id/hex` | Bytes do arquivo (`offset`, `length` até 4 KB), em base64 (analistas) |
 | GET | `/api/entries/:id/hex/search` | Busca no arquivo inteiro (`q`, `kind=text\|bytes`): até 200 posições |
 | GET | `/api/entries/:id/sandbox` | Sessão ativa da amostra (usada no painel) |
-| POST | `/api/entries/:id/sandbox` | Abre o ambiente (analista); `{"autoRun":true}` executa a amostra sozinho, com `args` e `dllExport` opcionais, `network` (`isolated`, `fake` ou `internet`) escolhe a rede e `{"tlsInspect":false}` não abre o TLS na internet real, `minutes` (5 até `SANDBOX_TTL_MINUTES`) dá a duração e `{"capture":false}` desliga a captura de rede |
+| POST | `/api/entries/:id/sandbox` | Abre o ambiente (analista); `{"autoRun":true}` executa a amostra sozinho, com `args` e `dllExport` opcionais, `interact` simula um usuário e `reboot` reinicia o Windows no meio da análise, `network` (`isolated`, `fake` ou `internet`) escolhe a rede e `{"tlsInspect":false}` não abre o TLS na internet real, `minutes` (5 até `SANDBOX_TTL_MINUTES`) dá a duração e `{"capture":false}` desliga a captura de rede |
 | GET | `/api/sandbox` | Lista ambientes (`?active=true`, `?scope=all` p/ admin) |
 | GET | `/api/sandbox/:id` | Detalhe + estado atual da VM (polling do painel) |
 | POST | `/api/sandbox/:id/extend` | Estende o prazo |
@@ -419,6 +462,9 @@ histórico da amostra registra a execução e quem a pediu.
 | GET | `/api/sandbox/:id/console/credentials` | Senha efêmera do console (auth VNC no handshake) |
 | GET | `/api/sandbox/:id/console/ws` | WebSocket (proxy autenticado para o runner) |
 | GET | `/api/sandbox/:id/screenshot` | Captura de tela (PNG) pelo `screendump` do QMP; o painel também pode capturar o canvas do noVNC |
+| GET | `/api/sandbox/:id/scripts` | Scripts como rodaram; `/scripts/:id` baixa o texto inteiro |
+| POST | `/api/sandbox/:id/reboot` | Reinicia o Windows da VM |
+| GET/PUT | `/api/admin/sandbox-auto` | Sandbox automático no envio (admin) |
 | GET | `/api/sandbox/:id/network` | Conversas de rede (`?kinds=http,dns&page=1`) |
 | GET | `/api/sandbox/:id/network/keys` | Chaves do TLS (SSLKEYLOGFILE), depois do fim do ambiente |
 | GET/POST | `/api/sandbox/:id/dropped` | Arquivos que a amostra gravou: a lista e, com o ambiente no ar, a recuperação agora |

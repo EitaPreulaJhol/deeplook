@@ -29,6 +29,7 @@ const MARKER_LABEL = {
   autorun: 'markerAutorun',
   sample: 'markerSample',
   screenshot: 'markerScreenshot',
+  reboot: 'markerReboot',
   stopped: 'markerStopped',
 } as const;
 

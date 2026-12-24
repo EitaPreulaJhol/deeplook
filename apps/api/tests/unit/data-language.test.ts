@@ -52,6 +52,7 @@ const FILES = [
   'sandbox-memdump',
   'sandbox-dropped',
   'sandbox-network',
+  'sandbox-scripts',
   'network-events',
   // Motivo do trabalho cancelado no Monitoramento (plans/monitoramento).
   'job-control',
@@ -169,6 +170,9 @@ const USER_TEXT = new Set([
   // Titulo e descricao do arquivo gravado pela amostra (sandbox-dropped.ts).
   '{0} (gravado no sandbox)',
   'Arquivo gravado em {0} pela execução de "{1}" no sandbox.',
+  // Titulo e descricao do assembly .NET carregado da memoria (sandbox-scripts.ts).
+  '{0} (.NET da memória, no sandbox)',
+  'Assembly .NET carregado da memória pela execução de "{0}" no sandbox (AMSI).',
   // Titulo e descricao do arquivo que ela baixou (network-events.ts).
   '{0} (baixado no sandbox)',
   'Arquivo baixado de {0} pela execução de "{1}" no sandbox.',

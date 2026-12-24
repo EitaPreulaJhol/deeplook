@@ -1139,6 +1139,43 @@ export interface SandboxArtifacts {
   /** Captura de rede pelo MikroTik ligada (plano pos-revisao, 5.4). */
   captureEnabled?: boolean;
   network?: SandboxNetwork | null;
+  /** Usuario simulado: os cliques dados; null = desligado. */
+  interaction?: {
+    clicks: { time: string; app: string | null; window: string | null; button: string }[];
+  } | null;
+  /** Reinicio do Windows: pedido, em andamento ou feito. */
+  reboot?: {
+    status: 'REBOOTING' | 'DONE' | 'FAILED' | null;
+    at: string | null;
+    dueAt: string | null;
+  } | null;
+}
+
+/** Um script como rodou na VM (PowerShell 4104 ou AMSI). */
+export interface SandboxRanScript {
+  id: string;
+  source: 'powershell' | 'amsi';
+  time: string;
+  pid: number | null;
+  image: string | null;
+  sample: boolean;
+  app: string | null;
+  name: string | null;
+  sha256: string;
+  size: number;
+  truncated: boolean;
+  /** O comeco do texto; null se binario. */
+  text: string | null;
+  cut: boolean;
+  analysis: Pick<ScriptInfo, 'language' | 'risk' | 'findings' | 'urls'> | null;
+  childEntryId: string | null;
+}
+
+/** GET /api/sandbox/:id/scripts. */
+export interface SandboxScripts {
+  enabled: boolean;
+  error: string | null;
+  scripts: SandboxRanScript[];
 }
 
 /** Captura de rede e Suricata de um ambiente (plano pos-revisao, 5.4). */
@@ -1981,6 +2018,9 @@ export interface SandboxSession {
   autoRunUser?: string | null;
   autoRunSysmon?: boolean | null;
   autoRunError?: string | null;
+  /** Aberto pela fila automatica do envio. */
+  auto?: boolean;
+  rebootStatus?: 'REBOOTING' | 'DONE' | 'FAILED' | null;
 }
 
 /** Tipos de evento da linha do tempo de uma execucao (plans/sandbox-execucoes, fase 3). */
@@ -1998,7 +2038,7 @@ export interface SandboxTimelineEvent {
 }
 
 export interface SandboxTimelineMarker {
-  kind: 'started' | 'autorun' | 'sample' | 'screenshot' | 'stopped';
+  kind: 'started' | 'autorun' | 'sample' | 'screenshot' | 'reboot' | 'stopped';
   time: string;
   /** Print da tela: o artefato. */
   id?: string;
@@ -2182,6 +2222,8 @@ export interface SandboxMemoryDump {
   storedSize: number | null;
   sha256: string | null;
   error: string | null;
+  /** injection: disparado por codigo injetado. */
+  trigger?: string | null;
   result: {
     arch?: string | null;
     modules: number;
@@ -2248,6 +2290,7 @@ export interface SandboxRun {
   autoRunUser: string | null;
   autoRunSysmon: boolean | null;
   autoRunError: string | null;
+  auto?: boolean;
   analyst: { id: string; displayName: string };
 }
 

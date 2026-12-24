@@ -1022,6 +1022,14 @@ export const DATA_EN: readonly (readonly [pt: string, en: string])[] = [
   ['a leitura do dump', 'the dump read'],
   ['o dump de memória', 'the memory dump'],
   ['a limpeza do dump', 'the dump cleanup'],
+  // Scripts como rodaram (sandbox-scripts.ts)
+  ['a ativação do registro de scripts', 'turning on script logging'],
+  ['a leitura dos scripts', 'reading the scripts'],
+  ['a VM não confirmou o registro de scripts', 'the VM did not confirm script logging'],
+  [
+    'resposta inesperada da VM ao ler os scripts',
+    'unexpected answer from the VM reading the scripts',
+  ],
   // Rede do sandbox: sandbox-network.ts e o gateway (apps/qemu-runner/gateway, em Go)
   ['a instalação da CA do sandbox', 'the sandbox CA install'],
   ['o runner não entregou a CA da rede', 'the runner did not hand over the network CA'],

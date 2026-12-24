@@ -67,6 +67,9 @@ export interface LaunchOptions {
   /** Rede da VM e, na internet real, se o TLS e aberto. */
   network?: SandboxNetworkMode;
   tlsInspect?: boolean;
+  /** Usuario simulado e reinicio do Windows, na execucao automatica. */
+  interact?: boolean;
+  reboot?: boolean;
 }
 
 /** Resultado de abrir o ambiente: o aviso, quando houver (popup bloqueado ou erro da API). */

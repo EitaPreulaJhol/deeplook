@@ -46,6 +46,7 @@ function DumpRow({ sessionId, dump }: { sessionId: string; dump: SandboxMemoryDu
         <StatusText tone={dump.status === 'DONE' && suspicious.length ? 'red' : status.tone}>
           {t(status.key)}
         </StatusText>
+        {dump.trigger === 'injection' && ` · ${t('memTriggerInjection')}`}
         {dump.error && ` · ${dump.error}`}
         {dump.size !== null && ` · ${mb(dump.size)} (${mb(dump.storedSize)} gzip)`}
         {dump.storedAt && (

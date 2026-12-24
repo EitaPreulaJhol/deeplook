@@ -39,7 +39,7 @@ function PreviousRun({ run }: { run: SandboxRun }) {
       <summary>
         {t('historyRun', {
           date: fmtDate(run.startedAt ?? run.createdAt),
-          who: run.analyst.displayName,
+          who: run.auto ? t('autoOwner') : run.analyst.displayName,
           status: SANDBOX_STATUS_LABELS[run.status],
         })}
         {autoRun && <> · {autoRun}</>}

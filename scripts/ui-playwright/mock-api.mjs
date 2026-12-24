@@ -1498,6 +1498,11 @@ export async function setupMock(context, state) {
         return json(route, 200, {
           ownOnly: Boolean(state.ownSamplesOnly) && state.role === 'USER',
         });
+      if (p === '/api/admin/sandbox-auto') {
+        state.sandboxAuto ??= { enabled: false, minutes: 5, slots: 1, programs: true, scripts: true, documents: false, reboot: false };
+        if (req.method() === 'PUT') state.sandboxAuto = body;
+        return json(route, 200, { available: state.sandboxAutoAvailable ?? false, settings: state.sandboxAuto, maxActive: 4, pending: 2 });
+      }
       if (p === '/api/admin/settings') {
         if (req.method() === 'PATCH') state.ownSamplesOnly = body.ownSamplesOnly;
         return json(route, 200, { ownSamplesOnly: Boolean(state.ownSamplesOnly) });
@@ -2213,6 +2218,7 @@ export async function setupMock(context, state) {
           // Dialogo de inicio (plans/ajustes-usabilidade, item 5).
           ttlMinutes: state.sandboxTtl ?? 60,
           captureEnabled: state.sandboxCapture ?? false,
+          autoPosition: state.sandboxAutoPosition ?? null,
           network: state.sandboxNetworkModes ? { modes: state.sandboxNetworkModes, default: 'fake' } : null,
           session: state.sandboxes[m[1]] ?? null,
           sysmonIndicators: state.sysmonIndicators?.[m[1]] ?? [],
@@ -2240,6 +2246,15 @@ export async function setupMock(context, state) {
         return json(route, 200, { sessions: state.sandboxRuns?.[m[1]] ?? fallback });
       }
       // Resumo de uma execucao (ficha impressa e Markdown; plans/ajustes-usabilidade, item 6).
+      m = p.match(/^\/api\/sandbox\/([\w-]+)\/scripts$/);
+      if (m) {
+        return json(route, 200, state.sandboxScripts?.[m[1]] ?? { enabled: false, error: null, scripts: [] });
+      }
+      m = p.match(/^\/api\/sandbox\/([\w-]+)\/reboot$/);
+      if (m) {
+        (state.rebootRequests ??= []).push(m[1]);
+        return json(route, 202, { ok: true });
+      }
       m = p.match(/^\/api\/sandbox\/([\w-]+)\/network$/);
       if (m) {
         const traffic = state.sandboxTraffic?.[m[1]] ?? {

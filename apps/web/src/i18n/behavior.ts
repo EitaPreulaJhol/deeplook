@@ -102,6 +102,14 @@ export const messages = {
   cryptoMiner: ['Minera criptomoeda', 'Mines cryptocurrency'],
   oddPort: ['Conecta numa porta incomum', 'Connects to an unusual port'],
   contactsInternet: ['Conecta num endereço da internet', 'Connects to an internet address'],
+  scriptEvades: [
+    'Tenta escapar do antivírus dentro de um script',
+    'Tries to evade the antivirus from inside a script',
+  ],
+  scriptDownloads: [
+    'Baixa conteúdo da internet por script',
+    'Downloads content from the internet by script',
+  ],
   mailExfil: ['Envia dados por e-mail', 'Sends data by e-mail'],
   ftpUpload: ['Envia arquivos por FTP', 'Uploads files over FTP'],
   webhookExfil: [

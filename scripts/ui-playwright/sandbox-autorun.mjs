@@ -101,6 +101,8 @@ await net.selectOption('internet');
 expect('internet real: o aviso e a caixa do TLS', (await dialog.innerText()).includes('o atacante pode ver o acesso') && (await dialog.locator('#sandbox-tls-e1').isChecked()));
 await dialog.screenshot({ path: `${OUT}/sandbox-rede.png` });
 await dialog.locator('label[for="sandbox-tls-e1"]').click();
+expect('usuário simulado marcado, reinício não', (await dialog.locator('#sandbox-interact-e1').isChecked()) && !(await dialog.locator('#sandbox-reboot-e1').isChecked()));
+await dialog.locator('label[for="sandbox-reboot-e1"]').click();
 await dialog.locator('#sandbox-args-e1').fill(' /install "a b" ');
 await dialog.screenshot({ path: `${OUT}/sandbox-iniciar-opcoes.png` });
 await dialog.locator('button', { hasText: 'Iniciar ambiente' }).click();
@@ -108,7 +110,7 @@ await dialog.waitFor({ state: 'detached' });
 await page.locator('.dl-sandbox__autorun').first().waitFor();
 expect(
   'pedido com autoRun, 30 min e sem captura, e a aba Análise aberta',
-  JSON.stringify(state.sandboxOpens?.at(-1)?.body) === JSON.stringify({ autoRun: true, minutes: 30, capture: false, args: '/install "a b"', network: 'internet', tlsInspect: false }) && page.url().includes('tab=analise'),
+  JSON.stringify(state.sandboxOpens?.at(-1)?.body) === JSON.stringify({ autoRun: true, minutes: 30, capture: false, args: '/install "a b"', interact: true, reboot: true, network: 'internet', tlsInspect: false }) && page.url().includes('tab=analise'),
   JSON.stringify(state.sandboxOpens),
 );
 state.sandboxCapture = undefined;

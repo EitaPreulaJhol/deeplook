@@ -7,8 +7,10 @@ import { t } from '../i18n/sandbox';
 import { HpsmMessage } from './messages';
 import { SandboxBehavior } from './SandboxBehavior';
 import { SandboxDropped } from './SandboxDropped';
+import { SandboxInteraction } from './SandboxInteraction';
 import { SandboxMemory } from './SandboxMemory';
 import { SandboxNetwork } from './SandboxNetwork';
+import { SandboxScripts } from './SandboxScripts';
 import { SandboxSigma } from './SandboxSigma';
 import { SandboxSysmon } from './SandboxSysmon';
 import { SandboxTimeline } from './SandboxTimeline';
@@ -53,6 +55,7 @@ export function SandboxArtifacts({ sessionId, running }: { sessionId: string; ru
       {data.sysmon?.available && (
         <SandboxBehavior sessionId={sessionId} running={running} intervalS={data.intervalS} />
       )}
+      <SandboxInteraction interaction={data.interaction} reboot={data.reboot} />
       {shown.length > 0 && (
         <ul className="dl-sandbox-artifacts__shots" aria-label={t('vmShotsAria')}>
           {shown.map((s) => (
@@ -119,6 +122,7 @@ export function SandboxArtifacts({ sessionId, running }: { sessionId: string; ru
         <SandboxSigma sessionId={sessionId} running={running} intervalS={data.intervalS} />
       )}
       {data.sysmon?.available && <SandboxTimeline sessionId={sessionId} running={running} />}
+      <SandboxScripts sessionId={sessionId} running={running} intervalS={data.intervalS} />
       <SandboxDropped sessionId={sessionId} running={running} />
       {/* Dump de memoria dos processos da amostra (plans/novas-analises, item 3). */}
       <SandboxMemory sessionId={sessionId} running={running} />

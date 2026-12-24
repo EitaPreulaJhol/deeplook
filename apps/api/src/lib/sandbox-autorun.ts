@@ -1,10 +1,14 @@
 import { env, sandboxEnabled } from '../env';
 import { recordEvent } from './events';
 import { log, reason } from './log';
+import type { PeInfo } from './pe-analysis';
 import { prisma } from './prisma';
 import { sampleFileName } from './sandbox';
 import { agentBusy, collectArtifacts, guestIsWindows, guestRun } from './sandbox-artifacts';
+import { autoDeadline } from './sandbox-auto';
+import { startInteraction } from './sandbox-interact';
 import { installCa } from './sandbox-network';
+import { enableScripts } from './sandbox-scripts';
 
 /**
  * Execucao automatica da amostra no ambiente isolado. Pedida pelo analista ao abrir o ambiente
@@ -69,6 +73,8 @@ export interface LaunchHow {
   args?: string | null;
   /** Funcao exportada que o rundll32 chama (nome ou #ordinal). */
   dllExport?: string | null;
+  /** Extensao a acrescentar (".exe"): o Windows nao abre um programa chamado so pelo hash. */
+  extension?: string | null;
 }
 
 /** Sem funcao escolhida, a primeira da DLL; carregar a DLL ja roda o DllMain. */
@@ -83,7 +89,8 @@ export function launcherScript(fileName: string, how: LaunchHow = {}): string {
   const text = (value: string) =>
     `[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(value, 'utf8').toString('base64')}'))`;
   const args = how.args?.trim();
-  const dll = how.dllExport?.trim() || (/\.dll$/i.test(fileName) ? DLL_DEFAULT_EXPORT : '');
+  const target = `${fileName}${how.extension ?? ''}`;
+  const dll = how.dllExport?.trim() || (/\.dll$/i.test(target) ? DLL_DEFAULT_EXPORT : '');
   const quoted = `'"' + $dst + '"'`;
   const tail = args ? " + ' ' + $extra" : '';
   const open = dll
@@ -102,12 +109,15 @@ export function launcherScript(fileName: string, how: LaunchHow = {}): string {
         '}',
       ];
   return [
+    '# WIN_UPDATE_OPEN',
     `$name = ${psQuote(fileName)}`,
     '$src = Get-PSDrive -PSProvider FileSystem | ForEach-Object { Join-Path $_.Root $name } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1',
     'if (-not $src) { exit 3 }',
     "$dir = Join-Path $env:USERPROFILE 'Downloads'",
     'New-Item -ItemType Directory -Force -Path $dir | Out-Null',
-    '$dst = Join-Path $dir $name',
+    how.extension
+      ? `$dst = Join-Path $dir ($name + '${how.extension}')`
+      : '$dst = Join-Path $dir $name',
     'Copy-Item -LiteralPath $src -Destination $dst -Force',
     '$when = (Get-Date).AddDays(-2)',
     '(Get-Item -LiteralPath $dst).CreationTime = $when',
@@ -162,6 +172,24 @@ export function autoRunCommand(fileName: string, how: LaunchHow = {}): string[] 
   );
 }
 
+/**
+ * A extensao que falta a um programa do Windows enviado sem ela (o nome costuma ser o hash). Null se
+ * o nome ja tem uma, mesmo errada: o arquivo abre como abriria na maquina da vitima.
+ */
+export async function missingExtension(entryId: string): Promise<string | null> {
+  const entry = await prisma.entry.findUnique({
+    where: { id: entryId },
+    select: { originalFilename: true, staticInfo: true },
+  });
+  const info = entry?.staticInfo as {
+    detectedType?: { id: string } | null;
+    pe?: PeInfo | null;
+  } | null;
+  if (info?.detectedType?.id !== 'pe') return null;
+  if (/\.[a-z][a-z0-9_]{0,9}$/i.test(entry?.originalFilename ?? '')) return null;
+  return info.pe?.isDll ? '.dll' : '.exe';
+}
+
 type Waiting = {
   id: string;
   entryId: string;
@@ -175,6 +203,11 @@ type Waiting = {
   autoRunExport: string | null;
   tlsInspect: boolean;
   tlsCaAt: Date | null;
+  scriptsAt: Date | null;
+  interact: boolean;
+  reboot: boolean;
+  auto: boolean;
+  expiresAt: Date;
   entry: { originalFilename: string | null };
 };
 
@@ -220,6 +253,9 @@ async function step(s: Waiting, now: number): Promise<void> {
   // A CA que abre o TLS, antes da amostra (lib/sandbox-network.ts). A falha nao impede a execucao.
   if (s.tlsInspect && !s.tlsCaAt) await installCa({ id: s.id, node: s.node, vmid: s.vmid });
 
+  // O registro dos scripts, tambem antes (lib/sandbox-scripts.ts).
+  if (!s.scriptsAt) await enableScripts(s);
+
   // A lista de processos de referencia sai antes da amostra: "processos que surgiram" compara com
   // a primeira lista, e uma primeira lista tirada depois da amostra (a coleta periodica so roda a
   // cada SANDBOX_ARTIFACT_INTERVAL_S) a escondia inteira (visto no teste contra o runner real).
@@ -241,7 +277,11 @@ async function step(s: Waiting, now: number): Promise<void> {
     out = await guestRun(
       s.node,
       s.vmid,
-      autoRunCommand(sampleFileName(s.entry), { args: s.autoRunArgs, dllExport: s.autoRunExport }),
+      autoRunCommand(sampleFileName(s.entry), {
+        args: s.autoRunArgs,
+        dllExport: s.autoRunExport,
+        extension: await missingExtension(s.entryId),
+      }),
       'a execução da amostra',
       // Nunca repete o pedido: o agente pode te-lo recebido, e a amostra rodaria duas vezes.
       { retryStart: false },
@@ -275,6 +315,8 @@ async function step(s: Waiting, now: number): Promise<void> {
     return;
   }
   const user = ok[1].trim().slice(0, 120);
+  // O automatico dura o que o admin escolheu, contado daqui; o boot ja passou.
+  const expiresAt = s.auto ? await autoDeadline(s.reboot) : s.expiresAt;
   await prisma.sandboxSession.update({
     where: { id: s.id },
     data: {
@@ -282,6 +324,10 @@ async function step(s: Waiting, now: number): Promise<void> {
       autoRunAt: new Date(),
       autoRunUser: user,
       autoRunSysmon: sysmon,
+      expiresAt,
+      ...(s.reboot && {
+        rebootDueAt: new Date(Date.now() + env.SANDBOX_REBOOT_DELAY_S * 1000),
+      }),
       // Os arquivos que ela gravar, depois do mesmo tempo (lib/sandbox-dropped.ts).
       ...(env.SANDBOX_DROPPED_MAX_FILES > 0 && {
         droppedFilesAt: new Date(Date.now() + env.SANDBOX_MEMDUMP_DELAY_S * 1000),
@@ -293,10 +339,11 @@ async function step(s: Waiting, now: number): Promise<void> {
       }),
     },
   });
+  if (s.interact) await startInteraction(s, expiresAt);
   // No historico da amostra: quem pediu (o analista do ambiente), em que conta e se com o Sysmon.
   await recordEvent(prisma, {
     entryId: s.entryId,
-    actorId: s.analystId,
+    actorId: s.auto ? null : s.analystId,
     type: 'SANDBOX_AUTORUN',
     toValue: sysmon ? 'sysmon' : 'no-sysmon',
     detail: user,
@@ -328,6 +375,11 @@ export async function autoRunTick(now = Date.now()): Promise<void> {
         autoRunExport: true,
         tlsInspect: true,
         tlsCaAt: true,
+        scriptsAt: true,
+        interact: true,
+        reboot: true,
+        auto: true,
+        expiresAt: true,
         entry: { select: { originalFilename: true } },
       },
     });

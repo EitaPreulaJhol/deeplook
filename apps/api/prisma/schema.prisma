@@ -260,6 +260,7 @@ model Entry {
   reports         Report[]
   tags            Tag[]
   sandboxSessions SandboxSession[]
+  sandboxAutoJob  SandboxAutoJob?
   events          EntryEvent[]
   favorites       Favorite[]
   reportIocs      ReportIoc[]
@@ -485,6 +486,25 @@ model SandboxSession {
   networkEvents  SandboxNetworkEvent[]
   /// Chaves das sessoes TLS (SSLKEYLOGFILE) no MinIO: o Wireshark abre o pcap com elas.
   tlsKeysKey     String?
+  /// Usuario simulado: mouse e cliques nos botoes que fazem a amostra andar.
+  interact       Boolean               @default(false)
+  /// Os cliques dados: [{ time, app, window, button }], no relogio da VM.
+  clicks         Json?
+  /// Quando o registro de scripts foi ligado (ou falhou, com o motivo) e ate onde foi lido.
+  scriptsAt      DateTime?
+  scriptsReadTo  DateTime?
+  scriptsError   String?
+  scripts        SandboxScript[]
+  /// Reiniciar o Windows depois da execucao, para revelar persistencia.
+  reboot         Boolean               @default(false)
+  rebootDueAt    DateTime?
+  /// REBOOTING, DONE ou FAILED; null = nao reiniciou.
+  rebootStatus   String?
+  rebootAt       DateTime?
+  /// A hora do boot antes do reinicio (para saber que ele voltou).
+  rebootBoot     String?
+  /// Aberto pela fila automatica do envio (lib/sandbox-auto.ts), em nome do dono da amostra.
+  auto           Boolean               @default(false)
 
   expiresAt DateTime
   startedAt DateTime?
@@ -1893,6 +1913,45 @@ enum ServiceAnalysisStatus {
 /// completo tirado na VM pelo agente, guardado com gzip no MinIO e lido pelo servico extract
 /// (regioes suspeitas, PEs fora de imagem, configuracao de familias). Os PEs achados viram amostras
 /// filhas.
+/// Um script como rodou na VM (PowerShell 4104 ou AMSI), uma vez por conteudo.
+model SandboxScript {
+  id           String         @id @default(cuid())
+  sessionId    String
+  session      SandboxSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  /// powershell ou amsi.
+  source       String
+  /// No relogio da VM.
+  time         DateTime
+  pid          Int?
+  app          String?
+  name         String?
+  sha256       String
+  size         Int
+  truncated    Boolean        @default(false)
+  /// Null se binario (assembly .NET).
+  text         String?
+  /// Linguagem, risco, achados e URLs (script-analysis.ts).
+  analysis     Json?
+  childEntryId String?
+
+  @@unique([sessionId, sha256])
+}
+
+/// Fila do sandbox automatico no envio.
+model SandboxAutoJob {
+  id         String    @id @default(cuid())
+  entryId    String    @unique
+  entry      Entry     @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  /// PENDING, STARTED ou SKIPPED (com o motivo).
+  status     String    @default("PENDING")
+  reason     String?
+  sessionId  String?
+  createdAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  @@index([status, createdAt])
+}
+
 /// Uma conversa de rede registrada pelo gateway do runner (lib/network-events.ts).
 model SandboxNetworkEvent {
   id        String         @id @default(cuid())
@@ -1940,6 +1999,8 @@ model SandboxMemoryDump {
   pid         Int
   image       String?
   processGuid String?
+  /// injection: disparado por codigo injetado; null = agendado ou pedido.
+  trigger     String?
   status      MemoryDumpStatus @default(CAPTURING)
   /// O dump (gzip) no bucket.
   storageKey  String?

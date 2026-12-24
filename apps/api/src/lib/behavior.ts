@@ -4,6 +4,8 @@ import { eventOwners, type NetworkEvent, networkEvents } from './network-events'
 import { type NetworkOwners, networkOwners } from './network-owners';
 import { prisma } from './prisma';
 import { type SampleTree } from './sample-tree';
+import { type ScriptView, scriptViews } from './sandbox-scripts';
+import type { ScriptFinding } from './script-analysis';
 import { apiTime, sysmonOffset } from './sysmon-store';
 
 /**
@@ -540,6 +542,7 @@ export async function sessionBehaviors(sessionId: string, tree: SampleTree): Pro
     await networkEvents(sessionId, { kinds: ['http', 'mail', 'ftp', 'raw'], take: 5000 }),
     await networkOwners(sessionId, tree),
   );
+  const scripts = scriptBehaviors(await scriptViews(sessionId, tree));
   if (!tree.size) return network;
   const [rows, offsetMs] = await Promise.all([
     prisma.sandboxSysmonEvent.findMany({
@@ -555,11 +558,51 @@ export async function sessionBehaviors(sessionId: string, tree: SampleTree): Pro
       offsetMs,
     ),
     ...network,
+    ...scripts,
   ]);
 }
 
 const byLevel = (list: Behavior[]) =>
   list.sort((a, b) => ORDER.indexOf(a.level) - ORDER.indexOf(b.level));
+
+/** Sobre os scripts como rodaram (lib/sandbox-scripts.ts), ja sem a ofuscacao. */
+export const SCRIPT_RULES: {
+  id: string;
+  level: BehaviorLevel;
+  techniques: string[];
+  kind: ScriptFinding['kind'];
+}[] = [
+  { id: 'scriptEvades', level: 'high', techniques: ['T1685'], kind: 'evasion' },
+  { id: 'scriptDownloads', level: 'high', techniques: ['T1059', 'T1105'], kind: 'download' },
+];
+
+export function scriptBehaviors(scripts: ScriptView[]): Behavior[] {
+  return SCRIPT_RULES.flatMap(({ kind, ...rule }) => {
+    const hits = scripts.filter(
+      (s) => s.sample && s.analysis?.findings.some((f) => f.kind === kind),
+    );
+    if (!hits.length) return [];
+    return [
+      {
+        ...rule,
+        count: hits.length,
+        evidence: hits.slice(0, EVIDENCE_MAX).map((s) => ({
+          time: s.time,
+          image: s.image,
+          pid: s.pid,
+          text: (
+            s
+              .analysis!.findings.filter((f) => f.kind === kind)
+              .map((f) => f.name)
+              .join(', ') +
+            ': ' +
+            (s.text ?? '').replace(/\s+/g, ' ').trim()
+          ).slice(0, TEXT_MAX),
+        })),
+      },
+    ];
+  });
+}
 
 interface NetworkRule {
   id: string;

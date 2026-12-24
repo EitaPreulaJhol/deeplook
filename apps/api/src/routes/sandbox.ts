@@ -31,6 +31,7 @@ import {
   sandboxReady,
 } from '../lib/sandbox';
 import { type GuestProcess, newProcesses } from '../lib/sandbox-artifacts';
+import { autoPosition } from '../lib/sandbox-auto';
 import { compareSessions } from '../lib/sandbox-compare';
 import {
   consoleWsUrl,
@@ -48,8 +49,11 @@ import {
   waitTask,
 } from '../lib/sandbox-control';
 import { droppedBusy, droppedEnabled, recoverDropped } from '../lib/sandbox-dropped';
+import type { Click } from '../lib/sandbox-interact';
 import { captureMemory, memdumpEnabled } from '../lib/sandbox-memdump';
 import { networkOptions } from '../lib/sandbox-network';
+import { rebootGuest } from '../lib/sandbox-reboot';
+import { scriptIndicators, scriptViews } from '../lib/sandbox-scripts';
 import { activeSigmaCount, sigmaManifest } from '../lib/sigma-rules';
 import { reevaluateSigma, sigmaHitsView } from '../lib/sigma-store';
 import { suricataIndicators, type SuricataResult } from '../lib/suricata';
@@ -99,8 +103,15 @@ async function stillAllowed(req: FastifyRequest, analystId: string): Promise<boo
 }
 
 /** Admin, ou o dono que continua analista: quem perdeu o papel nao opera o que abriu. */
-function canOperate(session: { analystId: string }, user: { id: string; role: string }) {
-  return user.role === 'ADMIN' || (user.role === 'ANALYST' && session.analystId === user.id);
+function canOperate(
+  session: { analystId: string; auto?: boolean },
+  user: { id: string; role: string },
+) {
+  return (
+    user.role === 'ADMIN' ||
+    // O automatico nao e de ninguem: qualquer analista assume.
+    (user.role === 'ANALYST' && (session.auto || session.analystId === user.id))
+  );
 }
 
 /** Carrega a sessao garantindo que o usuario pode ver/operar (dono ou admin). */
@@ -191,6 +202,10 @@ const LaunchBody = z.object({
   network: z.enum(['isolated', 'fake', 'internet']).optional(),
   /** Abrir o TLS no modo internet. */
   tlsInspect: z.boolean().optional(),
+  /** Usuario simulado: mouse e cliques nos botoes que fazem a amostra andar. */
+  interact: z.boolean().optional(),
+  /** Reiniciar o Windows depois da execucao (SANDBOX_REBOOT_DELAY_S). */
+  reboot: z.boolean().optional(),
   /** Perfil de hardware/template construido no runner. */
   profile: z
     .string()
@@ -225,6 +240,9 @@ const withoutServerTls = (r: SuricataResult): SuricataResult => ({
 
 /** Processos ligados a amostra por evidencia (sem ser por parentesco) na resposta. */
 const LINKED_MAX = 50;
+
+/** Quanto de cada script vai na lista (caracteres). */
+const SCRIPT_PREVIEW = 4000;
 
 const NETWORK_PAGE = 200;
 const NetworkQuery = z.object({
@@ -372,12 +390,15 @@ export async function sandboxRoutes(app: FastifyInstance) {
       dllExports,
       // Modos de rede do runner e o que vale sem escolha.
       network: isAnalyst(user) ? await networkOptions() : null,
+      // A posicao na fila do sandbox automatico (null = nao espera).
+      autoPosition: isAnalyst(user) ? await autoPosition(id) : null,
       session: session ? localizeSession(session, requestLang(req)) : null,
       sysmonIndicators: sysmonFound,
       networkIndicators: [
-        ...new Set(
-          traffic.flatMap((c) => suricataIndicators(c.idsResult as unknown as SuricataResult)),
-        ),
+        ...new Set([
+          ...traffic.flatMap((c) => suricataIndicators(c.idsResult as unknown as SuricataResult)),
+          ...(isAnalyst(user) ? await scriptIndicators(id) : []),
+        ]),
       ],
     });
   });
@@ -409,6 +430,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
         autoRunArgs: true,
         autoRunExport: true,
         network: true,
+        auto: true,
         analyst: { select: { id: true, displayName: true } },
       },
     });
@@ -600,6 +622,13 @@ export async function sandboxRoutes(app: FastifyInstance) {
         startedAt: true,
         stoppedAt: true,
         tlsInspect: true,
+        interact: true,
+        clicks: true,
+        reboot: true,
+        rebootDueAt: true,
+        rebootStatus: true,
+        rebootAt: true,
+        rebootBoot: true,
       },
     });
     if (!session) {
@@ -636,6 +665,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
     const last = lists.at(-1);
     const processes = (last?.processes ?? []) as GuestProcess[];
     const lang = requestLang(req);
+    const offsetMs = await sysmonOffset(session.id);
     const sysmonNow = sysmon ? await sysmonView(session.id, sysmon.sysmon, lang) : null;
     // Pronto so depois do fim do ambiente: a tela em andamento nao paga o cruzamento.
     const idsResult =
@@ -664,6 +694,23 @@ export async function sandboxRoutes(app: FastifyInstance) {
         : null,
       sysmon: sysmon && sysmonNow ? { at: sysmon.createdAt, ...sysmonNow } : null,
       captureEnabled: networkCaptureEnabled(),
+      // Usuario simulado: os cliques, no relogio da API.
+      interaction: session.interact
+        ? {
+            clicks: ((session.clicks ?? []) as unknown as Click[]).map((c) => ({
+              ...c,
+              time: apiTime(new Date(c.time), offsetMs),
+            })),
+          }
+        : null,
+      reboot:
+        session.reboot || session.rebootStatus
+          ? {
+              status: session.rebootStatus,
+              at: session.rebootStatus ? session.rebootAt : null,
+              dueAt: session.rebootDueAt,
+            }
+          : null,
       network: capture
         ? {
             status: capture.status,
@@ -851,6 +898,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
       { kind: 'started', time: iso(session.startedAt) },
       ...(extra?.autoRun === 'DONE' ? [{ kind: 'autorun', time: iso(extra.autoRunAt) }] : []),
       { kind: 'sample', time: await sampleStart(session.id, tree) },
+      ...(session.rebootBoot ? [{ kind: 'reboot', time: iso(session.rebootAt) }] : []),
       ...(extra?.artifacts ?? []).map((a) => ({
         kind: 'screenshot',
         time: iso(a.createdAt),
@@ -918,6 +966,77 @@ export async function sandboxRoutes(app: FastifyInstance) {
     return [...new Set(lines)].slice(0, 50).map((l) => l.slice(0, 500));
   };
 
+  // ---- Scripts como rodaram: PowerShell 4104 e AMSI (lib/sandbox-scripts.ts) ----
+  app.get('/api/sandbox/:id/scripts', async (req, reply) => {
+    const session = await artifactSession(req, reply);
+    if (!session) return;
+    const { tree } = await sampleOf(session.id);
+    const [row, scripts] = await Promise.all([
+      prisma.sandboxSession.findUnique({
+        where: { id: session.id },
+        select: { scriptsAt: true, scriptsError: true },
+      }),
+      scriptViews(session.id, tree),
+    ]);
+    const lang = requestLang(req);
+    return reply.send({
+      enabled: Boolean(row?.scriptsAt),
+      error: localizeText(row?.scriptsError ?? null, lang),
+      // Os da amostra primeiro; o texto inteiro fica na rota de cada um.
+      scripts: scripts
+        .sort((a, b) => Number(b.sample) - Number(a.sample))
+        .map((s) => ({
+          ...s,
+          text: s.text?.slice(0, SCRIPT_PREVIEW) ?? null,
+          cut: (s.text?.length ?? 0) > SCRIPT_PREVIEW,
+          analysis: s.analysis && {
+            ...s.analysis,
+            findings: s.analysis.findings.map((f) => ({
+              ...f,
+              why: localizeText(f.why, lang),
+            })),
+          },
+        })),
+    });
+  });
+
+  // O texto inteiro de um script, como anexo: e codigo de malware, nunca aberto no navegador.
+  app.get('/api/sandbox/:id/scripts/:scriptId', async (req, reply) => {
+    const session = await artifactSession(req, reply);
+    if (!session) return;
+    const { scriptId } = req.params as { scriptId: string };
+    const script = await prisma.sandboxScript.findFirst({
+      where: { id: scriptId, sessionId: session.id, text: { not: null } },
+      select: { text: true, sha256: true },
+    });
+    if (!script) return reply.code(404).send({ error: 'Script não encontrado.' });
+    return reply
+      .header('Content-Type', 'text/plain; charset=utf-8')
+      .header('Content-Disposition', `attachment; filename="script-${script.sha256}.txt"`)
+      .header('X-Content-Type-Options', 'nosniff')
+      .header('Cache-Control', 'private, no-store')
+      .send(script.text);
+  });
+
+  // ---- Reinicia o Windows agora, para ver o que volta (lib/sandbox-reboot.ts) ----
+  app.post('/api/sandbox/:id/reboot', async (req, reply) => {
+    const user = await requireUser(req, reply);
+    if (!user) return;
+    const { id } = req.params as { id: string };
+    const session = await loadOwned(id, user, reply);
+    if (!session) return;
+    if (session.status !== 'RUNNING') {
+      return reply.code(409).send({ error: 'O ambiente não está no ar.' });
+    }
+    if (session.rebootStatus === 'REBOOTING') {
+      return reply.code(409).send({ error: 'O Windows já está reiniciando.' });
+    }
+    void rebootGuest(id).catch((err: unknown) =>
+      req.log.warn({ err }, '[reinicio] reinício falhou'),
+    );
+    return reply.code(202).send({ ok: true });
+  });
+
   // ---- Dump de memoria dos processos da amostra (plans/novas-analises, item 3) ----
   app.get('/api/sandbox/:id/memory', async (req, reply) => {
     const session = await artifactSession(req, reply);
@@ -934,6 +1053,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
         storedSize: true,
         sha256: true,
         error: true,
+        trigger: true,
         result: true,
         children: true,
         createdAt: true,

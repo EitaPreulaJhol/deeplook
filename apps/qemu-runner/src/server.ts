@@ -247,6 +247,18 @@ async function route(req: IncomingMessage, res: ServerResponse, runner: QemuRunn
       else createReadStream(file, { start: offset, end: info.size - 1 }).pipe(res);
       return;
     }
+    // Usuario simulado: mexe no mouse por ?seconds= (0 para).
+    const mouse = /^\/runner\/vms\/(\d+)\/mouse$/.exec(path);
+    if (mouse && req.method === 'POST') {
+      const seconds = Number(url.searchParams.get('seconds'));
+      if (!Number.isInteger(seconds) || seconds < 0 || seconds > 86_400) {
+        error(res, 400, 'seconds invalido');
+        return;
+      }
+      runner.startMouse(Number(mouse[1]), seconds);
+      json(res, 200, { ok: true });
+      return;
+    }
     const stop = /^\/runner\/vms\/(\d+)\/capture\/stop$/.exec(path);
     if (stop && req.method === 'POST') {
       json(res, 200, { ok: true, vmid: Number(stop[1]) });

@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 
 import { config } from './config';
 import { log, reason } from './log';
+import { moveMouse } from './mouse';
 import { ppmToPng } from './png';
 import { qgaRequest } from './qga';
 import { QmpClient } from './qmp';
@@ -665,6 +666,47 @@ export class QemuRunner {
     } catch {
       /* ja saiu */
     }
+  }
+
+  /** Consoles abertos por VM: com um analista no mouse, o simulado espera. */
+  private readonly consoles = new Map<number, number>();
+  /** Ate quando o mouse simulado de cada VM anda. */
+  private readonly mice = new Map<number, { until: number }>();
+
+  consoleOpened(vmid: number): () => void {
+    this.consoles.set(vmid, (this.consoles.get(vmid) ?? 0) + 1);
+    let closed = false;
+    return () => {
+      if (closed) return;
+      closed = true;
+      this.consoles.set(vmid, Math.max(0, (this.consoles.get(vmid) ?? 1) - 1));
+    };
+  }
+
+  /** Mexe no mouse da VM pelos proximos segundos (0 para). Pedir de novo so muda o prazo. */
+  startMouse(vmid: number, seconds: number): void {
+    const vm = this.get(vmid);
+    if (vm.status !== 'running') throw new VmError('a VM nao esta rodando', 409);
+    const until = Date.now() + seconds * 1000;
+    const current = this.mice.get(vmid);
+    if (current) {
+      current.until = until;
+      return;
+    }
+    if (!seconds) return;
+    const mouse = { until };
+    this.mice.set(vmid, mouse);
+    const pid = vm.pid;
+    void moveMouse(
+      async (events) => (await this.qmp(vm)).execute('input-send-event', { events }, 10_000),
+      {
+        get until() {
+          return mouse.until;
+        },
+        busy: () => (this.consoles.get(vmid) ?? 0) > 0,
+        stopped: () => this.vms.get(vmid)?.pid !== pid || vm.status !== 'running',
+      },
+    ).finally(() => this.mice.delete(vmid));
   }
 
   /** Os modos que este runner oferece agora. */

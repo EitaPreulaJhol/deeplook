@@ -195,6 +195,7 @@ const CRITICAL = new Set([
 async function targets(
   session: { id: string; node: string; vmid: number },
   sampleName: string,
+  only: number[] | undefined,
 ): Promise<{ pid: number; image: string | null; processGuid: string | null }[]> {
   const live = await guestProcesses(session.node, session.vmid, true);
   const alive = new Map(live.map((p) => [p.pid, { name: p.name.toLowerCase(), ppid: p.ppid }]));
@@ -245,6 +246,7 @@ async function targets(
     (a, b) => a.rank - b.rank,
   );
   return unique
+    .filter((f) => !only || only.includes(f.pid))
     .slice(0, env.SANDBOX_MEMDUMP_MAX_PROCESSES)
     .map(({ pid, image, processGuid }) => ({ pid, image, processGuid }));
 }
@@ -291,6 +293,8 @@ const capturing = new Set<string>();
  */
 export async function captureMemory(
   sessionId: string,
+  /** So estes PIDs (um evento os apontou) e o que disparou o dump. */
+  { pids, trigger }: { pids?: number[]; trigger?: string } = {},
 ): Promise<{ started: number; reason?: string }> {
   if (capturing.has(sessionId)) return { started: 0, reason: 'busy' };
   capturing.add(sessionId);
@@ -310,7 +314,7 @@ export async function captureMemory(
     const vm = { id: session.id, node: session.node, vmid: session.vmid };
     let list: Awaited<ReturnType<typeof targets>>;
     try {
-      list = await targets(vm, sampleFileName(session.entry));
+      list = await targets(vm, sampleFileName(session.entry), pids);
     } catch (err) {
       log.warn(`[memória] processos do ambiente ${sessionId}: ${reason(err)}`);
       return { started: 0, reason: 'agent' };
@@ -318,7 +322,7 @@ export async function captureMemory(
     if (!list.length) return { started: 0, reason: 'none' };
     for (const t of list) {
       const row = await prisma.sandboxMemoryDump.create({
-        data: { sessionId, pid: t.pid, image: t.image, processGuid: t.processGuid },
+        data: { sessionId, pid: t.pid, image: t.image, processGuid: t.processGuid, trigger },
       });
       await captureOne(vm, session.entryId, row.id, t.pid).catch(async (err: unknown) => {
         await prisma.sandboxMemoryDump.update({
@@ -554,6 +558,7 @@ async function analyze(id: string, signal: AbortSignal): Promise<void> {
           description: `PE achado na memória do processo ${name} (PID ${dump.pid}), região ${pe.base}, no sandbox de "${dump.session.entry.title}".`,
           tags: [],
           parentEntryId: dump.session.entryId,
+          autoSandbox: false,
         },
         { remaining: null },
         1,
@@ -582,10 +587,12 @@ let timer: NodeJS.Timeout | null = null;
 /** Uma rodada: as capturas agendadas (depois da execucao automatica) e a fila de analise. */
 export async function memdumpTick(now = new Date()): Promise<void> {
   const due = await prisma.sandboxSession.findMany({
-    where: { status: 'RUNNING', memoryDumpAt: { lte: now }, memoryDumps: { none: {} } },
+    where: { status: 'RUNNING', memoryDumpAt: { lte: now } },
     select: { id: true },
   });
   for (const s of due) {
+    // Um dump disparado por injecao em andamento: este espera a proxima rodada.
+    if (capturing.has(s.id)) continue;
     // Uma vez so: a data sai antes de capturar (sem processo vivo, nao tenta de novo sozinha).
     await prisma.sandboxSession.update({ where: { id: s.id }, data: { memoryDumpAt: null } });
     const r = await captureMemory(s.id);

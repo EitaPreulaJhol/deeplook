@@ -146,6 +146,9 @@ export const HISTORY_EN: readonly (readonly [pt: string, en: string])[] = [
   // Download do pcap do sandbox (plano pos-revisao, item 5.4).
   ['ambiente {0} · chaves TLS', 'environment {0} · TLS keys'],
   ['internet real', 'real internet'],
+  ['automático', 'automatic'],
+  ['fim da análise automática', 'automatic analysis finished'],
+  ['Sandbox automático no envio', 'Automatic sandbox on upload'],
   ['ambiente {0} · {1} bytes', 'environment {0} · {1} bytes'],
   // Monitoramento (plans/monitoramento): ambiente encerrado e trabalhos cancelados ou refeitos.
   ['ambiente {0} · {1}', 'environment {0} · {1}'],

@@ -1,0 +1,58 @@
+// Sandbox automatico no envio: a configuracao do admin (some com o sandbox desligado, os tipos so
+// com ele ligado), a posicao na fila na ficha da amostra e o botao que reinicia o Windows.
+import { chromium } from 'playwright';
+
+import { createState, ORIGIN, OUT, runningSandbox, setupMock, watchErrors } from './mock-api.mjs';
+
+const browser = await chromium.launch();
+const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+const state = createState({ loggedIn: true });
+await setupMock(context, state);
+const page = await context.newPage();
+watchErrors(page);
+
+let failures = 0;
+const expect = (label, ok, detail = '') => {
+  if (!ok) failures += 1;
+  console.log(`${ok ? 'ok  ' : 'FALHA'} ${label}${detail ? ` (${detail})` : ''}`);
+};
+
+const enabled = page.locator('#sandbox-auto-enabled');
+await page.goto(ORIGIN + '/admin?tab=settings', { waitUntil: 'networkidle' });
+expect('sandbox desligado: sem a seção', (await enabled.count()) === 0);
+state.sandboxAutoAvailable = true;
+await page.reload({ waitUntil: 'networkidle' });
+expect('desligado de fábrica, com os tipos travados', !(await enabled.isChecked()) && (await page.locator('#sandbox-auto-programs').isDisabled()));
+await page.locator('label[for="sandbox-auto-enabled"]').click();
+await page.waitForFunction(() => !document.querySelector('#sandbox-auto-documents').disabled);
+await page.locator('label[for="sandbox-auto-documents"]').click();
+await page.waitForFunction(() => document.querySelector('#sandbox-auto-documents').checked);
+await page.locator('#sandbox-auto-slots').selectOption('2');
+await page.waitForFunction(() => document.querySelector('#sandbox-auto-slots').value === '2');
+expect(
+  'cada escolha é gravada',
+  JSON.stringify(state.sandboxAuto) ===
+    JSON.stringify({ enabled: true, minutes: 5, slots: 2, programs: true, scripts: true, documents: true, reboot: false }),
+  JSON.stringify(state.sandboxAuto),
+);
+expect('a fila aparece', (await page.locator('body').innerText()).includes('2 amostra(s) na fila.'));
+await enabled.scrollIntoViewIfNeeded();
+await page.screenshot({ path: `${OUT}/sandbox-auto-admin.png` });
+
+state.sandboxAutoPosition = 3;
+await page.goto(ORIGIN + '/entries/e1?tab=analise', { waitUntil: 'networkidle' });
+expect('posição na fila na ficha', (await page.locator('body').innerText()).includes('Na fila do sandbox automático (posição 3)'));
+
+state.sandboxAutoPosition = null;
+state.sandboxes.e1 = { ...runningSandbox('e1', 40), auto: true, autoRun: 'DONE' };
+await page.reload({ waitUntil: 'networkidle' });
+const reboot = page.locator('button', { hasText: 'Reiniciar o Windows' });
+await reboot.first().click();
+await page.locator('.hpsm-modal__box button', { hasText: 'Reiniciar o Windows' }).click();
+await page.waitForTimeout(300);
+expect('reiniciar pede confirmação e vai à API', state.rebootRequests?.length === 1, JSON.stringify(state.rebootRequests));
+await page.screenshot({ path: `${OUT}/sandbox-auto-ficha.png` });
+
+await browser.close();
+console.log(failures ? `sandbox automático: ${failures} falha(s)` : 'sandbox automático: tudo ok');
+process.exit(failures ? 1 : 0);

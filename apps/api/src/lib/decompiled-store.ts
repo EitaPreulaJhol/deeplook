@@ -96,6 +96,7 @@ export async function createResourceChildren<
           description: describe(parent.title, resource),
           tags: parent.tags,
           parentEntryId: entryId,
+          autoSandbox: false,
         },
         { remaining: null },
         1,

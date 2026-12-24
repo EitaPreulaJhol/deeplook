@@ -47,6 +47,7 @@ export function attachVnc(server: Server, runner: QemuRunner): void {
     }
 
     wss.handleUpgrade(req, socket, head, (ws) => {
+      ws.once('close', runner.consoleOpened(vmid));
       bridge(ws, vmid, target);
     });
   });

@@ -84,11 +84,16 @@ export function SandboxPanel({ entryId, purgedNote }: Props) {
   const query = useQuery({
     queryKey: ['sandbox', 'entry', entryId],
     queryFn: () =>
-      api.get<{ enabled: boolean; consoleEnabled: boolean; session: SandboxSession | null }>(
-        `/entries/${entryId}/sandbox`,
-      ),
+      api.get<{
+        enabled: boolean;
+        consoleEnabled: boolean;
+        /** Lugar na fila do sandbox automatico; null = nao espera. */
+        autoPosition?: number | null;
+        session: SandboxSession | null;
+      }>(`/entries/${entryId}/sandbox`),
     refetchInterval: (q) => {
       const s = q.state.data?.session;
+      if (q.state.data?.autoPosition) return 15_000;
       if (isSandboxWorking(s?.status)) return 2500;
       // Execucao automatica em andamento: acompanha ate rodar (ou falhar).
       return s?.status === 'RUNNING' && (s.autoRun === 'PENDING' || s.autoRun === 'RUNNING')
@@ -159,6 +164,9 @@ export function SandboxPanel({ entryId, purgedNote }: Props) {
         <div className="dl-sandbox__head">
           <StatusText>{t('noActive')}</StatusText>
         </div>
+        {query.data?.autoPosition ? (
+          <p role="status">{t('autoQueued', { n: query.data.autoPosition })}</p>
+        ) : null}
         <p className="dl-page-subtitle">{t('intro')}</p>
         {error && <HpsmMessage kind="error">{error}</HpsmMessage>}
         {popupBlocked && <HpsmMessage kind="warning">{t('popupBlocked')}</HpsmMessage>}
@@ -221,6 +229,7 @@ export function SandboxPanel({ entryId, purgedNote }: Props) {
             <StatusText>
               VM {session.vmid} · {session.node}
             </StatusText>
+            {session.auto && <StatusText tone="blue">{t('autoOwner')}</StatusText>}
             {countdown && <StatusText>{t('expiresIn', { time: countdown })}</StatusText>}
           </div>
         </div>
@@ -245,6 +254,24 @@ export function SandboxPanel({ entryId, purgedNote }: Props) {
             onClick={() => run('extend', () => api.post(`/sandbox/${session.id}/extend`))}
           >
             {t('extendTime')}
+          </Button>
+          <Button
+            size="sm"
+            kind="ghost"
+            renderIcon={IconRefresh}
+            disabled={busy !== null || session.rebootStatus === 'REBOOTING'}
+            onClick={async () => {
+              if (
+                await confirm({
+                  title: t('rebootNow'),
+                  message: t('rebootConfirm'),
+                  confirmLabel: t('rebootNow'),
+                })
+              )
+                void run('reboot', () => api.post(`/sandbox/${session.id}/reboot`));
+            }}
+          >
+            {t('rebootNow')}
           </Button>
           <Button
             size="sm"
