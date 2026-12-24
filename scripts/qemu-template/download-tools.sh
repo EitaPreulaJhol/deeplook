@@ -11,8 +11,9 @@ if [[ ! -f "$TOOLS_DIR/Sysmon64.exe" ]]; then
   trap 'rm -rf "$tmp"' EXIT
   echo "baixando Sysmon..."
   curl -fsSL -o "$tmp/Sysmon.zip" https://download.sysinternals.com/files/Sysmon.zip
-  unzip -q "$tmp/Sysmon.zip" Sysmon64.exe -d "$tmp"
-  cp "$tmp/Sysmon64.exe" "$TOOLS_DIR/Sysmon64.exe"
+  # O nome dentro do pacote ja mudou de maiusculas para minusculas.
+  unzip -qC "$tmp/Sysmon.zip" Sysmon64.exe -d "$tmp"
+  cp "$(find "$tmp" -maxdepth 1 -iname Sysmon64.exe | head -n 1)" "$TOOLS_DIR/Sysmon64.exe"
 fi
 
 if [[ ! -f "$TOOLS_DIR/Autologon64.exe" ]]; then
@@ -20,8 +21,8 @@ if [[ ! -f "$TOOLS_DIR/Autologon64.exe" ]]; then
   trap 'rm -rf "$tmp"' EXIT
   echo "baixando Autologon..."
   if curl -fsSL -o "$tmp/AutoLogon.zip" https://download.sysinternals.com/files/AutoLogon.zip \
-     && unzip -q "$tmp/AutoLogon.zip" Autologon64.exe -d "$tmp"; then
-    cp "$tmp/Autologon64.exe" "$TOOLS_DIR/Autologon64.exe"
+     && unzip -qC "$tmp/AutoLogon.zip" Autologon64.exe -d "$tmp"; then
+    cp "$(find "$tmp" -maxdepth 1 -iname Autologon64.exe | head -n 1)" "$TOOLS_DIR/Autologon64.exe"
   else
     echo "aviso: Autologon64.exe nao baixou; o setup mantem o logon como esta" >&2
   fi

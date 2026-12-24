@@ -13,6 +13,10 @@
 #   DISK_SIZE     tamanho virtual do disco (padrao 64G)
 #   VNC_DISPLAY   display VNC local (padrao 2 -> 127.0.0.1:5902)
 #   PERSONA_PASSWORD  senha da persona (vazio = gera uma aleatoria)
+#   PRODUCT_KEY   chave da edicao do ISO (padrao: a KMS publica da Enterprise LTSC 2021; none = ISO de
+#                 avaliacao, que nao usa chave)
+#   ACCEL         kvm (padrao) ou tcg, que leva horas
+#   GUEST_TIMEOUT_S  quanto esperar a instalacao (padrao 2400)
 #   FORCE=1       recria a pasta de trabalho
 #
 # O script deixa a VM ligada se o QGA nao aparecer; assim da para abrir o VNC e ver onde parou.
@@ -41,6 +45,10 @@ QEMU="${QEMU:-qemu-system-x86_64}"
 QEMU_IMG="${QEMU_IMG:-qemu-img}"
 OVMF_CODE="${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}"
 OVMF_VARS="${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}"
+PRODUCT_KEY="${PRODUCT_KEY:-M7XTQ-FN8P6-TTKYV-9D4CC-J462D}"
+export PRODUCT_KEY
+ACCEL="${ACCEL:-kvm}"
+GUEST_TIMEOUT_S="${GUEST_TIMEOUT_S:-2400}"
 CPU="${QEMU_CPU_MODEL:-${CPU:-host}}"
 CPU_FLAGS="${QEMU_CPU_FLAGS:-${CPU_FLAGS--hypervisor,kvm=off}}"
 CPUS="${QEMU_CPUS:-8}"
@@ -153,6 +161,11 @@ values = {
     '__PERSONA_PASSWORD__': os.environ['PERSONA_PASSWORD'],
 }
 text = Path(source).read_text(encoding='utf-8')
+key = os.environ['PRODUCT_KEY']
+if key == 'none':
+    text = text.replace('          <Key>__PRODUCT_KEY__</Key>\n', '')
+else:
+    text = text.replace('__PRODUCT_KEY__', key)
 for key, value in values.items():
     if key not in text:
         raise SystemExit(f'marcador ausente: {key}')
@@ -183,7 +196,7 @@ UUID="$(cat /proc/sys/kernel/random/uuid)"
 ARGS=(
   -nodefaults
   -name "winbuild-${PROFILE_ID},process=winbuild-${PROFILE_ID}"
-  -machine "${MACHINE},accel=kvm,smm=on,vmport=off"
+  -machine "${MACHINE},accel=${ACCEL},smm=on,vmport=off"
   -cpu "$CPU_ARG"
   -smp "${CPUS},sockets=1,cores=${CPU_CORES},threads=${CPU_THREADS}"
   -m "$MEMORY_MB"
@@ -254,7 +267,7 @@ cleanup_hint() {
 trap 'cleanup_hint' ERR
 
 echo "[4/5] esperando o qemu-guest-agent e a sentinela (pode levar 10-30 min)"
-python3 "$HERE/qga-wait.py" --socket "$QGA" --timeout 2400 --validate
+python3 "$HERE/qga-wait.py" --socket "$QGA" --timeout "$GUEST_TIMEOUT_S" --validate
 
 echo "[5/5] esperando a VM desligar"
 for _ in $(seq 1 120); do

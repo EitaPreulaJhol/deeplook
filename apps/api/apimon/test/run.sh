@@ -18,7 +18,9 @@ for bits in 64 32; do
   $cc -O1 -o sample$bits.exe "$work/src/test/sample.c" -lbcrypt -lws2_32
 done
 export WINEDEBUG=-all WINEPREFIX="$work/wine"
-wineboot -i >/dev/null 2>&1
+# O codigo de saida dele varia com a maquina; quem diz se o Wine funciona sao os testes.
+wineboot -i >wineboot.txt 2>&1 || { echo "wineboot saiu com $?"; tail -n 5 wineboot.txt; }
+wineserver -w || true
 
 fails=0
 check() {

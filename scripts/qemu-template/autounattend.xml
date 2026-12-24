@@ -82,9 +82,10 @@
         <FullName>__PERSONA_FULLNAME__</FullName>
         <Organization>__PERSONA_ORG__</Organization>
         <!-- Chave KMS client da Enterprise LTSC 2021 (nao ativa sozinha; o laboratorio nao vai
-             para a internet). Sem o elemento, o Setup aborta com "cannot read ProductKey". -->
+             para a internet). Sem o elemento, o Setup aborta com "cannot read ProductKey". Uma ISO de
+             avaliacao recusa a chave: PRODUCT_KEY=none no build tira so a linha dela. -->
         <ProductKey>
-          <Key>M7XTQ-FN8P6-TTKYV-9D4CC-J462D</Key>
+          <Key>__PRODUCT_KEY__</Key>
           <WillShowUI>Never</WillShowUI>
         </ProductKey>
       </UserData>
