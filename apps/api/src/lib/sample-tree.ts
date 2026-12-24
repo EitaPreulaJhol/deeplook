@@ -169,8 +169,16 @@ function names(image: string, cmd: string, needle: string): boolean {
   return paths.some((p) => p.endsWith(`/${needle}`) && !/^\/(?:usr\/)?(?:local\/)?s?bin\//.test(p));
 }
 
-/** Monta os processos da amostra a partir dos eventos 1, 8 e 11 (os outros sao ignorados). */
-export function buildSampleTree(events: TreeEvent[], sampleName: string): SampleTree {
+/**
+ * Monta os processos da amostra a partir dos eventos 1, 8 e 11 (os outros sao ignorados). Num link
+ * (`browser`), tambem da rede (3 e 22): o Sysmon nao registra os ajudantes do navegador, e e um deles
+ * que fala com o site.
+ */
+export function buildSampleTree(
+  events: TreeEvent[],
+  sampleName: string,
+  browser = false,
+): SampleTree {
   const members = new Map<string, SampleMember>();
   const needle = sampleName.toLowerCase();
   if (!needle) return new SampleTree();
@@ -207,6 +215,14 @@ export function buildSampleTree(events: TreeEvent[], sampleName: string): Sample
   }
   if (!members.size) return new SampleTree();
   const start = procs.find((p) => members.has(p.data.ProcessGuid!))!.time;
+  if (browser) {
+    const opened = new Set([...members.values()].map((m) => m.image?.toLowerCase()));
+    for (const e of sorted) {
+      if ((e.eventId !== 3 && e.eventId !== 22) || !e.data.ProcessGuid || e.time < start) continue;
+      if (members.has(e.data.ProcessGuid) || !opened.has(e.data.Image?.toLowerCase())) continue;
+      members.set(e.data.ProcessGuid, member(e, 'child', e.data.Image));
+    }
+  }
 
   /** Por que o processo e da amostra, com o que se sabe ate aqui (null = nao e). */
   const link = (
@@ -314,8 +330,9 @@ export async function sampleTree(sessionId: string, fileName: string): Promise<S
       },
     }));
   };
-  const events = await read({ eventId: { in: [1, 8] } });
-  let tree = buildSampleTree(events, sampleName);
+  const browser = Boolean(session?.entry.url);
+  const events = await read({ eventId: { in: browser ? [1, 3, 8, 22] : [1, 8] } });
+  let tree = buildSampleTree(events, sampleName, browser);
   // Os arquivos so dos processos da amostra (o Windows grava milhares): a cada processo novo na
   // arvore, os dele, ate nao entrar mais nenhum.
   const loaded = new Set<string>();
@@ -326,6 +343,6 @@ export async function sampleTree(sessionId: string, fileName: string): Promise<S
     const files = await read({ eventId: 11, processGuid: { in: fresh } });
     if (!files.length) return tree;
     events.push(...files);
-    tree = buildSampleTree(events, sampleName);
+    tree = buildSampleTree(events, sampleName, browser);
   }
 }

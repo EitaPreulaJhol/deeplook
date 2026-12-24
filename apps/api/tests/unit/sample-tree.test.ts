@@ -149,3 +149,20 @@ test('WMI e Windows Installer: só depois da amostra', () => {
   assert.equal(via(msi, 'serv'), 'msi');
   assert.equal(via(msi, 'acao'), 'child');
 });
+
+test('link: o ajudante do navegador que fala com o site entra, mesmo sem o evento de criação', () => {
+  const EDGE = 'C:\\P\\msedge.exe';
+  const net = (s: number, guid: string, image: string) =>
+    ev(s, 22, { ProcessGuid: guid, ProcessId: '7', Image: image, QueryName: 'site.com' });
+  const events = [
+    net(1, 'antes', EDGE),
+    proc(10, 'nav', EDGE, `"${EDGE}" "https://site.com/login"`),
+    net(12, 'rede', EDGE),
+    net(12, 'win', SVCHOST),
+  ];
+  assert.deepEqual(buildSampleTree(events, 'https://site.com/login', true).guids(), [
+    'nav',
+    'rede',
+  ]);
+  assert.deepEqual(buildSampleTree(events, 'https://site.com/login').guids(), ['nav']);
+});
