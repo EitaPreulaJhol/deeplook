@@ -1379,7 +1379,7 @@ export async function sandboxRoutes(app: FastifyInstance) {
     // A area de trabalho publica aparece para qualquer usuario logado.
     const path = linux ? `/tmp/${name}` : `C:\\Users\\Public\\Desktop\\${name}`;
     try {
-      await runnerFileWrite(session.node, session.vmid, path, data);
+      await runnerFileWrite(session.vmid, path, data);
     } catch (err) {
       req.log.warn({ err }, '[sandbox] envio de arquivo falhou');
       return reply.code(502).send({ error: 'A VM não aceitou o arquivo (o agente respondeu?).' });

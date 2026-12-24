@@ -36,7 +36,10 @@ export function helperScript(minutes: number): string {
     '# WIN_UPDATE_USER',
     '$ErrorActionPreference = "SilentlyContinue"',
     'Remove-Item -LiteralPath $PSCommandPath -Force',
-    'Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes',
+    'Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, UIAutomationClientsideProviders',
+    // Sem isto, no PowerShell, um botao do Win32 (MessageBox, instalador) aparece como um painel sem
+    // acao nenhuma, e nada e clicado (visto num Windows 10 de verdade).
+    '[Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly([UIAutomationClientsideProviders.UIAutomationClientSideProviders].Assembly.GetName())',
     `$accepts = ${re(ACCEPTS)}`,
     `$proceeds = ${re(PROCEEDS)}`,
     '$el = [Windows.Automation.AutomationElement]',

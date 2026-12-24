@@ -41,7 +41,7 @@ export async function prepareAndroid(
   );
   if (!have.includes('READY')) {
     for (const file of ['mon', 'hooks.js']) {
-      await runnerFileWrite(node, vmid, `${DIR}/${file}`, readFileSync(join(binDir, file)));
+      await runnerFileWrite(vmid, `${DIR}/${file}`, readFileSync(join(binDir, file)));
     }
   }
   const place = locale ? LOCALES[locale] : undefined;
@@ -135,7 +135,7 @@ export function androidAutoRunCommand(
 }
 
 export async function trustAndroidCa(node: string, vmid: number, pem: string): Promise<string> {
-  await runnerFileWrite(node, vmid, CA, Buffer.from(pem));
+  await runnerFileWrite(vmid, CA, Buffer.from(pem));
   return guestRun(node, vmid, [MON, 'trust', CA], 'a instalação da CA do sandbox');
 }
 

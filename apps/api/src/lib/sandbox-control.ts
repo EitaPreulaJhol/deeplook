@@ -128,28 +128,20 @@ export async function runnerNetworkFile(
 }
 
 /** Grava um arquivo dentro da VM, pelo agente. */
-export async function runnerFileWrite(
-  node: string,
-  vmid: number,
-  path: string,
-  data: Buffer,
-): Promise<void> {
+export async function runnerFileWrite(vmid: number, path: string, data: Buffer): Promise<void> {
   if (sandboxMock) {
     mockNetwork.sent.push({ path, data });
     return;
   }
-  const res = await fetch(
-    `${apiBase()}/api2/json/nodes/${node}/qemu/${vmid}/agent/file-write?path=${encodeURIComponent(path)}`,
-    {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${env.QEMU_RUNNER_TOKEN}`,
-        'content-type': 'application/octet-stream',
-      },
-      body: new Uint8Array(data),
-      signal: AbortSignal.timeout(10 * 60_000),
+  const res = await fetch(`${apiBase()}/runner/vms/${vmid}/file?path=${encodeURIComponent(path)}`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${env.QEMU_RUNNER_TOKEN}`,
+      'content-type': 'application/octet-stream',
     },
-  );
+    body: new Uint8Array(data),
+    signal: AbortSignal.timeout(10 * 60_000),
+  });
   const text = await res.text();
   if (!res.ok) {
     throw new SandboxControlError(
@@ -312,7 +304,8 @@ function httpRequest(
   path: string,
   headers: Record<string, string>,
   body?: string | Readable,
-  timeoutMs = 60_000,
+  // Com a VM lenta, o runner tambem demora a responder.
+  timeoutMs = 60_000 * Math.max(1, env.SANDBOX_GUEST_TIMEOUT_S / 45),
 ): Promise<RawResponse> {
   return new Promise((resolve, reject) => {
     const base = new URL(apiBase());

@@ -3,10 +3,11 @@
   "private": true,
   "description": "Empacota os ganchos do Frida (hooks.js) com o frida-java-bridge.",
   "scripts": {
-    "build": "frida-compile hooks.js -o bin/hooks.js -c -S"
+    "build": "esbuild hooks.js --bundle --minify --format=iife --platform=neutral --alias:buffer=@frida/buffer --outfile=bin/hooks.js"
   },
   "dependencies": {
-    "frida-compile": "19.1.0",
+    "@frida/buffer": "^7.1.0",
+    "esbuild": "0.28.1",
     "frida-java-bridge": "7.1.0"
   }
 }

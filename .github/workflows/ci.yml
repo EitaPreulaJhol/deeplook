@@ -170,7 +170,8 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Testes em 32 e 64 bits
-        run: docker run --rm -v "$PWD/apps/api/apimon:/src:ro" debian:bookworm-slim sh /src/test/run.sh
+        # Sem o seccomp do Docker: ele recusa o socket de programas de 32 bits, e o Wine nem abre.
+        run: docker run --rm --security-opt seccomp=unconfined -v "$PWD/apps/api/apimon:/src:ro" debian:bookworm-slim sh /src/test/run.sh
 
   # ---------------------------------------------------------------------------
   # Navegador isolado da captura de pagina: testes do proxy de saida, sem rede.

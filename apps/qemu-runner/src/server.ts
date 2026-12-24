@@ -261,6 +261,15 @@ async function route(req: IncomingMessage, res: ServerResponse, runner: QemuRunn
       json(res, 200, { ok: true });
       return;
     }
+    // Grava um arquivo dentro da VM, em ?path=.
+    const file = /^\/runner\/vms\/(\d+)\/file$/.exec(path);
+    if (file && req.method === 'POST') {
+      const target = url.searchParams.get('path') ?? '';
+      if (!target) throw new VmError('file sem path', 400);
+      const data = await readBody(req, MAX_FILE);
+      json(res, 200, await runner.agentWriteFile(Number(file[1]), target, data));
+      return;
+    }
     const stop = /^\/runner\/vms\/(\d+)\/capture\/stop$/.exec(path);
     if (stop && req.method === 'POST') {
       json(res, 200, { ok: true, vmid: Number(stop[1]) });
@@ -450,14 +459,6 @@ async function route(req: IncomingMessage, res: ServerResponse, runner: QemuRunn
     res.end(png);
     return;
   }
-  if (action === '/agent/file-write' && req.method === 'POST') {
-    const path = url.searchParams.get('path') ?? '';
-    if (!path) throw new VmError('file-write sem path', 400);
-    const data = await readBody(req, MAX_FILE);
-    json(res, 200, await runner.agentWriteFile(vmid, path, data));
-    return;
-  }
-
   if (action === '/agent/get-osinfo' && (req.method === 'GET' || req.method === 'POST')) {
     json(res, 200, await runner.agentOsInfo(vmid));
     return;
