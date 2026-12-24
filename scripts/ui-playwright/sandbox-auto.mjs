@@ -27,12 +27,14 @@ await page.locator('label[for="sandbox-auto-enabled"]').click();
 await page.waitForFunction(() => !document.querySelector('#sandbox-auto-documents').disabled);
 await page.locator('label[for="sandbox-auto-documents"]').click();
 await page.waitForFunction(() => document.querySelector('#sandbox-auto-documents').checked);
+await page.locator('label[for="sandbox-auto-profile-win11"]').click();
+await page.waitForFunction(() => document.querySelector('#sandbox-auto-profile-win11').checked);
 await page.locator('#sandbox-auto-slots').selectOption('2');
 await page.waitForFunction(() => document.querySelector('#sandbox-auto-slots').value === '2');
 expect(
   'cada escolha é gravada',
   JSON.stringify(state.sandboxAuto) ===
-    JSON.stringify({ enabled: true, minutes: 5, slots: 2, programs: true, scripts: true, documents: true, reboot: false }),
+    JSON.stringify({ enabled: true, minutes: 5, slots: 2, programs: true, scripts: true, documents: true, reboot: false, profiles: ['win11'] }),
   JSON.stringify(state.sandboxAuto),
 );
 expect('a fila aparece', (await page.locator('body').innerText()).includes('2 amostra(s) na fila.'));

@@ -2,7 +2,7 @@
 
 Recebe POST /analyze (corpo = o pcap gravado pelo netcap, com o token da API), roda o Suricata em
 modo offline (`suricata -r`) num processo filho com tempo-limite e devolve o eve.json resumido: os
-alertas, as consultas DNS, os pedidos HTTP, as conexoes TLS (SNI, certificado, JA3 e JA3S), os
+alertas, as consultas DNS, os pedidos HTTP, as conexoes TLS (SNI, certificado, JA3, JA4 e JA3S), os
 fluxos (destino e bytes de cada lado) e os arquivos transferidos, com o SHA-256.
 
 As regras sao as ET Open (Proofpoint, licenca GPLv2/BSD), baixadas com o suricata-update na subida
@@ -27,6 +27,8 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from ja4 import client_hellos
 
 
 # ---- Cancelamento pelo Monitoramento (plans/monitoramento, item 4): quando a API desiste do pedido
@@ -265,7 +267,7 @@ def add_file(files, ev, when):
         }
 
 
-def summarize(eve_path):
+def summarize(eve_path, ja4_of=None):
     """O eve.json em listas curtas, agrupadas (o mesmo nome consultado 50 vezes vira uma linha)."""
     alerts, dns, http, tls, flows, files = {}, {}, {}, {}, {}, {}
     total_alerts = 0
@@ -348,7 +350,9 @@ def summarize(eve_path):
                 t = ev.get("tls") or {}
                 sni = clip(t.get("sni"), 255)
                 ja3 = fingerprint(t.get("ja3"))
-                key = (sni, endpoint(ev, "dest"), ja3)
+                ja4 = (ja4_of or {}).get((ev.get("src_ip"), ev.get("src_port"), ev.get("dest_ip"), ev.get("dest_port")))
+                # O navegador embaralha as extensoes: o JA3 muda a cada conexao, e o JA4 nao.
+                key = (sni, endpoint(ev, "dest"), ja4 or ja3)
                 item = tls.get(key)
                 if item:
                     item["count"] += 1
@@ -360,6 +364,7 @@ def summarize(eve_path):
                         "version": clip(t.get("version"), 20),
                         "notAfter": clip(t.get("notafter"), 40),
                         "ja3": ja3,
+                        "ja4": ja4,
                         "ja3s": fingerprint(t.get("ja3s")),
                         "dst": endpoint(ev, "dest"),
                         "time": when,
@@ -424,7 +429,13 @@ def analyze(data, work):
         lines = proc.stderr.decode("utf-8", "replace").strip().splitlines()
         errors = [l for l in lines if "Error" in l or "error" in l] or lines[-1:] or ["sem detalhes"]
         return {"ok": False, "error": f"o Suricata falhou: {errors[-1][:200]}", "version": VERSION, "ms": ms}
-    result = summarize(os.path.join(out, "eve.json"))
+    # O Suricata 7 nao calcula o JA4. Falhou, a analise segue sem ele.
+    try:
+        ja4_of = client_hellos(data)
+    except Exception as exc:  # noqa: BLE001
+        log(f"JA4: {exc!r}")
+        ja4_of = {}
+    result = summarize(os.path.join(out, "eve.json"), ja4_of)
     result.update({"ok": True, "version": VERSION, "rules": rules, "ms": ms})
     return result
 

@@ -68,7 +68,8 @@ const tlsSchema = z.object({
   issuer: text(500).nullable().optional(),
   version: text(20).nullable().optional(),
   notAfter: text(40).nullable().optional(),
-  // Impressao digital do cliente (JA3) e do servidor (JA3S).
+  // Impressao digital do cliente (JA3 e JA4) e do servidor (JA3S).
+  ja4: text(60).nullable().optional(),
   ja3: z.string().length(32).nullable().optional(),
   ja3s: z.string().length(32).nullable().optional(),
   dst: endpoint,

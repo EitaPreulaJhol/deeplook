@@ -1021,6 +1021,7 @@ export const DATA_EN: readonly (readonly [pt: string, en: string])[] = [
   // Dump de memoria (sandbox-memdump.ts; plans/novas-analises, item 3)
   ['a leitura do dump', 'the dump read'],
   ['o dump de memória', 'the memory dump'],
+  ['o dump do fim do processo', 'the dump of the ended process'],
   ['a limpeza do dump', 'the dump cleanup'],
   // Scripts como rodaram (sandbox-scripts.ts)
   ['a ativação do registro de scripts', 'turning on script logging'],

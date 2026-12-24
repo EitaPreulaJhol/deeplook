@@ -415,11 +415,59 @@ async function main() {
   });
   await autoTick();
   ok('falha ao abrir: encerrado', (await session(e2))?.status === 'STOPPED');
-  const job = await prisma.sandboxAutoJob.findUnique({ where: { entryId: again } });
+  const job = await prisma.sandboxAutoJob.findFirst({ where: { entryId: again } });
   ok(
     'o mesmo arquivo: aponta para a execução que já existe',
     job?.status === 'SKIPPED' && job.sessionId === s1.id && !(await session(again)),
     job,
+  );
+
+  // ---- 10. Duas versoes do Windows: uma execucao em cada, uma depois da outra. Um APK, uma so.
+  mockNetwork.profiles.push({ id: 'win11', active: false, os: 'windows' });
+  const view = (await call('GET', '/api/admin/sandbox-auto', cAdm)).json();
+  ok('a tela oferece os templates do Windows', view.profiles.includes('win11'), view.profiles);
+  const [first] = view.profiles as string[];
+  await call('PUT', '/api/admin/sandbox-auto', cAdm, {
+    ...settings,
+    slots: 2,
+    profiles: [first, 'win11'],
+  });
+  const both = await upload(cUser, 'duas.exe', pe('duas versoes'));
+  ok(
+    'um trabalho por template',
+    (await prisma.sandboxAutoJob.count({ where: { entryId: both, status: 'PENDING' } })) === 2,
+  );
+  await autoTick();
+  const one = await running(both);
+  await autoTick();
+  ok(
+    'com uma execução aberta, a outra espera',
+    (await prisma.sandboxSession.count({ where: { entryId: both } })) === 1 &&
+      (await prisma.sandboxAutoJob.count({ where: { entryId: both, status: 'PENDING' } })) === 1,
+  );
+  await prisma.sandboxSession.update({
+    where: { id: one.id },
+    data: { autoRun: 'DONE', status: 'STOPPED' },
+  });
+  await autoTick();
+  const runs = await prisma.sandboxSession.findMany({
+    where: { entryId: both },
+    select: { profile: true },
+  });
+  ok(
+    'rodou nas duas versões',
+    runs
+      .map((r) => r.profile)
+      .sort()
+      .join() === [first, 'win11'].sort().join(),
+    runs,
+  );
+  const apk = await upload(cUser, 'app.apk', Buffer.from('PK\u0003\u0004 nada'));
+  ok(
+    'APK: um trabalho só, sem perfil',
+    (await prisma.sandboxAutoJob.findMany({ where: { entryId: apk } }))
+      .map((j) => j.profile)
+      .join('|') === '' && (await prisma.sandboxAutoJob.count({ where: { entryId: apk } })) === 1,
   );
 
   await app.close();

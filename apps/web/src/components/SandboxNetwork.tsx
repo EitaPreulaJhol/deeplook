@@ -152,7 +152,7 @@ export function SandboxNetwork({ sessionId, network }: { sessionId: string; netw
             rows={result.tls.map((s) => [
               owner(s.by),
               s.dst ?? '—',
-              [s.ja3, s.ja3s].filter(Boolean).join(' / ') || '—',
+              [s.ja4, s.ja3, s.ja3s].filter(Boolean).join(' / ') || '—',
               s.issuer ?? '—',
               s.sni ?? '—',
             ])}

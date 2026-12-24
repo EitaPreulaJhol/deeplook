@@ -240,7 +240,7 @@ export const messages = {
   idsTls: ['Conexões TLS', 'TLS connections'],
   idsIssuer: ['Emissor do certificado', 'Certificate issuer'],
   idsSni: ['Nome (SNI)', 'Name (SNI)'],
-  idsJa3: ['JA3 / JA3S', 'JA3 / JA3S'],
+  idsJa3: ['JA4 / JA3 / JA3S', 'JA4 / JA3 / JA3S'],
   idsFlows: ['Conexões por destino', 'Connections by destination'],
   idsApp: ['Protocolo', 'Protocol'],
   idsSent: ['Enviado', 'Sent'],
@@ -389,6 +389,7 @@ export const messages = {
     'In the automatic sandbox queue (position {n}). You can also open an environment now.',
   ],
   memTriggerInjection: ['no momento da injeção', 'at the moment of injection'],
+  memTriggerExit: ['no fim do processo', 'when the process ended'],
   apiLabel: ['Registrar as chamadas de API (experimental)', 'Record API calls (experimental)'],
   apiLabelHelp: [
     'Carrega um monitor na amostra. Mostra o que ela cifra, lê e procura; ela pode perceber.',

@@ -85,12 +85,14 @@ const MARKERS = [
   'WIN_UPDATE_REBOOT',
   'WIN_UPDATE_BOOT',
   'WIN_UPDATE_APIMON',
+  'WIN_UPDATE_EXITDUMP',
 ];
 /** Uma VM que da certo, para o ambiente simulado de desenvolvimento. */
 const DEFAULT_REPLIES: Record<string, string> = {
   WIN_UPDATE_SCRIPTS_ON: 'SCRIPTS_ON\r\n',
   WIN_UPDATE_SCRIPTS_READ: 'SCRIPTS|0|\r\n',
   WIN_UPDATE_USER_ON: 'USER_OK\r\n',
+  WIN_UPDATE_EXITDUMP: 'EXIT_NONE\r\n',
 };
 const markerOf = (script: string) => MARKERS.find((m) => script.startsWith(`# ${m}\n`));
 

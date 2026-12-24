@@ -17,7 +17,8 @@ async function main() {
   process.env.SANDBOX_MOCK = 'true';
   process.env.SANDBOX_TEMPLATE_VMID = '100';
   const { join } = await import('node:path');
-  const { gunzipSync } = await import('node:zlib');
+  const { createHash } = await import('node:crypto');
+  const { gunzipSync, gzipSync } = await import('node:zlib');
   const { GetObjectCommand } = await import('@aws-sdk/client-s3');
   const { env } = await import('../../src/env');
   const { hashPassword } = await import('../../src/lib/crypto');
@@ -251,6 +252,43 @@ async function main() {
     JSON.stringify(mockMemory.dumped) === JSON.stringify([4410, 3020, 4512]),
     mockMemory.dumped,
   );
+
+  // ---- A amostra que terminou: o Windows deixou o dump dela, e ele e guardado uma vez so.
+  const { mockGuest } = await import('../../src/lib/sandbox-mock');
+  const { watchTick } = await import('../../src/lib/sandbox-watch');
+  await memdumpIdle();
+  await prisma.sandboxMemoryDump.deleteMany({ where: { sessionId: session.id } });
+  const gz = gzipSync(dump);
+  const left = [
+    `EXIT|4410|fatura.exe\r\nDUMP_OK|${dump.length}|${gz.length}|${createHash('sha256').update(gz).digest('hex')}|C:\\Windows\\Temp\\deeplook-mem\\4410.dmp.gz\r\n`,
+    `EXIT|77|fatura.exe\r\nDUMP_GRANDE|999999999999\r\n`,
+  ];
+  mockMemory.gz = gz;
+  mockGuest.replies.set('WIN_UPDATE_EXITDUMP', () => left.shift() ?? 'EXIT_NONE\r\n');
+  await prisma.sandboxSession.update({
+    where: { id: session.id },
+    data: { memoryDump: true, autoRun: 'DONE', autoRunAt: new Date() },
+  });
+  await watchTick();
+  await memdumpIdle();
+  const exits = await prisma.sandboxMemoryDump.findMany({
+    where: { sessionId: session.id, trigger: 'exit' },
+    orderBy: { pid: 'desc' },
+  });
+  ok(
+    'fim do processo: o dump do Windows é guardado e analisado, com o caminho e o GUID do Sysmon',
+    exits[0]?.pid === 4410 &&
+      exits[0].status === 'DONE' &&
+      exits[0].image === 'D:\\fatura.exe' &&
+      exits[0].processGuid === '{a0000000-0000-0000-0000-000000004410}',
+    { ...exits[0], size: null, storedSize: null, result: null },
+  );
+  ok(
+    'fim do processo: grande demais, com o motivo',
+    exits.length === 2 && exits[1].status === 'FAILED' && /teto/.test(exits[1].error ?? ''),
+    { ...exits[1], size: null, storedSize: null },
+  );
+  mockGuest.replies.delete('WIN_UPDATE_EXITDUMP');
 
   // ---- Arquivos que a amostra gravou: viram amostras filhas; os outros, com o motivo.
   const { mockFiles } = await import('../../src/lib/sandbox-mock');

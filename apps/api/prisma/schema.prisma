@@ -260,7 +260,7 @@ model Entry {
   reports         Report[]
   tags            Tag[]
   sandboxSessions SandboxSession[]
-  sandboxAutoJob  SandboxAutoJob?
+  sandboxAutoJobs SandboxAutoJob[]
   events          EntryEvent[]
   favorites       Favorite[]
   reportIocs      ReportIoc[]
@@ -1977,8 +1977,10 @@ model SandboxApiCall {
 /// Fila do sandbox automatico no envio.
 model SandboxAutoJob {
   id         String    @id @default(cuid())
-  entryId    String    @unique
+  entryId    String
   entry      Entry     @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  /// O template (perfil do runner); vazio = o padrao do sistema da amostra.
+  profile    String    @default("")
   /// PENDING, STARTED ou SKIPPED (com o motivo).
   status     String    @default("PENDING")
   reason     String?
@@ -1986,6 +1988,7 @@ model SandboxAutoJob {
   createdAt  DateTime  @default(now())
   finishedAt DateTime?
 
+  @@unique([entryId, profile])
   @@index([status, createdAt])
 }
 
@@ -2036,7 +2039,7 @@ model SandboxMemoryDump {
   pid         Int
   image       String?
   processGuid String?
-  /// injection: disparado por codigo injetado; null = agendado ou pedido.
+  /// injection: disparado por codigo injetado; exit: quando a amostra terminou; null = agendado ou pedido.
   trigger     String?
   status      MemoryDumpStatus @default(CAPTURING)
   /// O dump (gzip) no bucket.

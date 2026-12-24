@@ -1279,6 +1279,7 @@ export interface SuricataResult {
     sni?: string | null;
     issuer?: string | null;
     ja3?: string | null;
+    ja4?: string | null;
     ja3s?: string | null;
     dst?: string | null;
     count: number;

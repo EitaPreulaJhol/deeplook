@@ -1,4 +1,4 @@
-import { Checkbox, Select, SelectItem } from '@carbon/react';
+import { Checkbox, CheckboxGroup, Select, SelectItem } from '@carbon/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
@@ -15,12 +15,15 @@ interface AutoSettings {
   scripts: boolean;
   documents: boolean;
   reboot: boolean;
+  profiles: string[];
 }
 interface AutoView {
   available: boolean;
   settings: AutoSettings;
   maxActive: number;
   pending: number;
+  /** Templates do Windows no runner. */
+  profiles: string[];
 }
 
 const KEY = ['admin', 'sandbox-auto'];
@@ -76,6 +79,24 @@ export function AdminSandboxAuto() {
         {box('scripts')}
         {box('documents', t('auto.documentsHelp'))}
         {box('reboot', t('auto.rebootHelp'))}
+        {data.profiles.length > 1 && (
+          <CheckboxGroup legendText={t('auto.profiles')} helperText={t('auto.profilesHelp')}>
+            {data.profiles.map((p) => (
+              <Checkbox
+                key={p}
+                id={`sandbox-auto-profile-${p}`}
+                labelText={p}
+                checked={s.profiles.includes(p)}
+                disabled={busy || !s.enabled}
+                onChange={(_, { checked }) =>
+                  void save({
+                    profiles: checked ? [...s.profiles, p] : s.profiles.filter((x) => x !== p),
+                  })
+                }
+              />
+            ))}
+          </CheckboxGroup>
+        )}
         <Select
           id="sandbox-auto-minutes"
           labelText={t('auto.minutes')}

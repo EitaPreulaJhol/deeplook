@@ -23,6 +23,7 @@ const SRC = join(ROOT, 'apps/web/src');
 const MODULES = {
   Button: 'button',
   Checkbox: 'checkbox',
+  CheckboxGroup: 'checkbox',
   DataTable: 'data-table',
   Table: 'data-table',
   TableBody: 'data-table',

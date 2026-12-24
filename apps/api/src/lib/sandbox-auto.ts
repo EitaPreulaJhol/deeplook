@@ -6,6 +6,7 @@ import { log, reason } from './log';
 import { prisma } from './prisma';
 import { countActive, createSession, dispose, sandboxReady } from './sandbox';
 import { templateExists } from './sandbox-control';
+import { sampleOs } from './sandbox-linux';
 import { readSetting, writeSetting } from './settings';
 
 /**
@@ -26,11 +27,14 @@ export const AutoSettings = z
     scripts: z.boolean(),
     documents: z.boolean(),
     reboot: z.boolean(),
+    /** Templates do Windows em que cada amostra roda; vazio = so o padrao. */
+    profiles: z.array(z.string().regex(/^[a-z0-9][a-z0-9.-]*$/, 'perfil inválido')).max(5),
   })
   .strict();
 export type AutoSettings = z.infer<typeof AutoSettings>;
 
 const KEY = 'sandboxAuto';
+const OPEN = ['REQUESTED', 'PROVISIONING', 'RUNNING', 'STOPPING'] as const satisfies string[];
 const DEFAULTS: AutoSettings = {
   enabled: false,
   minutes: 5,
@@ -39,6 +43,7 @@ const DEFAULTS: AutoSettings = {
   scripts: true,
   documents: false,
   reboot: false,
+  profiles: [],
 };
 
 export async function autoSettings(): Promise<AutoSettings> {
@@ -62,6 +67,7 @@ export function autoKind(
   const name = filename ?? '';
   // Um .js ou .txt que e um PE disfarcado conta como programa.
   if (detected === 'pe') return /\.(sys|drv|efi)$/i.test(name) ? null : 'programs';
+  if (detected === 'apk' || /\.(apk|xapk|apks)$/i.test(name)) return 'programs';
   if (detected === 'elf') return /\.(so|o|a|ko)(\.\d+)*$/i.test(name) ? null : 'programs';
   if (SCRIPT.test(name)) return 'scripts';
   if (DOCUMENT.test(name)) return 'documents';
@@ -80,10 +86,12 @@ export async function enqueueAuto(
     const settings = await autoSettings();
     const kind = autoKind(filename, detected);
     if (!settings.enabled || !kind || !settings[kind]) return;
-    await prisma.sandboxAutoJob.upsert({
-      where: { entryId },
-      create: { entryId },
-      update: {},
+    // Outros sistemas tem um template so, escolhido pela amostra.
+    const windows = sampleOs(filename, detected) === 'windows';
+    const profiles = windows && settings.profiles.length ? new Set(settings.profiles) : [''];
+    await prisma.sandboxAutoJob.createMany({
+      data: [...profiles].map((profile) => ({ entryId, profile })),
+      skipDuplicates: true,
     });
   } catch (err) {
     log.warn(`[auto] amostra ${entryId} fora da fila: ${reason(err)}`);
@@ -92,8 +100,11 @@ export async function enqueueAuto(
 
 /** A posicao na fila (1 = a proxima); null se nao espera. */
 export async function autoPosition(entryId: string): Promise<number | null> {
-  const job = await prisma.sandboxAutoJob.findUnique({ where: { entryId } });
-  if (job?.status !== 'PENDING') return null;
+  const job = await prisma.sandboxAutoJob.findFirst({
+    where: { entryId, status: 'PENDING' },
+    orderBy: { createdAt: 'asc' },
+  });
+  if (!job) return null;
   return (
     1 +
     (await prisma.sandboxAutoJob.count({
@@ -124,13 +135,17 @@ export async function autoTick(): Promise<void> {
   for (;;) {
     const [mine, active] = await Promise.all([
       prisma.sandboxSession.count({
-        where: { auto: true, status: { in: ['REQUESTED', 'PROVISIONING', 'RUNNING', 'STOPPING'] } },
+        where: { auto: true, status: { in: OPEN } },
       }),
       countActive(),
     ]);
     if (mine >= settings.slots || active.total >= env.SANDBOX_MAX_ACTIVE) return;
     const job = await prisma.sandboxAutoJob.findFirst({
-      where: { status: 'PENDING' },
+      where: {
+        status: 'PENDING',
+        // Uma amostra roda num ambiente de cada vez: a do outro template espera o primeiro fechar.
+        entry: { sandboxSessions: { none: { status: { in: OPEN } } } },
+      },
       orderBy: { createdAt: 'asc' },
       include: { entry: true },
     });
@@ -146,7 +161,11 @@ export async function autoTick(): Promise<void> {
     const before =
       entry.sha256 &&
       (await prisma.sandboxSession.findFirst({
-        where: { autoRun: 'DONE', entry: { sha256: entry.sha256, deletedAt: null } },
+        where: {
+          autoRun: 'DONE',
+          entry: { sha256: entry.sha256, deletedAt: null },
+          ...(job.profile && { profile: job.profile }),
+        },
         select: { id: true },
       }));
     if (before) {
@@ -162,6 +181,7 @@ export async function autoTick(): Promise<void> {
       memoryDump: true,
       interact: true,
       reboot: settings.reboot,
+      ...(job.profile && { profile: job.profile }),
     });
     if (!result.ok) {
       await finish(job.id, 'SKIPPED', { reason: result.error.slice(0, 300) });

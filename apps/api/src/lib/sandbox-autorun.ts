@@ -12,6 +12,7 @@ import { autoDeadline } from './sandbox-auto';
 import { startInteraction } from './sandbox-interact';
 import { guestOs, linuxAutoRunCommand, linuxProbeCommand } from './sandbox-linux';
 import { windowsLocaleLines, windowsZoneLines } from './sandbox-locale';
+import { exitDumpLines, memdumpEnabled } from './sandbox-memdump';
 import { installCa } from './sandbox-network';
 import { enableScripts } from './sandbox-scripts';
 
@@ -89,6 +90,8 @@ export interface LaunchHow {
   browser?: string | null;
   /** Idioma e pais (lib/sandbox-locale.ts). */
   locale?: string | null;
+  /** Pede ao Windows o dump da amostra quando ela terminar (lib/sandbox-memdump.ts). */
+  exitDump?: boolean;
 }
 
 export const BROWSERS = ['edge', 'chrome', 'firefox', 'ie'] as const;
@@ -239,6 +242,7 @@ export function autoRunCommand(fileName: string, how: LaunchHow = {}): string[] 
           ]),
       DEFENDER_OFF,
       ...windowsZoneLines(how.locale),
+      ...(how.exitDump && !how.url ? exitDumpLines(fileName + (how.extension ?? '')) : []),
       ...(how.url ? [EDGE_POLICY] : []),
       '$user = (Get-CimInstance Win32_ComputerSystem).UserName',
       'if (-not $user) {',
@@ -392,6 +396,7 @@ async function step(s: Waiting, now: number): Promise<void> {
             url: s.entry.url && openedUrl(s.entry.url),
             browser: s.browser,
             locale: s.locale,
+            exitDump: s.memoryDump && memdumpEnabled(),
           })
         : os === 'android'
           ? androidAutoRunCommand(sampleFileName(s.entry), {

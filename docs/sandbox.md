@@ -158,7 +158,7 @@ command line (the sample running, the PowerShell it opened).
 - **Network traffic:** with the QEMU runner, `-object filter-dump` records one pcap per environment
   from boot. On closing, the pcap goes to MinIO and **Suricata** reads it with the **ET Open** rules
   (downloaded through the controlled way out, once a day). The "Network traffic" section shows the
-  alerts, DNS queries, HTTP requests, TLS connections (with **JA3** and **JA3S**), the **bytes sent and
+  alerts, DNS queries, HTTP requests, TLS connections (with **JA4**, **JA3** and **JA3S**), the **bytes sent and
   received per destination**, the **files transferred** in the clear, with the SHA-256 of those that
   arrived whole (up to 64 MB), and the pcap download (recorded in the audit log). Each row says **which
   process** in the VM made the connection, matching the destination with Sysmon events 3 and 22 ("—"
@@ -291,7 +291,9 @@ The `extract` service then reads the minidump:
 - in the opening dialog, the **Capture the sample memory after running it** box (together with the
   automatic run) schedules the capture `SANDBOX_MEMDUMP_DELAY_S` (default 120 s) after the sample
   runs. In the first 15 minutes, if it injects code into another process (Sysmon 8 and 25), the target is
-  dumped right away, without waiting for the scheduled one;
+  dumped right away, without waiting for the scheduled one. If the sample ends, Windows itself leaves a full
+  dump of its last moment (the *silent process exit* feature, for programs), and DeepLook picks it up: a
+  loader that runs for two seconds no longer escapes. The sample could find that setting in the registry;
 - with the environment up, the **Capture memory now** button in the **Memory of the sample
   processes** block.
 
@@ -314,7 +316,10 @@ already there.
 - **How long it lasts:** the chosen minutes, counted from when the sample opens. Then the environment ends.
 - **Slots:** how many automatic environments at the same time, within `SANDBOX_MAX_ACTIVE`; the rest is
   left for the analysts. With the runner down, the queue waits.
-- The same file does not run twice. Any analyst can operate an automatic environment.
+- **Windows versions:** with more than one Windows template on the runner, check the ones each sample goes
+  through; it runs once on each, one after the other, and the runs can be compared. Linux and Android samples
+  go to their own template.
+- The same file does not run twice on the same template. Any analyst can operate an automatic environment.
 
 ### Simulated user
 

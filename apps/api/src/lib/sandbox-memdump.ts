@@ -108,17 +108,70 @@ export function memdumpCommand(pid: number, maxBytes: number): string[] {
       '$err = [Runtime.InteropServices.Marshal]::GetLastWin32Error()',
       '$fs.Close()',
       "if (-not $ok) { Remove-Item $raw -ErrorAction SilentlyContinue; 'DUMP_FALHOU|' + $err; exit 0 }",
-      '$size = (Get-Item $raw).Length',
-      `if ($size -gt ${maxBytes}) { Remove-Item $raw; 'DUMP_GRANDE|' + $size; exit 0 }`,
-      '$gz = $raw + ".gz"',
-      '$in = [IO.File]::OpenRead($raw)',
-      '$out = [IO.File]::Create($gz)',
-      '$z = New-Object IO.Compression.GZipStream($out, [IO.Compression.CompressionLevel]::Optimal)',
-      '$in.CopyTo($z)',
-      '$z.Close(); $in.Close(); $out.Close()',
-      'Remove-Item $raw',
-      '$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $gz).Hash.ToLower()',
-      "'DUMP_OK|' + $size + '|' + (Get-Item $gz).Length + '|' + $hash + '|' + $gz",
+      ...zipLines(maxBytes),
+    ].join('\n'),
+  );
+}
+
+/** O dump em $raw vira um .gz em $gz, e a linha DUMP_OK sai. */
+const zipLines = (maxBytes: number) => [
+  '$size = (Get-Item -LiteralPath $raw).Length',
+  `if ($size -gt ${maxBytes}) { Remove-Item -LiteralPath $raw; 'DUMP_GRANDE|' + $size; exit 0 }`,
+  '$gz = Join-Path $dir ("" + $target + ".dmp.gz")',
+  '$in = [IO.File]::OpenRead($raw)',
+  '$out = [IO.File]::Create($gz)',
+  '$z = New-Object IO.Compression.GZipStream($out, [IO.Compression.CompressionLevel]::Optimal)',
+  '$in.CopyTo($z)',
+  '$z.Close(); $in.Close(); $out.Close()',
+  'Remove-Item -LiteralPath $raw',
+  '$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $gz).Hash.ToLower()',
+  "'DUMP_OK|' + $size + '|' + (Get-Item $gz).Length + '|' + $hash + '|' + $gz",
+];
+
+/** Onde o Windows deixa o dump de um processo monitorado que terminou. */
+const EXIT_DIR = 'C:\\ProgramData\\Microsoft\\Windows\\WER\\Exit';
+const EXECUTABLE = /\.(exe|scr|com|pif)$/i;
+
+/**
+ * Pede ao Windows um dump completo da amostra no momento em que ela terminar: um programa que decifra a
+ * carga, faz o que quer e sai em segundos nao espera o dump agendado. E o recurso "silent process exit"
+ * do proprio Windows (o que o gflags liga), sem nada dentro da amostra. So vale para programas.
+ */
+export function exitDumpLines(image: string): string[] {
+  if (!EXECUTABLE.test(image)) return [];
+  return [
+    'try {',
+    `  $image = ${psQuote(image)}`,
+    "  $nt = 'SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\'",
+    "  $k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($nt + 'Image File Execution Options\\' + $image)",
+    // FLG_MONITOR_SILENT_PROCESS_EXIT
+    "  $k.SetValue('GlobalFlag', 0x200, 'DWord'); $k.Close()",
+    "  $k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($nt + 'SilentProcessExit\\' + $image)",
+    // LOCAL_DUMP, com a memoria inteira.
+    "  $k.SetValue('ReportingMode', 2, 'DWord'); $k.SetValue('DumpType', 2, 'DWord')",
+    `  $k.SetValue('LocalDumpFolder', '${EXIT_DIR}', 'String'); $k.Close()`,
+    '} catch {}',
+  ];
+}
+
+/**
+ * O proximo dump de fim de processo ja escrito: EXIT|pid|imagem e a linha do dump, ou EXIT_NONE. O
+ * Windows tambem guarda o de quem encerrou a amostra, na mesma pasta; esse nao interessa.
+ */
+export function exitDumpCommand(maxBytes: number): string[] {
+  return powershell(
+    [
+      '# WIN_UPDATE_EXITDUMP',
+      "$ErrorActionPreference = 'Stop'",
+      `$file = Get-ChildItem -LiteralPath '${EXIT_DIR}' -Recurse -Filter *.dmp -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 -and $_.Directory.Name.StartsWith($_.BaseName) } | Sort-Object LastWriteTime | Select-Object -First 1`,
+      "if (-not $file -or $file.BaseName -notmatch '^(.+)-\\(PID-(\\d+)\\)$') { 'EXIT_NONE'; exit 0 }",
+      '$image = $Matches[1]; $target = $Matches[2]; $raw = $file.FullName',
+      // Ainda sendo escrito: fica para a proxima.
+      "try { [IO.File]::Open($raw, 'Open', 'Read', 'None').Close() } catch { 'EXIT_NONE'; exit 0 }",
+      "$dir = Join-Path $env:TEMP 'deeplook-mem'",
+      'New-Item -ItemType Directory -Force -Path $dir | Out-Null',
+      "'EXIT|' + $target + '|' + $image",
+      ...zipLines(maxBytes),
     ].join('\n'),
   );
 }
@@ -316,37 +369,112 @@ export async function captureMemory(
     if (!session?.vmid || session.status !== 'RUNNING') return { started: 0, reason: 'stopped' };
     const vm = { id: session.id, node: session.node, vmid: session.vmid };
     let list: Awaited<ReturnType<typeof targets>>;
+    let exits = 0;
     try {
+      // O que ja terminou deixou o proprio dump.
+      if (!pids) exits = await storeExits({ ...vm, entryId: session.entryId });
       list = await targets(vm, sampleFileName(session.entry), pids);
     } catch (err) {
       log.warn(`[memória] processos do ambiente ${sessionId}: ${reason(err)}`);
       return { started: 0, reason: 'agent' };
     }
-    if (!list.length) return { started: 0, reason: 'none' };
+    if (!list.length) {
+      if (!exits) return { started: 0, reason: 'none' };
+      wakeAnalysis();
+      return { started: exits };
+    }
     for (const t of list) {
       const row = await prisma.sandboxMemoryDump.create({
         data: { sessionId, pid: t.pid, image: t.image, processGuid: t.processGuid, trigger },
       });
-      await captureOne(vm, session.entryId, row.id, t.pid).catch(async (err: unknown) => {
-        await prisma.sandboxMemoryDump.update({
-          where: { id: row.id },
-          data: {
-            status: 'FAILED',
-            error: (agentBusy(err)
-              ? 'o agente da VM não respondeu a tempo (VM ocupada)'
-              : reason(err)
-            ).slice(0, 300),
-            finishedAt: new Date(),
-          },
-        });
-      });
+      await captureOne(vm, session.entryId, row.id, t.pid).catch((err: unknown) =>
+        failDump(row.id, err),
+      );
     }
     wakeAnalysis();
-    return { started: list.length };
+    return { started: exits + list.length };
   } finally {
     capturing.delete(sessionId);
   }
 }
+
+/** Guarda os dumps que o Windows tirou quando a amostra terminou. Devolve quantos. */
+async function storeExits(vm: {
+  id: string;
+  node: string;
+  vmid: number;
+  entryId: string;
+}): Promise<number> {
+  let stored = 0;
+  while (stored < env.SANDBOX_MEMDUMP_MAX_PROCESSES) {
+    const out = await guestRun(
+      vm.node,
+      vm.vmid,
+      exitDumpCommand(env.SANDBOX_MEMDUMP_MAX_MB * 1024 * 1024),
+      'o dump do fim do processo',
+      { waitMs: memdumpTiming.dumpWaitMs },
+    );
+    const m = /^EXIT\|(\d+)\|(.+?)\r?$/m.exec(out);
+    if (!m) break;
+    const pid = Number(m[1]);
+    const born = await prisma.sandboxSysmonEvent.findMany({
+      where: {
+        sessionId: vm.id,
+        eventId: 1,
+        image: { endsWith: `\\${m[2]}`, mode: 'insensitive' },
+      },
+      orderBy: { time: 'desc' },
+      select: { image: true, processGuid: true, data: true },
+    });
+    const own = born.find((e) => Number((e.data as Record<string, unknown>).ProcessId) === pid);
+    const row = await prisma.sandboxMemoryDump.create({
+      data: {
+        sessionId: vm.id,
+        pid,
+        image: own?.image ?? m[2],
+        processGuid: own?.processGuid ?? null,
+        trigger: 'exit',
+      },
+    });
+    await storeDump(vm, vm.entryId, row.id, out).catch((err: unknown) => failDump(row.id, err));
+    stored += 1;
+  }
+  return stored;
+}
+
+/** Os dumps de fim de processo de um ambiente no ar, se ninguem esta tirando outro. */
+export async function captureExits(sessionId: string): Promise<number> {
+  if (capturing.has(sessionId)) return 0;
+  capturing.add(sessionId);
+  try {
+    const s = await prisma.sandboxSession.findUnique({
+      where: { id: sessionId },
+      select: { id: true, node: true, vmid: true, status: true, os: true, entryId: true },
+    });
+    if (!s?.vmid || s.status !== 'RUNNING' || s.os !== 'windows') return 0;
+    const stored = await storeExits({ ...s, vmid: s.vmid });
+    if (stored) wakeAnalysis();
+    return stored;
+  } catch (err) {
+    log.warn(`[memória] fim do processo no ambiente ${sessionId}: ${reason(err)}`);
+    return 0;
+  } finally {
+    capturing.delete(sessionId);
+  }
+}
+
+const failDump = (id: string, err: unknown) =>
+  prisma.sandboxMemoryDump.update({
+    where: { id },
+    data: {
+      status: 'FAILED',
+      error: (agentBusy(err)
+        ? 'o agente da VM não respondeu a tempo (VM ocupada)'
+        : reason(err)
+      ).slice(0, 300),
+      finishedAt: new Date(),
+    },
+  });
 
 async function captureOne(
   vm: { node: string; vmid: number },
@@ -361,6 +489,16 @@ async function captureOne(
     'o dump de memória',
     { waitMs: memdumpTiming.dumpWaitMs },
   );
+  await storeDump(vm, entryId, id, out);
+}
+
+/** Tira da VM o dump que a linha DUMP_OK anunciou e o guarda. */
+async function storeDump(
+  vm: { node: string; vmid: number },
+  entryId: string,
+  id: string,
+  out: string,
+): Promise<void> {
   const dump = parseDumpLine(out);
   if (!dump.ok) {
     await prisma.sandboxMemoryDump.update({

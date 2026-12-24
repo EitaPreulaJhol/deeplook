@@ -8,6 +8,7 @@ import { localizeData } from '../lib/data-language';
 import { requestLang } from '../lib/error-language';
 import { prisma } from '../lib/prisma';
 import { autoPending, AutoSettings, autoSettings, saveAutoSettings } from '../lib/sandbox-auto';
+import { runnerProfiles } from '../lib/sandbox-control';
 import { ownSamplesOnly, setOwnSamplesOnly } from '../lib/settings';
 import { sendValidationError } from '../lib/validation';
 import { setYaraPackEnabled, yaraPackList, yaraPacks } from '../lib/yara-packs';
@@ -54,6 +55,10 @@ export async function settingsRoutes(app: FastifyInstance) {
     settings: await autoSettings(),
     maxActive: env.SANDBOX_MAX_ACTIVE,
     pending: await autoPending(),
+    // Os templates do Windows, para rodar cada amostra em mais de uma versao.
+    profiles: (await runnerProfiles().catch(() => []))
+      .filter((p) => p.os === 'windows')
+      .map((p) => p.id),
   });
   app.get('/api/admin/sandbox-auto', async (req, reply) => {
     const user = await requireAdmin(req, reply);

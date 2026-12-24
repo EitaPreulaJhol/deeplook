@@ -534,7 +534,15 @@ export const messages = {
     'Cada envio entra numa fila e roda sozinho, com usuário simulado e dump de memória. Usa a rede padrão, nunca a internet real.',
     'Each upload goes into a queue and runs by itself, with a simulated user and a memory dump. It uses the default network, never the real internet.',
   ],
-  'auto.programs': ['Programas (EXE, DLL, MSI...)', 'Programs (EXE, DLL, MSI...)'],
+  'auto.programs': [
+    'Programas (EXE, DLL, MSI, ELF, APK...)',
+    'Programs (EXE, DLL, MSI, ELF, APK...)',
+  ],
+  'auto.profiles': ['Versões do Windows', 'Windows versions'],
+  'auto.profilesHelp': [
+    'Cada amostra roda uma vez em cada template marcado, um depois do outro. Sem nenhum, só no padrão.',
+    'Each sample runs once on every template checked, one after the other. With none, only on the default.',
+  ],
   'auto.scripts': [
     'Scripts e atalhos (PS1, JS, VBS, LNK...)',
     'Scripts and shortcuts (PS1, JS, VBS, LNK...)',

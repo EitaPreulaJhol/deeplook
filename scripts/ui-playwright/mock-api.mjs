@@ -1502,9 +1502,9 @@ export async function setupMock(context, state) {
         return json(route, 200, { default: state.sandboxProfiles[0].id, profiles: state.sandboxProfiles });
       }
       if (p === '/api/admin/sandbox-auto') {
-        state.sandboxAuto ??= { enabled: false, minutes: 5, slots: 1, programs: true, scripts: true, documents: false, reboot: false };
+        state.sandboxAuto ??= { enabled: false, minutes: 5, slots: 1, programs: true, scripts: true, documents: false, reboot: false, profiles: [] };
         if (req.method() === 'PUT') state.sandboxAuto = body;
-        return json(route, 200, { available: state.sandboxAutoAvailable ?? false, settings: state.sandboxAuto, maxActive: 4, pending: 2 });
+        return json(route, 200, { available: state.sandboxAutoAvailable ?? false, settings: state.sandboxAuto, maxActive: 4, pending: 2, profiles: ['win10', 'win11'] });
       }
       if (p === '/api/admin/settings') {
         if (req.method() === 'PATCH') state.ownSamplesOnly = body.ownSamplesOnly;

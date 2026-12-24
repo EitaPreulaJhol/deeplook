@@ -2,7 +2,15 @@
 // sobe sem root e sem capacidades (migra, cria o admin, recebe amostra, gera e
 // baixa backup com o pg_dump), e a captura abre pagina e bloqueia rede interna.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -1463,6 +1471,12 @@ async function suricataImage() {
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' },
         body,
       });
+    const ja4 = spawnSync(
+      'docker',
+      ['exec', '-i', '-w', '/app', 'dl-test-suricata', 'python3', '-'],
+      { input: readFileSync(join(APPS, 'suricata', 'ja4_test.py')), encoding: 'utf8' },
+    );
+    ok('Suricata: JA4 igual ao da especificação', ja4.stdout.trim() === 'ok', ja4.stderr);
     ok('Suricata: token errado recusado', (await post(Buffer.from('x'), 'errado')).status === 401);
     const before = Number(docker('inspect', '-f', '{{.RestartCount}}', 'dl-test-suricata').trim());
     const { pcap } = await testPcap();

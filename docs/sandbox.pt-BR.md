@@ -160,7 +160,7 @@ com o processo pai e a linha de comando (a amostra rodando, o PowerShell que ela
 - **Tráfego de rede:** com o runner QEMU, o `-object filter-dump` grava um pcap por ambiente desde
   o boot. Ao encerrar, o pcap vai para o MinIO e o **Suricata** o lê com as regras **ET Open**
   (baixadas pela saída controlada, uma vez por dia). A seção "Tráfego de rede" mostra os alertas,
-  as consultas DNS, os pedidos HTTP, as conexões TLS (com **JA3** e **JA3S**), os **bytes enviados
+  as consultas DNS, os pedidos HTTP, as conexões TLS (com **JA4**, **JA3** e **JA3S**), os **bytes enviados
   e recebidos por destino**, os **arquivos transferidos** sem criptografia, com o SHA-256 dos que
   chegaram inteiros (até 64 MB), e o download do pcap (registrado na auditoria). Cada linha diz
   **qual processo** da VM fez a conexão, cruzando o destino com os eventos 3 e 22 do Sysmon ("—"
@@ -293,7 +293,10 @@ O serviço `extract` então lê o minidump:
 - na janela de abertura, a caixa **Capturar a memória da amostra depois de executá-la** (junto com
   a execução automática) agenda a captura para `SANDBOX_MEMDUMP_DELAY_S` (padrão 120 s) depois de a
   amostra rodar. Nos primeiros 15 minutos, se ela injetar código em outro processo (Sysmon 8 e 25), o
-  dump do alvo sai na hora, sem esperar o agendado;
+  dump do alvo sai na hora, sem esperar o agendado. Se a amostra terminar, o próprio Windows deixa um dump
+  completo do último instante dela (o recurso *silent process exit*, para programas), e o DeepLook o
+  recolhe: um loader que roda por dois segundos não escapa mais. A amostra poderia achar essa
+  configuração no registro;
 - com o ambiente no ar, o botão **Capturar memória agora**, no bloco **Memória dos processos da
   amostra**.
 
@@ -315,7 +318,10 @@ padrão (nunca na internet real); quando o analista abre a ficha, o comportament
 - **Quanto dura:** os minutos escolhidos, contados de quando a amostra abre. Depois, o ambiente se encerra.
 - **Vagas:** quantos ambientes automáticos ao mesmo tempo, dentro do `SANDBOX_MAX_ACTIVE`; o resto fica
   para os analistas. Com o runner fora do ar, a fila espera.
-- O mesmo arquivo não roda duas vezes. Qualquer analista pode operar um ambiente automático.
+- **Versões do Windows:** com mais de um template do Windows no runner, marque por quais cada amostra passa;
+  ela roda uma vez em cada, uma depois da outra, e dá para comparar as execuções. Amostras de Linux e de
+  Android vão para o template delas.
+- O mesmo arquivo não roda duas vezes no mesmo template. Qualquer analista pode operar um ambiente automático.
 
 ### Usuário simulado
 
