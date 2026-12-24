@@ -9,7 +9,7 @@ import { config } from './config';
 import { log, reason } from './log';
 import { moveMouse } from './mouse';
 import { ppmToPng } from './png';
-import { qgaExecStatus, qgaRequest } from './qga';
+import { qgaClose, qgaExecStatus, qgaRequest, qgaStarted } from './qga';
 import { QmpClient } from './qmp';
 import { type Frame, Recorder } from './recorder';
 import { Tasks } from './tasks';
@@ -819,6 +819,7 @@ export class QemuRunner {
     const vm = this.get(vmid);
     if (vm.status === 'running' && isAlive(vm.pid)) return this.tasks.create();
     await ensureDir(vm.dir);
+    qgaClose(join(vm.dir, 'qga.sock'));
     for (const name of ['qmp.sock', 'qga.sock', 'vnc.sock', 'qemu.pid']) {
       await removeFile(join(vm.dir, name));
     }
@@ -1141,6 +1142,7 @@ export class QemuRunner {
       config.agentTimeoutMs,
     );
     if (!result.pid) throw new VmError('o guest agent nao retornou o pid', 500);
+    qgaStarted(join(vm.dir, 'qga.sock'), result.pid);
     return { pid: result.pid };
   }
 

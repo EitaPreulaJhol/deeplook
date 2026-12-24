@@ -34,81 +34,130 @@ async function connect(path: string, timeoutMs: number): Promise<net.Socket> {
   });
 }
 
-/** Uma chamada QGA completa: conecta, manda um comando, le uma resposta e fecha. */
+interface Waiting {
+  resolve: (value: unknown) => void;
+  reject: (err: Error) => void;
+}
+
+/**
+ * A conexao com o agente de uma VM, mantida aberta. Abrir uma por comando perdia respostas: numa VM
+ * ocupada, o Windows descarta o que o agente escreve enquanto a porta troca de dono. O agente atende um
+ * pedido por vez, e cada resposta traz o numero do pedido.
+ */
+interface Channel {
+  socket: net.Socket;
+  waiting: Map<number, Waiting>;
+  heardAt: number;
+}
+const channels = new Map<string, Promise<Channel>>();
+
+async function open(path: string, timeoutMs: number, closed: () => void): Promise<Channel> {
+  const socket = await connect(path, timeoutMs);
+  const channel: Channel = { socket, waiting: new Map(), heardAt: 0 };
+  let buffer = '';
+  const answer = (line: string) => {
+    let response: QgaResponse;
+    try {
+      response = JSON.parse(line) as QgaResponse;
+    } catch {
+      return;
+    }
+    channel.heardAt = Date.now();
+    // Sem numero, so pode ser do pedido mais antigo.
+    const id = response.id ?? channel.waiting.keys().next().value;
+    const who = id === undefined ? undefined : channel.waiting.get(id);
+    if (id === undefined || !who) return;
+    channel.waiting.delete(id);
+    if (response.error) {
+      who.reject(new Error(response.error.desc || response.error.class || 'erro do guest agent'));
+    } else who.resolve(response.return ?? {});
+  };
+  socket.on('data', (chunk) => {
+    buffer += chunk.toString('utf8');
+    for (let i = buffer.indexOf('\n'); i >= 0; i = buffer.indexOf('\n')) {
+      const line = buffer.slice(0, i).trim();
+      buffer = buffer.slice(i + 1);
+      if (line) answer(line);
+    }
+  });
+  socket.on('close', () => {
+    closed();
+    // Uma resposta sem newline no fim: alguns QGA fecham assim.
+    if (buffer.trim()) answer(buffer.trim());
+    for (const w of channel.waiting.values()) {
+      w.reject(new Error('QEMU guest agent fechou a conexao'));
+    }
+    channel.waiting.clear();
+  });
+  // A conexao parada nao segura o processo; um pedido em andamento, sim (pelo prazo dele).
+  socket.unref();
+  return channel;
+}
+
+/** Fecha a conexao com o agente (a VM vai sair). */
+export function qgaClose(path: string): void {
+  const channel = channels.get(path);
+  channels.delete(path);
+  void channel?.then(
+    (c) => c.socket.destroy(),
+    () => undefined,
+  );
+}
+
+/** Manda um comando ao agente e espera a resposta dele. */
 export async function qgaRequest<T>(
   path: string,
   command: string,
   args?: Record<string, unknown>,
   timeoutMs = 30_000,
 ): Promise<T> {
-  const socket = await connect(path, Math.min(5_000, timeoutMs));
+  let opening = channels.get(path);
+  if (!opening) {
+    const forget = () => {
+      if (channels.get(path) === mine) channels.delete(path);
+    };
+    const mine = open(path, Math.min(5_000, timeoutMs), forget);
+    mine.catch(forget);
+    channels.set(path, mine);
+    opening = mine;
+  }
+  const channel = await opening;
   const id = sequence++;
-  const payload = JSON.stringify(
-    args ? { execute: command, arguments: args, id } : { execute: command, id },
-  );
+  const sentAt = Date.now();
   return new Promise<T>((resolve, reject) => {
-    let buffer = '';
-    let done = false;
     const timer = setTimeout(() => {
-      socket.destroy();
+      channel.waiting.delete(id);
+      // Nada veio desde o pedido, e ninguem mais espera: o agente nao esta la (a VM ligando). Fechar
+      // descarta o que ficou na fila, que senao rodaria todo de uma vez quando ele subisse.
+      if (channel.heardAt <= sentAt && channel.waiting.size === 0) {
+        if (channels.get(path) === opening) channels.delete(path);
+        channel.socket.destroy();
+      }
       // O texto "got timeout" e o que a API usa para repetir uma coleta perdida (agentBusy).
       reject(new Error(`VM qga command '${command}' failed - got timeout`));
     }, timeoutMs);
-
-    const finish = (err: Error | null, value?: T) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      socket.destroy();
-      if (err) reject(err);
-      else resolve(value as T);
-    };
-
-    socket.on('data', (chunk) => {
-      buffer += chunk.toString('utf8');
-      for (;;) {
-        const index = buffer.indexOf('\n');
-        if (index < 0) return;
-        const line = buffer.slice(0, index).trim();
-        buffer = buffer.slice(index + 1);
-        if (!line) continue;
-        let response: QgaResponse;
-        try {
-          response = JSON.parse(line) as QgaResponse;
-        } catch {
-          continue;
-        }
-        if (response.id !== undefined && response.id !== id) continue;
-        if (response.error) {
-          finish(new Error(response.error.desc || response.error.class || 'erro do guest agent'));
-        } else {
-          finish(null, (response.return ?? {}) as T);
-        }
-        return;
-      }
+    channel.waiting.set(id, {
+      resolve: (value) => {
+        clearTimeout(timer);
+        resolve(value as T);
+      },
+      reject: (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
     });
-    socket.on('error', (err) => finish(new Error(`QEMU guest agent: ${reason(err)}`)));
-    socket.on('close', () => {
-      if (buffer.trim()) {
-        // Uma resposta sem newline no fim: alguns QGA fecham assim.
-        try {
-          const response = JSON.parse(buffer.trim()) as QgaResponse;
-          if (response.error) finish(new Error(response.error.desc || 'erro do guest agent'));
-          else finish(null, (response.return ?? {}) as T);
-          return;
-        } catch {
-          /* cai no erro abaixo */
-        }
-      }
-      finish(new Error('QEMU guest agent fechou a conexao'));
-    });
-    socket.write(`${payload}\n`);
+    channel.socket.write(
+      `${JSON.stringify(args ? { execute: command, arguments: args, id } : { execute: command, id })}\n`,
+    );
   });
 }
 
 /** Quanto a mais se espera uma resposta que ja passou do prazo de quem a pediu. */
-const LATE_MS = 60_000;
+const LATE_MS = 5 * 60_000;
 const late = new Map<string, Promise<unknown>>();
+
+/** Um comando novo: o sistema pode ter reaproveitado o PID de um cuja resposta ninguem buscou. */
+export const qgaStarted = (path: string, pid: number): boolean => late.delete(`${path}:${pid}`);
 
 /**
  * O guest-exec-status entrega o fim de um comando uma vez so, e depois o esquece. Com a VM ocupada, a
@@ -120,7 +169,11 @@ export async function qgaExecStatus<T>(path: string, pid: number, timeoutMs: num
   if (!answer) {
     answer = qgaRequest<T>(path, 'guest-exec-status', { pid }, timeoutMs + LATE_MS);
     late.set(key, answer);
-    const expire = () => setTimeout(() => late.delete(key), LATE_MS).unref();
+    const mine = answer;
+    const drop = () => {
+      if (late.get(key) === mine) late.delete(key);
+    };
+    const expire = () => setTimeout(drop, LATE_MS).unref();
     answer.then(expire, expire);
   }
   let timer: NodeJS.Timeout | undefined;
