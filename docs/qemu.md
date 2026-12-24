@@ -196,6 +196,12 @@ need a rebuild (or refreshed `profile.json`) to use the per-profile runtime meta
 `disk.qcow2` in another folder of `data/qemu/templates/`, with `qemu-guest-agent`, Sysmon for Linux, `auditd`
 and Python 3 (see `scripts/qemu-template/setup-linux.sh`).
 
+### 3.0.2 Android template
+
+`./scripts/sandbox-android.sh` builds and installs `data/qemu/templates/android`: the BlissOS 15.9 image, checked by SHA-256
+and not modified, with the `qemu-guest-agent` and Frida next to it, and a first start with KVM so each environment comes
+up faster. It needs access to `sourceforge.net`, `github.com` and `deb.debian.org`. Each VM uses 4 GB of memory.
+
 ### 3.1 Unattended builder
 
 `scripts/qemu-template/build-windows.sh` builds it on a Linux host with QEMU, OVMF and
@@ -422,6 +428,7 @@ once and refuses the internal network, loopback, cloud metadata and the ports in
 | `QEMU_SANDBOX` | QEMU's own seccomp sandbox | `true` |
 | `QEMU_SMBIOS` | Extra `-smbios` args separated by `;` (empty = Dell default profile) | — |
 | `QEMU_MAX_ISO_MB` | ISO upload limit | `1024` |
+| `QEMU_RECORD_EVERY_S` / `QEMU_RECORD_MAX_FRAMES` / `QEMU_RECORD_MAX_MB` | Screen recording: seconds between frames (`0` turns it off), frames and size per environment | `2` / `200` / `32` |
 | `SANDBOX_CAPTURE_MODE` | `auto`, `qemu`, `mikrotik`, `off` | `auto` |
 | `SANDBOX_TTL_MINUTES` | Lifetime of an environment | `60` |
 | `SANDBOX_MAX_ACTIVE` / `SANDBOX_MAX_PER_USER` | Active environment limits | `4` / `2` |

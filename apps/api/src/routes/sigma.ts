@@ -275,7 +275,7 @@ export async function sigmaRoutes(app: FastifyInstance) {
     const { rule } = compiled;
     const session = await prisma.sandboxSession.findUnique({
       where: { id: parsed.data.sessionId },
-      select: { id: true, entry: { select: { originalFilename: true } } },
+      select: { id: true, os: true, entry: { select: { originalFilename: true } } },
     });
     if (!session) return reply.code(404).send({ error: 'Execução não encontrada.' });
     const [tree, offsetMs] = await Promise.all([
@@ -302,7 +302,7 @@ export async function sigmaRoutes(app: FastifyInstance) {
       scanned += rows.length;
       for (const row of rows) {
         const data = row.data as Record<string, string | null>;
-        if (!safeMatch(rule, { eventId: row.eventId, data })) continue;
+        if (!safeMatch(rule, { eventId: row.eventId, data, os: session.os })) continue;
         matched += 1;
         if (events.length < TEST_EVENTS) {
           const pid = Number(data.ProcessId ?? data.SourceProcessId);

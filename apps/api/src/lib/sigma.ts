@@ -17,7 +17,12 @@ import { parse } from 'yaml';
 export class SigmaUnsupported extends Error {}
 
 /** Os campos de um evento do Sysmon (EventData), mais o EventID. */
-export type SigmaEvent = { eventId: number; data: Record<string, string | null | undefined> };
+export type SigmaEvent = {
+  eventId: number;
+  data: Record<string, string | null | undefined>;
+  /** O sistema da VM (sem ele, Windows). */
+  os?: string;
+};
 type Matcher = (e: SigmaEvent) => boolean;
 
 export type SigmaLevel = 'informational' | 'low' | 'medium' | 'high' | 'critical';
@@ -81,7 +86,9 @@ export function sigmaEventIds(logsource: Record<string, unknown> | undefined): {
   const product = logsource?.product;
   const category = logsource?.category;
   const service = logsource?.service;
-  if (product !== 'windows') throw new SigmaUnsupported('produto não é windows');
+  if (product !== 'windows' && product !== 'linux') {
+    throw new SigmaUnsupported('produto não é windows nem linux');
+  }
   if (typeof category === 'string') {
     const found = CATEGORIES[category];
     if (!found) throw new SigmaUnsupported(`categoria ${category} fora do Sysmon`);
@@ -475,7 +482,9 @@ export function compileSigma(yamlText: string, path: string): SigmaRule {
   const title = text(doc.title, 300);
   if (!id || !title) throw new SigmaUnsupported('regra sem id ou título');
   const level = (LEVELS.includes(doc.level as SigmaLevel) ? doc.level : 'medium') as SigmaLevel;
-  const source = sigmaEventIds(doc.logsource as Record<string, unknown> | undefined);
+  const logsource = doc.logsource as Record<string, unknown> | undefined;
+  const source = sigmaEventIds(logsource);
+  const linux = logsource?.product === 'linux';
 
   const detection = doc.detection as Record<string, unknown> | undefined;
   if (!detection || typeof detection !== 'object') throw new SigmaUnsupported('sem detection');
@@ -495,6 +504,8 @@ export function compileSigma(yamlText: string, path: string): SigmaRule {
   const ids = new Set(source.ids);
   const eventType = source.eventType;
   const match: Matcher = (e) =>
+    // Uma regra de Windows num processo do Linux acusaria tudo (e vice-versa). O Android conta como Linux.
+    linux === ((e.os ?? 'windows') !== 'windows') &&
     (ids.size === 0 || ids.has(e.eventId)) &&
     (!eventType || eventType.includes(e.data.EventType ?? '')) &&
     parts.some((p) => p(e));

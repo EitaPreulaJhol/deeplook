@@ -46,6 +46,10 @@ fail and a lot of malware simply does nothing.
 | Java (JRE) | `.jar` files (DeepLook identifies the JAR, but it only runs with Java) | [Eclipse Temurin JRE](https://adoptium.net/temurin/releases/?os=windows&package=jre) |
 | Python | `.py` scripts and PyInstaller executables that call the interpreter | [Python for Windows](https://www.python.org/downloads/windows/) |
 
+**Installed by the builder:** put the installers in `data/qemu/build/tools/extras/` before running
+`scripts/sandbox-bootstrap.sh`. They run in name order (`10-7zip.msi`, `20-chrome.msi`...): `.msi` silently, and `.exe`
+with the arguments of a file next to it (`30-reader.exe.args`; without it, `/S`).
+
 ## 3. Observation tools (from the console)
 
 For the analyst to follow the run live. Static analysis (capa, Ghidra, Detect It Easy, oletools,

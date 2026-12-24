@@ -435,6 +435,18 @@ const cleanedGuests = new Set<string>();
 async function cleanupGuestOnce(sessionId: string, node: string, vmid: number): Promise<void> {
   if (cleanedGuests.has(sessionId)) return;
   cleanedGuests.add(sessionId);
+  // A API pode ter reiniciado com o ambiente aberto: limpar agora apagaria o que a amostra fez.
+  const used = await prisma.sandboxSession.findFirst({
+    where: {
+      id: sessionId,
+      OR: [
+        { autoRun: { in: ['RUNNING', 'DONE'] } },
+        { artifacts: { some: { kind: { in: ['PROCESSES', 'SYSMON'] } } } },
+      ],
+    },
+    select: { id: true },
+  });
+  if (used) return;
   const script = [
     '# WIN_UPDATE_CLEAN',
     "$ErrorActionPreference = 'SilentlyContinue'",
@@ -597,10 +609,11 @@ async function collect(
       );
     }
   }
-  if (result.processes && windows) {
+  // No Linux nao ha scripts, cliques nem chamadas; no Android, os cliques e as chamadas dos ganchos.
+  if (result.processes && (windows || session.os === 'android')) {
     // Os scripts como rodaram e os cliques do usuario simulado.
     for (const [what, run] of [
-      ['scripts', collectScripts],
+      ...(windows ? ([['scripts', collectScripts]] as const) : []),
       ['cliques', collectClicks],
       ['chamadas de API', collectCalls],
     ] as const) {

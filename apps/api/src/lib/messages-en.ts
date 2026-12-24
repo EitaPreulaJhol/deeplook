@@ -767,7 +767,7 @@ export const MESSAGES_EN: readonly (readonly [pt: string, en: string])[] = [
     'Expressão regular com mais de {0} caracteres.',
     'Regular expression longer than {0} characters.',
   ],
-  ['produto não é windows', 'the product is not windows'],
+  ['produto não é windows nem linux', 'the product is neither windows nor linux'],
   ['categoria {0} fora do Sysmon', 'category {0} is outside Sysmon'],
   ['serviço {0} fora do Sysmon', 'service {0} is outside Sysmon'],
   ['cidr inválido: {0}', 'invalid cidr: {0}'],

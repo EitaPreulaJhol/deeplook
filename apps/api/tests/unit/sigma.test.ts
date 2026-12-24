@@ -163,12 +163,35 @@ test('tags ATT&CK viram técnicas', () => {
   );
 });
 
+test('cada regra só no sistema dela: as do Windows não acusam um processo do Linux', () => {
+  const rule = (product: string) =>
+    compileSigma(
+      `title: t\nid: r-${product}\nlogsource: {product: ${product}, category: process_creation}\ndetection: {a: {Image|endswith: sh}, condition: a}\nlevel: high`,
+      'x.yml',
+    );
+  const on = (r: ReturnType<typeof rule>, os?: string) =>
+    r.match({ eventId: 1, data: { Image: '/system/bin/sh' }, os });
+  assert.deepEqual(
+    [undefined, 'windows', 'linux', 'android'].map((os) => [
+      on(rule('windows'), os),
+      on(rule('linux'), os),
+    ]),
+    [
+      [true, false],
+      [true, false],
+      [false, true],
+      [false, true],
+    ],
+  );
+});
+
 test('coleções da SigmaHQ: principal e ameaças emergentes ligadas, caça desligada', () => {
   const collections = sigmaCollections();
   assert.deepEqual(
     collections.map((c) => [c.id, c.defaultEnabled]),
     [
       ['core', true],
+      ['linux', true],
       ['emerging', true],
       ['hunting', false],
     ],

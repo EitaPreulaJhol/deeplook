@@ -1,13 +1,14 @@
 // Atualiza as regras Sigma em apps/api/sigma (plans/novas-analises, item 1), a partir de uma release
-// da SigmaHQ (https://github.com/SigmaHQ/sigma/releases), em tres colecoes:
+// da SigmaHQ (https://github.com/SigmaHQ/sigma/releases), em quatro colecoes:
 //   - principal: o sigma_core+.zip (niveis critico, alto e medio) extraido;
+//   - Linux: as regras de Linux do mesmo zip;
 //   - ameacas emergentes: o sigma_emerging_threats_addon.zip extraido;
 //   - caca: a pasta rules-threat-hunting do repositorio no mesmo tag (nao vem em zip na release).
 //
 //   node --import tsx scripts/vendor-sigma.mjs <tag> <LICENSE> <core+> <emerging threats> <repo>
 //
 // O <LICENSE> e o LICENSE da raiz do repositorio no mesmo tag (DRL 1.1); <repo> e um clone do tag
-// (basta o sparse-checkout de rules-threat-hunting). Copia sem alterar so as regras de Windows que o
+// (basta o sparse-checkout de rules-threat-hunting). Copia sem alterar so as regras de Windows e de Linux que o
 // Sysmon cobre e que o avaliador da API (src/lib/sigma.ts) compila; as outras ficam no manifesto,
 // com o motivo. Nas ameacas emergentes e na caca, as experimentais ficam de fora, como no core+.
 /* global console, process */
@@ -33,6 +34,16 @@ const COLLECTIONS = [
     source: core,
     folder: 'rules/windows',
     dir: 'sigmahq',
+    defaultEnabled: true,
+    experimental: true,
+  },
+  {
+    // As VMs Linux e Android: o Sysmon para Linux e os coletores do DeepLook registram os mesmos eventos.
+    id: 'linux',
+    name: 'Linux',
+    source: core,
+    folder: 'rules/linux',
+    dir: 'sigmahq-linux',
     defaultEnabled: true,
     experimental: true,
   },
@@ -80,7 +91,7 @@ for (const c of COLLECTIONS) {
     } catch (err) {
       if (!(err instanceof SigmaUnsupported)) throw err;
       // Servicos que nao sao o Sysmon (security, powershell...) nem entram na contagem.
-      if (/fora do Sysmon|produto não é windows/.test(err.message)) continue;
+      if (/fora do Sysmon|produto não é/.test(err.message)) continue;
       excluded.push({ file: path, why: err.message });
       continue;
     }

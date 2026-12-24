@@ -40,6 +40,20 @@ net.createServer((c) => {
     }
   });
 }).listen(unix(/^unix:(.*qmp\\.sock)/));
+const serial = args.map((a) => /path=(.*qga\\.sock)/.exec(a)).find(Boolean)?.[1];
+if (serial) net.createServer((c) => {
+  let left = '';
+  c.on('data', (d) => {
+    const lines = (left + d).split('\\n');
+    left = lines.pop();
+    for (const line of lines) {
+      const m = JSON.parse(line);
+      require('node:fs').appendFileSync(process.env.DL_ARGS + '.qga', line + '\\n');
+      const b = Buffer.from(m.arguments?.['buf-b64'] ?? '', 'base64');
+      c.write(JSON.stringify({ id: m.id, return: m.execute === 'guest-file-open' ? 7 : { count: b.length } }) + '\\n');
+    }
+  });
+}).listen(serial);
 const wire = unix(/addr\\.path=(.*net\\.sock)/);
 if (wire) net.connect(wire).on('error', () => process.exit(3));
 setInterval(() => {}, 1000);
@@ -162,6 +176,32 @@ test('perfis: o sistema de cada template, e o disco de cada um', async () => {
   assert.match(args(), /-rtc base=utc,/);
   assert.match(args(), /-m 2048 /);
   await runner.destroy(2004);
+});
+
+test('arquivo para a VM: em partes, pelo agente, e só com a senha do runner', async () => {
+  await runner.clone(2005, 'vm', false, 'linux-ubuntu');
+  const send = (path: string, token = 'senha-do-teste') =>
+    fetch(`${base}/runner/vms/2005/file${path}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: Buffer.alloc(200_000, 'a'),
+    });
+  assert.equal((await send('?path=/tmp/x')).status, 409);
+  await runner.start(2005);
+  assert.equal((await send('?path=/tmp/x', 'outra')).status, 401);
+  assert.equal((await send('')).status, 400);
+  const res = await send(`?path=${encodeURIComponent('C:\\Users\\Public\\Desktop\\á b.txt')}`);
+  assert.deepEqual(await res.json(), { data: { size: 200_000 } });
+  const calls = readFileSync(join(dir, 'args.json.qga'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l) as { execute: string; arguments: Record<string, string> });
+  assert.deepEqual(
+    calls.map((c) => c.execute),
+    ['guest-file-open', 'guest-file-write', 'guest-file-write', 'guest-file-close'],
+  );
+  assert.equal(calls[0].arguments.path, 'C:\\Users\\Public\\Desktop\\á b.txt');
+  await runner.destroy(2005);
 });
 
 test('modo desconhecido é recusado, e sem o gateway a VM não liga', async () => {

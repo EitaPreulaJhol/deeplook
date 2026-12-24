@@ -193,6 +193,12 @@ consumer ficam no catálogo até serem construídas; templates antigos precisam 
 o seu, ponha um `disk.qcow2` em outra pasta de `data/qemu/templates/`, com o `qemu-guest-agent`, o Sysmon para
 Linux, o `auditd` e o Python 3 (veja `scripts/qemu-template/setup-linux.sh`).
 
+### 3.0.2 Template Android
+
+`./scripts/sandbox-android.sh` constrói e instala `data/qemu/templates/android`: a imagem do BlissOS 15.9, conferida por
+SHA-256 e sem alteração, com o `qemu-guest-agent` e o Frida ao lado, e uma primeira partida com KVM para cada ambiente
+subir mais depressa. Precisa de acesso a `sourceforge.net`, `github.com` e `deb.debian.org`. Cada VM usa 4 GB de memória.
+
 ### 3.1 Construtor unattended
 
 `scripts/qemu-template/build-windows.sh` monta tudo num host Linux com QEMU, OVMF e
@@ -414,6 +420,7 @@ vai por TCP, pelo mesmo proxy, ao `QEMU_EGRESS_DNS`.
 | `QEMU_SANDBOX` | Seccomp do próprio QEMU | `true` |
 | `QEMU_SMBIOS` | Argumentos `-smbios` extras separados por `;` (vazio = perfil Dell padrão) | — |
 | `QEMU_MAX_ISO_MB` | Teto do upload da ISO | `1024` |
+| `QEMU_RECORD_EVERY_S` / `QEMU_RECORD_MAX_FRAMES` / `QEMU_RECORD_MAX_MB` | Gravação da tela: segundos entre os quadros (`0` desliga), quadros e tamanho por ambiente | `2` / `200` / `32` |
 | `SANDBOX_CAPTURE_MODE` | `auto`, `qemu`, `mikrotik`, `off` | `auto` |
 | `SANDBOX_TTL_MINUTES` | Tempo de vida de um ambiente | `60` |
 | `SANDBOX_MAX_ACTIVE` / `SANDBOX_MAX_PER_USER` | Limites de ambientes ativos | `4` / `2` |

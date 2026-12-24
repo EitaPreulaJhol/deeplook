@@ -111,6 +111,25 @@ if ($tools) {
   Write-Step 'ISO de ferramentas nao encontrado (Sysmon nao instalado)'
 }
 
+# ---- Programas extras (pasta extras do ISO de ferramentas) ------------------------------
+# Um documento so abre com um leitor instalado, e um link, com um navegador.
+$extras = Find-Volume '\extras'
+if ($extras) {
+  foreach ($file in (Get-ChildItem -LiteralPath ($extras + ':\extras') -File | Sort-Object Name)) {
+    if ($file.Extension -notin '.msi', '.exe') { continue }
+    $argFile = $file.FullName + '.args'
+    $extra = if (Test-Path -LiteralPath $argFile) { (Get-Content -LiteralPath $argFile -Raw).Trim() } else { $null }
+    if ($file.Extension -eq '.msi') {
+      $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList ('/i "' + $file.FullName + '" /qn /norestart ' + $extra) -PassThru
+    } else {
+      if (-not $extra) { $extra = '/S' }
+      $p = Start-Process -FilePath $file.FullName -ArgumentList $extra -PassThru
+    }
+    # Um instalador que abre uma janela nao segura o resto para sempre.
+    if ($p.WaitForExit(20 * 60 * 1000)) { Write-Step ($file.Name + ': ' + $p.ExitCode) } else { Write-Step ($file.Name + ': nao terminou em 20 min') }
+  }
+}
+
 # ---- Defender: nao enviar amostras, nao apagar a amostra durante a analise --------------
 try {
   Set-MpPreference -MAPSReporting Disabled -SubmitSamplesConsent NeverSend -ErrorAction SilentlyContinue

@@ -171,16 +171,17 @@ command line (the sample running, the PowerShell it opened).
 ### Sigma rules over Sysmon
 
 With Sysmon in the template, each collection runs the **new** events through the
-[SigmaHQ](https://github.com/SigmaHQ/sigma) Sigma rules, in three collections:
+[SigmaHQ](https://github.com/SigmaHQ/sigma) Sigma rules, in four collections:
 
 | Collection | Source in the release | Status |
 |---|---|---|
 | Core | `sigma_core+.zip`: critical, high and medium levels | on |
+| Linux | the Linux rules of the same zip, for Linux and Android VMs | on |
 | Emerging threats | `sigma_emerging_threats_addon.zip`, without the experimental rules | on |
 | Threat hunting | the `rules-threat-hunting` folder at the same tag, without the experimental rules | off; turn on rule by rule |
 
 SigmaHQ says the threat hunting rules are not meant for alerting, so they come turned off. Only the
-Windows rules that Sysmon covers are included: process
+Windows and Linux rules that Sysmon covers are included: process
 creation, network, files, registry, DNS, image load, remote threads, process access, pipes, WMI,
 drivers and deleted files. For these rules, the Sysmon read also brings events 6 to 10, 15, 17 to 21,
 23, 25 and 26. The summary and the timeline keep the usual five kinds.
@@ -336,6 +337,46 @@ template does not change. `SANDBOX_SCRIPTS=false` turns it off.
 A sample that disables AMSI or PowerShell logging stops showing up here from then on (the attempt usually
 shows up, and becomes a behaviour). AMSI keeps up to 64 KB per event.
 
+### Process tree
+
+The first thing to read after the behaviours: who opened whom, starting from the sample, with the colour of
+the worst finding in each process. What was linked by injection, a scheduled task, WMI or a dropped file comes
+in too, with the reason. Clicking a process opens its card: command line, user, integrity, folder, SHA-256,
+findings and everything it did (network, DNS, files created and deleted, registry, unsigned modules, pipes).
+
+### Links
+
+A sample of the **link** type opens in the browser of a Windows VM: **"Open isolated environment"** in the
+toolbar. It runs by itself; the dialog picks the browser (Edge, Chrome, Firefox or Internet Explorer, among
+those installed in the template). To see the actual page, choose the real internet: on the simulated one, every
+address answers a generic page. What the page downloads is recovered as a child sample.
+
+### Victim's country
+
+Some malware only acts in one country, and some gives up in others. In the dialog, **"Victim's country"** changes
+the language, keyboard, region and time zone before the sample opens. The display language of Windows is still the
+template's. On Android, the system restarts in the chosen language.
+
+### Files for a running VM
+
+**"Send a file to the VM"**, in the panel with the environment up, puts a file (up to 100 MB) on the VM desktop, or
+in `/tmp` on Linux: the password of an archive, a decoy document, a second sample. It is recorded in the sample
+history with the SHA-256.
+
+### Screen recording
+
+The runner records the VM screen: one frame per change, at most one every `QEMU_RECORD_EVERY_S` (2 seconds). After
+the environment ends, **"Screen recording"** plays it, with the time of each frame; idle stretches go by quickly.
+It covers the whole run: when it fills up (`QEMU_RECORD_MAX_FRAMES`, `QEMU_RECORD_MAX_MB`), half of the frames go
+and the interval doubles.
+
+### Full report and API
+
+**"Report (JSON)"** downloads everything about a run in one file: behaviours, ATT&CK, Sigma, Suricata, process tree,
+network with the opened content, API calls, scripts, mutexes and dropped files. With an API token of an analyst,
+a SOAR can open the environment (`POST /api/entries/:id/sandbox`), follow the runs and read the report
+(`GET /api/sandbox/:id/report`); see `GET /api/openapi.json`.
+
 ### API calls (experimental)
 
 With **"Record API calls"** in the dialog (unchecked by default), DeepLook opens the sample with a monitor
@@ -377,6 +418,24 @@ template, opening a Linux sample is refused with the reason. The Windows templat
 - Behaviours of its own: cron, systemd, `authorized_keys`, `ld.so.preload`, kernel modules, reverse shell,
   password reading, firewall turned off, competitors killed, hidden files in temporary folders, and others.
 - Only on Windows: memory dump, simulated user, API calls, and scripts as they ran.
+
+### Android samples
+
+APKs (and `.xapk`/`.apks` packages) run in an **Android 12 VM** (BlissOS, for x86, with ARM translation). The template is
+built once, on the server; it downloads about 2 GB:
+
+```bash
+./scripts/sandbox-android.sh
+```
+
+- The app is installed with its permissions granted, including drawing over other apps, and opens by itself. With no
+  icon, it receives the "device started" notice.
+- **What the app asks for:** SMS sent and read, contacts, location, camera, screens over other apps, accessibility,
+  device administrator, code loaded from outside, hidden icon, and data before encryption. The app starts paused, and only
+  goes on when the hooks (Frida) are in place; it may notice them.
+- The process tree, network with TLS opened (the sandbox CA goes among the system ones; an app that pins its certificate
+  refuses it), files written, simulated user, restart and Sigma work as on the other systems.
+- An app that requires Google services or checks the device's integrity may refuse to run.
 
 ### Windows restart
 

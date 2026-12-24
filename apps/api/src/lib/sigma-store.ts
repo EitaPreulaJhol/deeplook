@@ -59,14 +59,19 @@ type Acc = { rule: SigmaRule; guid: string; count: number; first: EventRow; last
 /** Junta as deteccoes de um lote por regra e processo. */
 async function collect(
   rows: EventRow[],
-  rulesFor: (event: { eventId: number; data: Record<string, string | null> }) => SigmaRule[],
+  os: string,
+  rulesFor: (event: {
+    eventId: number;
+    data: Record<string, string | null>;
+    os: string;
+  }) => SigmaRule[],
 ): Promise<Map<string, Acc>> {
   const found = new Map<string, Acc>();
   for (const [i, row] of rows.entries()) {
     // ~1 ms por evento de processo (1600 regras): a cada 50, a API volta a atender pedidos.
     if (i % 50 === 49) await new Promise((resolve) => setImmediate(resolve));
     const data = row.data as Record<string, string | null>;
-    for (const rule of rulesFor({ eventId: row.eventId, data })) {
+    for (const rule of rulesFor({ eventId: row.eventId, data, os })) {
       const guid = guidOf(data);
       const key = `${rule.id}\u0000${guid}`;
       const acc = found.get(key);
@@ -81,7 +86,13 @@ async function collect(
   return found;
 }
 
+/** O sistema da VM: cada regra vale so para o dela. */
+const sessionOs = async (id: string): Promise<string> =>
+  (await prisma.sandboxSession.findUnique({ where: { id }, select: { os: true } }))?.os ??
+  'windows';
+
 async function evaluate(sessionId: string): Promise<number> {
+  const os = await sessionOs(sessionId);
   let created = 0;
   for (;;) {
     const rows = await prisma.sandboxSysmonEvent.findMany({
@@ -91,7 +102,7 @@ async function evaluate(sessionId: string): Promise<number> {
       select: { id: true, eventId: true, time: true, data: true },
     });
     if (!rows.length) return created;
-    const found = await collect(rows, matchSigma);
+    const found = await collect(rows, os, matchSigma);
     const writes = await hitWrites(sessionId, found);
     created += writes.created;
     writes.list.push(
@@ -256,6 +267,7 @@ async function retroRule(ruleId: string): Promise<void> {
       const rule = activeRule(ruleId);
       if (!rule) return;
       await prisma.sandboxSigmaHit.deleteMany({ where: { sessionId, ruleId } });
+      const os = await sessionOs(sessionId);
       let cursor: string | undefined;
       for (;;) {
         const rows: EventRow[] = await prisma.sandboxSysmonEvent.findMany({
@@ -271,7 +283,7 @@ async function retroRule(ruleId: string): Promise<void> {
         });
         if (!rows.length) break;
         cursor = rows[rows.length - 1].id;
-        const found = await collect(rows, (e) => (safeMatch(rule, e) ? [rule] : []));
+        const found = await collect(rows, os, (e) => (safeMatch(rule, e) ? [rule] : []));
         if (found.size) await prisma.$transaction((await hitWrites(sessionId, found)).list);
         if (rows.length < BATCH) break;
       }

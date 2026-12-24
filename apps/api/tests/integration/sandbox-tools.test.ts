@@ -13,7 +13,9 @@ async function main() {
   process.env.SANDBOX_ENABLED = 'true';
   process.env.SANDBOX_MOCK = 'true';
   process.env.SANDBOX_TEMPLATE_VMID = '100';
-  const { chmodSync, existsSync, mkdtempSync, writeFileSync } = await import('node:fs');
+  const { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } =
+    await import('node:fs');
+  const { gzipSync } = await import('node:zlib');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const bin = mkdtempSync(join(tmpdir(), 'deeplook-iso-bin-'));
@@ -29,7 +31,9 @@ async function main() {
   const { hashPassword } = await import('../../src/lib/crypto');
   const { prisma } = await import('../../src/lib/prisma');
   const { ensureBucket } = await import('../../src/lib/s3');
-  const { mockAutoRuns, mockNetwork, mockReset } = await import('../../src/lib/sandbox-mock');
+  const { mockAutoRuns, mockGuest, mockNetwork, mockReset } =
+    await import('../../src/lib/sandbox-mock');
+  const { collectArtifacts } = await import('../../src/lib/sandbox-artifacts');
   const { autoRunTick, autoRunTiming } = await import('../../src/lib/sandbox-autorun');
   const { dispose, initSandbox } = await import('../../src/lib/sandbox');
   await ensureBucket(3, 500);
@@ -220,6 +224,106 @@ async function main() {
     'usuário comum não lê',
     (await call('GET', `/api/sandbox/${s2.id}/report`, undefined, cUser)).statusCode === 403,
   );
+
+  // ---- 5. Android: o APK vai para o template dele; coletor, CA, execucao, leitura e pacote.
+  const stub = join(process.cwd(), 'androidmon', 'bin');
+  const made = ['mon', 'hooks.js'].filter((f) => !existsSync(join(stub, f)));
+  mkdirSync(stub, { recursive: true });
+  for (const f of made) writeFileSync(join(stub, f), 'x');
+  const apk = await upload(
+    'banco.apk',
+    Buffer.from(`PK\x03\x04${'\0'.repeat(26)}AndroidManifest.xml${'\0'.repeat(80)}`, 'latin1'),
+  );
+  ok(
+    'sem template Android: recusada, com o motivo',
+    /template Android/.test((await call('POST', `/api/entries/${apk}/sandbox`)).json().error),
+  );
+  mockNetwork.profiles = [{ id: 'android', active: false, os: 'android' }];
+  mockNetwork.sent.length = 0;
+  const s3 = await running(
+    (await call('POST', `/api/entries/${apk}/sandbox`, { autoRun: true, interact: true })).json()
+      .session.id,
+  );
+  ok(
+    'template Android, com os ganchos e o usuário simulado',
+    s3.os === 'android' && s3.apiMonitor && s3.interact,
+    s3,
+  );
+  const ran: string[] = [];
+  const app1 = { ProcessGuid: '{app-1}', ProcessId: '900', Image: 'com.teste.banco' };
+  const events = [
+    [1, { ...app1, CommandLine: 'com.teste.banco', User: 'u0_a251' }],
+    [11, { ...app1, TargetFilename: '/data/user/0/com.teste.banco/files/payload.dex' }],
+    [
+      1,
+      {
+        ProcessGuid: '{app-2}',
+        ProcessId: '901',
+        Image: '/system/bin/sh',
+        CommandLine: 'sh -c id',
+        ParentProcessGuid: '{app-1}',
+      },
+    ],
+  ].map(([id, data], i) => ({ id, rec: i + 1, time: `2026-12-24T01:00:0${i}.000000000Z`, data }));
+  const hooked = [
+    { image: 'com.teste.banco' },
+    { t: Date.now(), i: 1, a: 'SmsManager.sendTextMessage', g: ['+5511', 'codigo 123'] },
+    {
+      t: Date.now(),
+      i: 1,
+      a: 'DexClassLoader.init',
+      g: ['/data/user/0/com.teste.banco/files/payload.dex'],
+    },
+  ];
+  mockGuest.linux = (script) => {
+    ran.push(script);
+    if (script.includes('AUTORUN_OK')) return 'AUTORUN_OK|com.teste.banco\n';
+    if (script.includes('ready ] && echo')) return ran.length > 1 ? 'READY\n' : 'NEW\n';
+    if (script.includes('SYSMON_OK')) return 'SYSMON_OK\n';
+    if (script.includes('mon\ntrust')) return 'CA_OK\n';
+    if (script.includes('mon\nread')) {
+      return JSON.stringify({ now: '2026-12-24T01:01:00.000000000Z', events });
+    }
+    if (script.includes('mon\ncalls')) {
+      const log = gzipSync(hooked.map((l) => `${JSON.stringify(l)}\n`).join('')).toString('base64');
+      return `APIMON|900|100|${log}\nAPIMON_FIM\n`;
+    }
+    if (script.includes('clicks.jsonl')) {
+      return `${JSON.stringify({ t: new Date().toISOString(), a: 'com.android.permissioncontroller', b: 'Permitir' })}\n`;
+    }
+    return '1 0 init /init\n';
+  };
+  mockNetwork.files.set(
+    'ca',
+    Buffer.from(
+      `-----BEGIN CERTIFICATE-----\n${Buffer.from('certificado'.repeat(30)).toString('base64')}\n-----END CERTIFICATE-----\n`,
+    ),
+  );
+  for (let i = 0; i < 3; i++) await autoRunTick();
+  await collectArtifacts(s3.id);
+  const done = await session(s3.id);
+  ok(
+    'coletor e ganchos enviados uma vez, a CA e a execução',
+    done.autoRun === 'DONE' &&
+      done.autoRunUser === 'com.teste.banco' &&
+      done.tlsCaError === null &&
+      mockNetwork.sent.map((f) => f.path.split('/').at(-1)).join() === 'mon,hooks.js,ca.pem',
+    [done, mockNetwork.sent.map((f) => f.path)],
+  );
+  const android = (await call('GET', `/api/sandbox/${s3.id}/report`)).json();
+  const ids = android.behaviors.map((b: { id: string }) => b.id);
+  ok(
+    'a árvore parte do pacote, com os comportamentos dos ganchos e os cliques',
+    android.processes.length === 2 &&
+      android.processes[1].parent === '{app-1}' &&
+      ids.includes('smsSend') &&
+      ids.includes('loadsDex') &&
+      android.apiCalls[0].category === 'device' &&
+      android.environment.clicks[0].button === 'Permitir',
+    [ids, android.processes, android.environment.clicks],
+  );
+  mockGuest.linux = null;
+  for (const f of made) rmSync(join(stub, f));
 
   await app.close();
   console.log(fails ? `${fails} falha(s)` : 'Tudo certo');

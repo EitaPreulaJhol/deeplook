@@ -37,14 +37,16 @@ export function helperScript(minutes: number): string {
     '$ErrorActionPreference = "SilentlyContinue"',
     'Remove-Item -LiteralPath $PSCommandPath -Force',
     'Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, UIAutomationClientsideProviders',
-    // Sem isto, no PowerShell, um botao do Win32 (MessageBox, instalador) aparece como um painel sem
-    // acao nenhuma, e nada e clicado (visto num Windows 10 de verdade).
-    '[Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly([UIAutomationClientsideProviders.UIAutomationClientSideProviders].Assembly.GetName())',
     `$accepts = ${re(ACCEPTS)}`,
     `$proceeds = ${re(PROCEEDS)}`,
     '$el = [Windows.Automation.AutomationElement]',
     '$ct = [Windows.Automation.ControlType]',
     '$tree = [Windows.Automation.TreeScope]',
+    // Sem isto, no PowerShell, um botao do Win32 (MessageBox, instalador) aparece como um painel sem
+    // acao nenhuma, e nada e clicado (visto num Windows 10 de verdade). O registro so funciona depois
+    // da primeira leitura da tela.
+    '$null = $el::RootElement.FindAll($tree::Children, [Windows.Automation.Condition]::TrueCondition)',
+    '[Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly([UIAutomationClientsideProviders.UIAutomationClientSideProviders].Assembly.GetName())',
     '$kinds = $ct::CheckBox, $ct::RadioButton, $ct::Button, $ct::SplitButton, $ct::Hyperlink | ForEach-Object { New-Object Windows.Automation.PropertyCondition($el::ControlTypeProperty, $_) }',
     '$cond = New-Object Windows.Automation.OrCondition([Windows.Automation.Condition[]]$kinds)',
     '$shell = "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW", "Windows.UI.Core.CoreWindow"',
@@ -67,7 +69,7 @@ export function helperScript(minutes: number): string {
     '  foreach ($w in $el::RootElement.FindAll($tree::Children, [Windows.Automation.Condition]::TrueCondition)) {',
     '    $c = $w.Current',
     '    if ($shell -contains $c.ClassName) { continue }',
-    '    $proc = (Get-Process -Id $c.ProcessId).ProcessName',
+    '    $proc = (Get-Process -Id $c.ProcessId).ProcessName; $title = [string]$c.Name; $owner = $c.ProcessId',
     // Do explorer, so os avisos (abrir arquivo, SmartScreen antigo), nunca as pastas.
     "    if ($proc -eq 'explorer' -and $c.ClassName -ne '#32770') { continue }",
     '    $found = @($w.FindAll($tree::Descendants, $cond))',
@@ -84,7 +86,7 @@ export function helperScript(minutes: number): string {
     '      if ($seen[$key] -ge 2) { continue }',
     '      if (-not (Use-Element $e $choice)) { continue }',
     '      $seen[$key]++',
-    "      $o = [ordered]@{ t = (Get-Date).ToUniversalTime().ToString('o'); p = $c.ProcessId; a = $proc; w = [string]$c.Name; b = $name }",
+    "      $o = [ordered]@{ t = (Get-Date).ToUniversalTime().ToString('o'); p = $owner; a = $proc; w = $title; b = $name }",
     `      Add-Content -LiteralPath '${CLICKS}' -Value (ConvertTo-Json -InputObject $o -Compress) -Encoding UTF8`,
     '      Start-Sleep -Milliseconds (Get-Random -Minimum 700 -Maximum 1800)',
     '    }',

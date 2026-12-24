@@ -5,7 +5,7 @@
   "license": "DRL 1.1",
   "url": "https://github.com/SigmaHQ/sigma",
   "release": "r2026-07-01",
-  "rules": 1956,
+  "rules": 2056,
   "collections": [
     {
       "id": "core",
@@ -1683,22 +1683,127 @@
       ]
     },
     {
+      "id": "linux",
+      "name": "Linux",
+      "folder": "rules/linux",
+      "dir": "sigmahq-linux",
+      "defaultEnabled": true,
+      "rules": 89,
+      "perCategory": {
+        "file_event": 5,
+        "network_connection": 5,
+        "process_creation": 79
+      },
+      "files": [
+        "file_event/file_event_lnx_doas_conf_creation.yml",
+        "file_event/file_event_lnx_persistence_sudoers_files.yml",
+        "file_event/file_event_lnx_triple_cross_rootkit_lock_file.yml",
+        "file_event/file_event_lnx_triple_cross_rootkit_persistence.yml",
+        "file_event/file_event_lnx_wget_download_file_in_tmp_dir.yml",
+        "network_connection/net_connection_lnx_back_connect_shell_dev.yml",
+        "network_connection/net_connection_lnx_crypto_mining_indicators.yml",
+        "network_connection/net_connection_lnx_domain_localtonet_tunnel.yml",
+        "network_connection/net_connection_lnx_ngrok_tunnel.yml",
+        "network_connection/net_connection_lnx_susp_malware_callback_port.yml",
+        "process_creation/proc_creation_lnx_apt_shell_execution.yml",
+        "process_creation/proc_creation_lnx_awk_shell_spawn.yml",
+        "process_creation/proc_creation_lnx_base64_execution.yml",
+        "process_creation/proc_creation_lnx_base64_shebang_cli.yml",
+        "process_creation/proc_creation_lnx_bpf_kprob_tracing_enabled.yml",
+        "process_creation/proc_creation_lnx_bpftrace_unsafe_option_usage.yml",
+        "process_creation/proc_creation_lnx_capsh_shell_invocation.yml",
+        "process_creation/proc_creation_lnx_chattr_immutable_removal.yml",
+        "process_creation/proc_creation_lnx_chmod_targeting_sensitive_directories.yml",
+        "process_creation/proc_creation_lnx_clear_logs.yml",
+        "process_creation/proc_creation_lnx_clear_syslog.yml",
+        "process_creation/proc_creation_lnx_cp_passwd_or_shadow_tmp.yml",
+        "process_creation/proc_creation_lnx_crontab_removal.yml",
+        "process_creation/proc_creation_lnx_crypto_mining.yml",
+        "process_creation/proc_creation_lnx_dd_process_injection.yml",
+        "process_creation/proc_creation_lnx_disable_ufw.yml",
+        "process_creation/proc_creation_lnx_env_shell_invocation.yml",
+        "process_creation/proc_creation_lnx_esxcli_network_discovery.yml",
+        "process_creation/proc_creation_lnx_esxcli_permission_change_admin.yml",
+        "process_creation/proc_creation_lnx_esxcli_storage_discovery.yml",
+        "process_creation/proc_creation_lnx_esxcli_syslog_config_change.yml",
+        "process_creation/proc_creation_lnx_esxcli_system_discovery.yml",
+        "process_creation/proc_creation_lnx_esxcli_user_account_creation.yml",
+        "process_creation/proc_creation_lnx_esxcli_vm_discovery.yml",
+        "process_creation/proc_creation_lnx_esxcli_vm_kill.yml",
+        "process_creation/proc_creation_lnx_esxcli_vsan_discovery.yml",
+        "process_creation/proc_creation_lnx_find_shell_execution.yml",
+        "process_creation/proc_creation_lnx_flock_shell_execution.yml",
+        "process_creation/proc_creation_lnx_gcc_shell_execution.yml",
+        "process_creation/proc_creation_lnx_git_shell_execution.yml",
+        "process_creation/proc_creation_lnx_groupdel.yml",
+        "process_creation/proc_creation_lnx_install_suspicious_packages.yml",
+        "process_creation/proc_creation_lnx_iptables_flush_ufw.yml",
+        "process_creation/proc_creation_lnx_malware_gobrat_grep_payload_discovery.yml",
+        "process_creation/proc_creation_lnx_mkfifo_named_pipe_creation_susp_location.yml",
+        "process_creation/proc_creation_lnx_mount_hidepid.yml",
+        "process_creation/proc_creation_lnx_netcat_reverse_shell.yml",
+        "process_creation/proc_creation_lnx_nice_shell_execution.yml",
+        "process_creation/proc_creation_lnx_nohup.yml",
+        "process_creation/proc_creation_lnx_nohup_susp_execution.yml",
+        "process_creation/proc_creation_lnx_omigod_scx_runasprovider_executescript.yml",
+        "process_creation/proc_creation_lnx_omigod_scx_runasprovider_executeshellcommand.yml",
+        "process_creation/proc_creation_lnx_perl_reverse_shell.yml",
+        "process_creation/proc_creation_lnx_php_reverse_shell.yml",
+        "process_creation/proc_creation_lnx_pnscan_binary_cli_pattern.yml",
+        "process_creation/proc_creation_lnx_python_pty_spawn.yml",
+        "process_creation/proc_creation_lnx_python_reverse_shell.yml",
+        "process_creation/proc_creation_lnx_python_shell_os_system.yml",
+        "process_creation/proc_creation_lnx_ruby_reverse_shell.yml",
+        "process_creation/proc_creation_lnx_schedule_task_job_cron.yml",
+        "process_creation/proc_creation_lnx_security_tools_disabling.yml",
+        "process_creation/proc_creation_lnx_services_stop_and_disable.yml",
+        "process_creation/proc_creation_lnx_ssh_shell_execution.yml",
+        "process_creation/proc_creation_lnx_ssm_agent_abuse.yml",
+        "process_creation/proc_creation_lnx_susp_curl_fileupload.yml",
+        "process_creation/proc_creation_lnx_susp_curl_useragent.yml",
+        "process_creation/proc_creation_lnx_susp_execution_tmp_folder.yml",
+        "process_creation/proc_creation_lnx_susp_find_execution.yml",
+        "process_creation/proc_creation_lnx_susp_git_clone.yml",
+        "process_creation/proc_creation_lnx_susp_history_delete.yml",
+        "process_creation/proc_creation_lnx_susp_history_recon.yml",
+        "process_creation/proc_creation_lnx_susp_hktl_execution.yml",
+        "process_creation/proc_creation_lnx_susp_interactive_bash.yml",
+        "process_creation/proc_creation_lnx_susp_java_children.yml",
+        "process_creation/proc_creation_lnx_susp_pipe_shell.yml",
+        "process_creation/proc_creation_lnx_susp_process_reading_sudoers.yml",
+        "process_creation/proc_creation_lnx_susp_recon_indicators.yml",
+        "process_creation/proc_creation_lnx_susp_sensitive_file_access.yml",
+        "process_creation/proc_creation_lnx_susp_shell_child_process_from_parent_tmp_folder.yml",
+        "process_creation/proc_creation_lnx_susp_shell_script_exec_from_susp_location.yml",
+        "process_creation/proc_creation_lnx_touch_susp.yml",
+        "process_creation/proc_creation_lnx_triple_cross_rootkit_execve_hijack.yml",
+        "process_creation/proc_creation_lnx_triple_cross_rootkit_install.yml",
+        "process_creation/proc_creation_lnx_userdel.yml",
+        "process_creation/proc_creation_lnx_usermod_susp_group.yml",
+        "process_creation/proc_creation_lnx_vim_shell_execution.yml",
+        "process_creation/proc_creation_lnx_webshell_detection.yml",
+        "process_creation/proc_creation_lnx_wget_download_suspicious_directory.yml",
+        "process_creation/proc_creation_lnx_xterm_reverse_shell.yml"
+      ],
+      "excluded": []
+    },
+    {
       "id": "emerging",
       "name": "Emerging Threats",
       "folder": "rules-emerging-threats",
       "dir": "sigmahq-et",
       "defaultEnabled": true,
-      "rules": 227,
+      "rules": 238,
       "perCategory": {
         "create_remote_thread": 1,
         "dns_query": 4,
         "file_delete": 1,
-        "file_event": 35,
+        "file_event": 37,
         "image_load": 11,
         "network_connection": 2,
         "pipe_created": 1,
         "process_access": 1,
-        "process_creation": 148,
+        "process_creation": 157,
         "registry_add": 2,
         "registry_event": 8,
         "registry_set": 13
@@ -1735,6 +1840,7 @@
         "2019/Exploits/BearLPE-Exploit/proc_creation_win_exploit_other_bearlpe.yml",
         "2019/Exploits/CVE-2019-1378/proc_creation_win_exploit_cve_2019_1378.yml",
         "2019/Exploits/CVE-2019-1388/proc_creation_win_exploit_cve_2019_1388.yml",
+        "2019/Exploits/CVE-2019-14287/proc_creation_lnx_exploit_cve_2019_14287.yml",
         "2019/Malware/BabyShark/proc_creation_win_malware_babyshark.yml",
         "2019/Malware/Dridex/proc_creation_win_malware_dridex.yml",
         "2019/Malware/Dtrack-RAT/proc_creation_win_malware_dtrack.yml",
@@ -1821,9 +1927,11 @@
         "2022/Exploits/CVE-2022-21554/proc_creation_win_exploit_cve_2023_21554_queuejumper.yml",
         "2022/Exploits/CVE-2022-22954/proc_creation_win_exploit_cve_2022_22954_vmware_workspace_one_rce.yml",
         "2022/Exploits/CVE-2022-24527/file_event_win_cve_2022_24527_lpe.yml",
+        "2022/Exploits/CVE-2022-26134/proc_creation_lnx_exploit_cve_2022_26134_atlassian_confluence.yml",
         "2022/Exploits/CVE-2022-26809/proc_creation_win_exploit_cve_2022_26809_rpcss_child_process_anomaly.yml",
         "2022/Exploits/CVE-2022-29072/proc_creation_win_exploit_cve_2022_29072_7zip.yml",
         "2022/Exploits/CVE-2022-30190/registry_set_exploit_cve_2022_30190_msdt_follina.yml",
+        "2022/Exploits/CVE-2022-33891/proc_creation_lnx_exploit_cve_2022_33891_spark_shell_command_injection.yml",
         "2022/Exploits/CVE-2022-41120/proc_creation_win_exploit_cve_2022_41120_sysmon_eop.yml",
         "2022/Malware/Bumblebee/create_remote_thread_win_malware_bumblebee.yml",
         "2022/Malware/ChromeLoader/proc_creation_win_malware_chrome_loader_execution.yml",
@@ -1836,6 +1944,7 @@
         "2022/Malware/SocGholish/proc_creation_win_malware_socgholish_fakeupdates_activity.yml",
         "2022/TA/ACTINIUM/proc_creation_win_apt_actinium_persistence.yml",
         "2022/TA/MERCURY/proc_creation_win_apt_mercury.yml",
+        "2023/Exploits/CVE-2023-22518/proc_creation_lnx_exploit_cve_2023_22518_confluence_java_child_proc.yml",
         "2023/Exploits/CVE-2023-22518/proc_creation_win_exploit_cve_2023_22518_confluence_tomcat_child_proc.yml",
         "2023/Exploits/CVE-2023-27363/file_event_win_cve_2023_27363_foxit_rce.yml",
         "2023/Exploits/CVE-2023-34362-MOVEit-Transfer-Exploit/file_event_win_exploit_cve_2023_34362_moveit_transfer.yml",
@@ -1907,8 +2016,15 @@
         "2023/TA/PaperCut-Print-Management-Exploitation/proc_creation_win_papercut_print_management_exploitation_indicators.yml",
         "2023/TA/PaperCut-Print-Management-Exploitation/proc_creation_win_papercut_print_management_exploitation_pc_app.yml",
         "2023/TA/Peach-Sandstorm/proc_creation_win_apt_peach_sandstorm_indicators.yml",
+        "2023/TA/UNC4841-Barracuda-ESG-Zero-Day-Exploitation/file_event_lnx_apt_unc4841_exfil_mail_pattern.yml",
+        "2023/TA/UNC4841-Barracuda-ESG-Zero-Day-Exploitation/file_event_lnx_apt_unc4841_file_indicators.yml",
+        "2023/TA/UNC4841-Barracuda-ESG-Zero-Day-Exploitation/proc_creation_lnx_apt_unc4841_openssl_connection.yml",
+        "2023/TA/UNC4841-Barracuda-ESG-Zero-Day-Exploitation/proc_creation_lnx_apt_unc4841_wget_download_compressed_file_tmep_sh.yml",
+        "2023/TA/UNC4841-Barracuda-ESG-Zero-Day-Exploitation/proc_creation_lnx_apt_unc4841_wget_download_tar_files_direct_ip.yml",
+        "2023/TA/UNC4841-Barracuda-ESG-Zero-Day-Exploitation/proc_creation_lnx_atp_unc4841_seaspy_execution.yml",
         "2024/Exploits/CVE-2024-1708/file_event_win_exploit_cve_2024_1708_screenconnect.yml",
         "2024/Exploits/CVE-2024-1709/file_event_win_exploit_cve_2024_1709_user_database_modification_screenconnect.yml",
+        "2024/Exploits/CVE-2024-3094/proc_creation_lnx_exploit_cve_2024_3094_sshd_child_process.yml",
         "2024/Exploits/CVE-2024-37085/proc_creation_win_exploit_cve_2024_37085_esxi_admins_group_creation.yml",
         "2024/Malware/CSharp-Streamer/image_load_malware_csharp_streamer_dotnet_load.yml",
         "2024/Malware/DarkGate/file_event_win_malware_darkgate_autoit3_save_temp.yml",
@@ -1974,11 +2090,23 @@
           "why": "experimental"
         },
         {
+          "file": "rules-emerging-threats/2025/Exploits/CVE-2025-31324/file_event_lnx_sap_netweaver_webshell_creation.yml",
+          "why": "experimental"
+        },
+        {
           "file": "rules-emerging-threats/2025/Exploits/CVE-2025-31324/file_event_win_sap_netweaver_webshell_creation.yml",
           "why": "experimental"
         },
         {
+          "file": "rules-emerging-threats/2025/Exploits/CVE-2025-31324/proc_creation_lnx_sap_netweaver_susp_child_process.yml",
+          "why": "experimental"
+        },
+        {
           "file": "rules-emerging-threats/2025/Exploits/CVE-2025-31324/proc_creation_win_sap_netweaver_susp_child_process.yml",
+          "why": "experimental"
+        },
+        {
+          "file": "rules-emerging-threats/2025/Exploits/CVE-2025-32463/file_event_lnx_exploit_cve_2025_32463.yml",
           "why": "experimental"
         },
         {
@@ -2014,6 +2142,10 @@
           "why": "experimental"
         },
         {
+          "file": "rules-emerging-threats/2025/Exploits/CVE-2025-55182/proc_creation_lnx_exploit_cve_2025_55182_susp_nodejs_server_child_process.yml",
+          "why": "experimental"
+        },
+        {
           "file": "rules-emerging-threats/2025/Exploits/CVE-2025-55182/proc_creation_win_exploit_cve_2025_55182_susp_nodejs_server_child_process.yml",
           "why": "experimental"
         },
@@ -2034,6 +2166,10 @@
           "why": "experimental"
         },
         {
+          "file": "rules-emerging-threats/2025/Exploits/CVE_2025_4598/proc_creation_lnx_exploit_cve_2025_5054_or_cve_2025_4598.yml",
+          "why": "experimental"
+        },
+        {
           "file": "rules-emerging-threats/2025/Malware/Grixba/proc_creation_win_malware_grixba_recon.yml",
           "why": "experimental"
         },
@@ -2043,6 +2179,26 @@
         },
         {
           "file": "rules-emerging-threats/2025/Malware/Katz-Stealer/image_load_win_katz_stealer_payloads.yml",
+          "why": "experimental"
+        },
+        {
+          "file": "rules-emerging-threats/2025/Malware/Shai-Hulud/file_event_lnx_mal_shai_hulud_workflow.yml",
+          "why": "experimental"
+        },
+        {
+          "file": "rules-emerging-threats/2025/Malware/Shai-Hulud/proc_creation_lnx_mal_shai_hulud_indicator.yml",
+          "why": "experimental"
+        },
+        {
+          "file": "rules-emerging-threats/2025/Malware/Shai-Hulud/proc_creation_lnx_mal_shai_hulud_malicious_node_bun_execution.yml",
+          "why": "experimental"
+        },
+        {
+          "file": "rules-emerging-threats/2025/Malware/Shai-Hulud/proc_creation_lnx_mal_shai_hulud_malicious_npm_package_installation.yml",
+          "why": "experimental"
+        },
+        {
+          "file": "rules-emerging-threats/2025/Malware/Shai-Hulud/proc_creation_lnx_mal_shai_hululd_exfiltration.yml",
           "why": "experimental"
         },
         {
@@ -2066,6 +2222,10 @@
           "why": "experimental"
         },
         {
+          "file": "rules-emerging-threats/2026/Exploits/CVE-2026-31431/proc_creation_lnx_exploit_cve_2026_31431_copyfail.yml",
+          "why": "experimental"
+        },
+        {
           "file": "rules-emerging-threats/2026/Exploits/RedSun/file_event_win_exploit_redsun_indicators.yml",
           "why": "experimental"
         },
@@ -2078,7 +2238,15 @@
           "why": "experimental"
         },
         {
+          "file": "rules-emerging-threats/2026/Malware/Axios-NPM-Compromise/file_event_lnx_axios_npm_compromise_indicators.yml",
+          "why": "experimental"
+        },
+        {
           "file": "rules-emerging-threats/2026/Malware/Axios-NPM-Compromise/file_event_win_axios_npm_compromise_indicators.yml",
+          "why": "experimental"
+        },
+        {
+          "file": "rules-emerging-threats/2026/Malware/Axios-NPM-Compromise/proc_creation_lnx_axios_npm_compromise_indicators.yml",
           "why": "experimental"
         },
         {
@@ -2090,11 +2258,27 @@
           "why": "experimental"
         },
         {
+          "file": "rules-emerging-threats/2026/Malware/TanStack-Supply-Chain/file_event_lnx_malware_tanstack_supply_chain.yml",
+          "why": "experimental"
+        },
+        {
           "file": "rules-emerging-threats/2026/Malware/TanStack-Supply-Chain/file_event_win_malware_tanstack_supply_chain.yml",
           "why": "experimental"
         },
         {
+          "file": "rules-emerging-threats/2026/Malware/TanStack-Supply-Chain/proc_creation_lnx_malware_tanstack_supply_chain.yml",
+          "why": "experimental"
+        },
+        {
           "file": "rules-emerging-threats/2026/Malware/TanStack-Supply-Chain/proc_creation_win_malware_tanstack_supply_chain.yml",
+          "why": "experimental"
+        },
+        {
+          "file": "rules-emerging-threats/2026/TA/TeamPCP/file_event_lnx_teampcp_litellm_supply_chain_attack_indicators.yml",
+          "why": "experimental"
+        },
+        {
+          "file": "rules-emerging-threats/2026/TA/TeamPCP/proc_creation_lnx_teampcp_litellm_supply_chain_attack_indicators.yml",
           "why": "experimental"
         }
       ]

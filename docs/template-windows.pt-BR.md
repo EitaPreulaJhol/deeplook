@@ -45,6 +45,10 @@ instaladores falham e muito malware simplesmente não faz nada.
 | Java (JRE) | arquivos `.jar` (o DeepLook identifica o JAR, mas só executa com Java) | [Eclipse Temurin JRE](https://adoptium.net/temurin/releases/?os=windows&package=jre) |
 | Python | scripts `.py` e executáveis gerados com PyInstaller que chamam o interpretador | [Python para Windows](https://www.python.org/downloads/windows/) |
 
+**Instalados pelo construtor:** ponha os instaladores em `data/qemu/build/tools/extras/` antes de rodar o
+`scripts/sandbox-bootstrap.sh`. Eles rodam em ordem de nome (`10-7zip.msi`, `20-chrome.msi`...): `.msi` em silêncio, e
+`.exe` com os argumentos de um arquivo ao lado (`30-reader.exe.args`; sem ele, `/S`).
+
 ## 3. Ferramentas de observação (pelo console)
 
 Para o analista acompanhar a execução ao vivo. A análise estática (capa, Ghidra, Detect It Easy,

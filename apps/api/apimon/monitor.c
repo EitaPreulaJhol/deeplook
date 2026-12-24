@@ -90,11 +90,22 @@ static BOOL speaks_for_program(const WCHAR *path) {
   return FALSE;
 }
 
+/* Quem compila enquanto roda (.NET, JavaScript, Java) executa de memoria sem arquivo o tempo todo: nesses
+   processos, isso nao quer dizer codigo desempacotado nem injetado (o PowerShell inteiro seria um). */
+static BOOL compiles_at_run_time(void) {
+  static const WCHAR *names[] = {L"clr.dll", L"coreclr.dll", L"mscorwks.dll", L"jscript9.dll", L"chakra.dll", L"jvm.dll", NULL};
+  static volatile LONG known;
+  if (known) return TRUE;
+  for (int i = 0; names[i]; i++)
+    if (GetModuleHandleW(names[i])) return InterlockedExchange(&known, 1), TRUE;
+  return FALSE;
+}
+
 /* 0 = ignora (o Windows por conta propria), 1 = o programa, 2 = memoria sem arquivo. */
 static int caller_kind(void *address) {
   MEMORY_BASIC_INFORMATION m;
   if (!VirtualQuery(address, &m, sizeof m)) return 1;
-  if (m.Type != MEM_IMAGE) return 2;
+  if (m.Type != MEM_IMAGE) return compiles_at_run_time() ? 1 : 2;
   LONG n = module_count;
   for (LONG i = 0; i < n && i < 256; i++)
     if (modules[i].base == m.AllocationBase) return modules[i].system ? 0 : 1;
@@ -503,7 +514,8 @@ static BOOL same_bits(HANDLE p) {
   return mine == its;
 }
 
-static BOOL load_into(HANDLE p) {
+/* Num processo que ainda nao comecou, por uma APC na primeira thread; num que ja roda, por uma nova. */
+static BOOL load_into(HANDLE p, HANDLE thread) {
   WCHAR path[MAX_PATH];
   GetModuleFileNameW(self, path, MAX_PATH);
   SIZE_T n = (lstrlenW(path) + 1) * sizeof(WCHAR);
@@ -511,7 +523,10 @@ static BOOL load_into(HANDLE p) {
   if (!mem) return FALSE;
   BOOL ok = FALSE;
   if (WriteProcessMemory(p, mem, path, n, NULL)) {
-    HANDLE t = CreateRemoteThread(p, NULL, 0, (LPTHREAD_START_ROUTINE)GetProcAddress(GetModuleHandleA("kernel32"), "LoadLibraryW"), mem, 0, NULL);
+    FARPROC load = GetProcAddress(GetModuleHandleA("kernel32"), "LoadLibraryW");
+    /* O nome fica na memoria dele: a APC so roda quando a thread comecar. */
+    if (thread) return QueueUserAPC((PAPCFUNC)load, thread, (ULONG_PTR)mem) != 0;
+    HANDLE t = CreateRemoteThread(p, NULL, 0, (LPTHREAD_START_ROUTINE)load, mem, 0, NULL);
     if (t) {
       ok = WaitForSingleObject(t, 5000) == WAIT_OBJECT_0;
       CloseHandle(t);
@@ -522,13 +537,13 @@ static BOOL load_into(HANDLE p) {
 }
 
 /* Poe o monitor num processo; o de outra arquitetura vai pelo lancador dela. */
-static void attach(HANDLE p, DWORD pid) {
+static void attach(HANDLE p, DWORD pid, HANDLE thread, DWORD tid) {
   if (same_bits(p)) {
-    load_into(p);
+    load_into(p, thread);
     return;
   }
   WCHAR cmd[MAX_PATH + 64];
-  wsprintfW(cmd, L"\"%s\\wcm%d.exe\" /p %lu", dir, sizeof(void *) == 8 ? 32 : 64, pid);
+  wsprintfW(cmd, L"\"%s\\wcm%d.exe\" /p %lu %lu", dir, sizeof(void *) == 8 ? 32 : 64, pid, tid);
   STARTUPINFOW si = {sizeof si};
   PROCESS_INFORMATION pi;
   if (!real_create(NULL, NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi, NULL)) return;
@@ -552,7 +567,7 @@ static BOOL WINAPI on_create(HANDLE token, LPCWSTR app, LPWSTR cmd, LPSECURITY_A
   BOOL ok = real_create(token, app, cmd, pa, ta, inherit, flags | CREATE_SUSPENDED, env, cwd, si, pi, new_token);
   DWORD e = GetLastError();
   if (ok && pi) {
-    attach(pi->hProcess, pi->dwProcessId);
+    attach(pi->hProcess, pi->dwProcessId, pi->hThread, pi->dwThreadId);
     if (!(flags & CREATE_SUSPENDED)) ResumeThread(pi->hThread);
   }
   put(&l, ",\"r\":");
@@ -575,7 +590,7 @@ static void follow(DWORD pid) {
   seen[at] = pid;
   HANDLE p = OpenProcess(PROCESS_CREATE_THREAD | PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, pid);
   if (!p) return;
-  attach(p, pid);
+  attach(p, pid, NULL, 0);
   CloseHandle(p);
 }
 

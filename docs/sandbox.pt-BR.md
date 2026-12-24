@@ -174,16 +174,17 @@ com o processo pai e a linha de comando (a amostra rodando, o PowerShell que ela
 ### Regras Sigma no Sysmon
 
 Com o Sysmon no template, cada coleta passa os eventos **novos** pelas regras Sigma da
-[SigmaHQ](https://github.com/SigmaHQ/sigma), em três coleções:
+[SigmaHQ](https://github.com/SigmaHQ/sigma), em quatro coleções:
 
 | Coleção | Origem na release | Situação |
 |---|---|---|
 | Principal | `sigma_core+.zip`: níveis crítico, alto e médio | ligada |
+| Linux | as regras de Linux do mesmo zip, para as VMs Linux e Android | ligada |
 | Ameaças emergentes | `sigma_emerging_threats_addon.zip`, sem as experimentais | ligada |
 | Caça | a pasta `rules-threat-hunting` no mesmo tag, sem as experimentais | desligada; ligue regra a regra |
 
 A SigmaHQ diz que as regras de caça não são para alertar, por isso vêm desligadas. Entram só as
-regras de Windows que o Sysmon cobre: criação de processo, rede, arquivos,
+regras de Windows e de Linux que o Sysmon cobre: criação de processo, rede, arquivos,
 registro, DNS, DLL carregada, thread remota, acesso a processo, pipes, WMI, drivers e arquivos
 apagados. Para essas regras, a leitura do Sysmon também traz os eventos 6 a 10, 15, 17 a 21, 23, 25 e
 26. O resumo e a linha do tempo continuam com os cinco tipos de sempre.
@@ -337,6 +338,46 @@ O template não muda. `SANDBOX_SCRIPTS=false` desliga.
 Uma amostra que desativa o AMSI ou o registro do PowerShell deixa de aparecer aqui dali em diante (a
 tentativa costuma aparecer, e vira comportamento). Por evento, o AMSI guarda até 64 KB.
 
+### Árvore de processos
+
+É a primeira coisa a ler depois dos comportamentos: quem abriu quem, a partir da amostra, com a cor do pior
+achado de cada processo. O que foi ligado por injeção, tarefa agendada, WMI ou arquivo gravado também entra, com
+o motivo. Clicar num processo abre a ficha dele: linha de comando, usuário, integridade, pasta, SHA-256, achados e
+tudo o que ele fez (rede, DNS, arquivos criados e apagados, registro, módulos sem assinatura, pipes).
+
+### Links
+
+Uma amostra do tipo **link** abre no navegador de uma VM Windows: **"Abrir ambiente isolado"** na barra de
+ferramentas. Ela roda sozinha; o diálogo escolhe o navegador (Edge, Chrome, Firefox ou Internet Explorer, entre os
+instalados no template). Para ver a página de verdade, escolha a internet real: na simulada, todo endereço
+responde uma página genérica. O que a página baixar é recuperado como amostra filha.
+
+### País da vítima
+
+Há malware que só age em um país, e outros que desistem em alguns. No diálogo, **"País da vítima"** troca o
+idioma, o teclado, a região e o fuso antes de a amostra abrir. O idioma de exibição do Windows continua o do
+template. No Android, o sistema reinicia no idioma escolhido.
+
+### Arquivos para a VM no ar
+
+**"Enviar arquivo à VM"**, no painel com o ambiente no ar, põe um arquivo (até 100 MB) na área de trabalho da VM, ou
+em `/tmp` no Linux: a senha de um pacote, um documento isca, uma segunda amostra. Fica no histórico da amostra,
+com o SHA-256.
+
+### Gravação da tela
+
+O runner grava a tela da VM: um quadro por mudança, no máximo um a cada `QEMU_RECORD_EVERY_S` (2 segundos). Depois
+que o ambiente encerra, **"Gravação da tela"** a reproduz, com a hora de cada quadro; os trechos parados passam
+depressa. Ela cobre a execução inteira: ao encher (`QEMU_RECORD_MAX_FRAMES`, `QEMU_RECORD_MAX_MB`), metade dos
+quadros sai e o intervalo dobra.
+
+### Relatório completo e API
+
+**"Relatório (JSON)"** baixa tudo de uma execução num arquivo: comportamentos, ATT&CK, Sigma, Suricata, árvore de
+processos, rede com o conteúdo aberto, chamadas de API, scripts, mutexes e arquivos gravados. Com um token de API
+de analista, um SOAR abre o ambiente (`POST /api/entries/:id/sandbox`), acompanha as execuções e lê o relatório
+(`GET /api/sandbox/:id/report`); veja `GET /api/openapi.json`.
+
 ### Chamadas de API (experimental)
 
 Com **"Registrar as chamadas de API"** no diálogo (desmarcado por padrão), o DeepLook abre a amostra com um
@@ -379,6 +420,24 @@ abrir uma amostra de Linux é recusado com o motivo. O template Windows não mud
   reverso, leitura de senhas, firewall desligado, concorrentes encerrados, arquivo oculto em pasta temporária e
   outros.
 - Só no Windows: dump de memória, usuário simulado, chamadas de API e scripts como rodaram.
+
+### Amostras de Android
+
+APKs (e pacotes `.xapk`/`.apks`) rodam numa **VM Android 12** (BlissOS, para x86, com tradução de ARM). O template é
+construído uma vez, no servidor; baixa uns 2 GB:
+
+```bash
+./scripts/sandbox-android.sh
+```
+
+- O aplicativo é instalado com as permissões concedidas, inclusive a de desenhar sobre os outros, e abre sozinho. Sem
+  ícone, recebe o aviso de que o aparelho ligou.
+- **O que o aplicativo pede:** SMS enviados e lidos, contatos, localização, câmera, telas por cima de outros aplicativos,
+  acessibilidade, administrador do aparelho, código carregado de fora, ícone escondido e dados antes de cifrar. O
+  aplicativo nasce parado e só anda quando os ganchos (Frida) estão no lugar; ele pode percebê-los.
+- Árvore de processos, rede com o TLS aberto (a CA do sandbox entra entre as do sistema; um aplicativo que fixa o
+  certificado a recusa), arquivos gravados, usuário simulado, reinício e Sigma funcionam como nos outros sistemas.
+- Um aplicativo que exige os serviços do Google ou confere a integridade do aparelho pode se recusar a rodar.
 
 ### Reinício do Windows
 

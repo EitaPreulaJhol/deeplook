@@ -13,6 +13,8 @@
 #   DISK_SIZE     tamanho virtual do disco (padrao 64G)
 #   VNC_DISPLAY   display VNC local (padrao 2 -> 127.0.0.1:5902)
 #   PERSONA_PASSWORD  senha da persona (vazio = gera uma aleatoria)
+#   $TOOLS_DIR/extras/  instaladores a mais (Office, navegador, leitor de PDF...), em ordem de nome:
+#                 .msi em silencio; .exe com os argumentos de <nome>.exe.args (sem ele, /S)
 #   PRODUCT_KEY   chave da edicao do ISO (padrao: a KMS publica da Enterprise LTSC 2021; none = ISO de
 #                 avaliacao, que nao usa chave)
 #   ACCEL         kvm (padrao) ou tcg, que leva horas
@@ -186,8 +188,13 @@ Path(os.path.dirname(target), 'persona.txt').write_text(
 PYXML
 cp "$HERE/setup.ps1" "$TOOLS_DIR/Sysmon64.exe" "$TOOLS_DIR/sysmonconfig.xml" "$BUILD_DIR/tools/"
 [[ -f "$TOOLS_DIR/Autologon64.exe" ]] && cp "$TOOLS_DIR/Autologon64.exe" "$BUILD_DIR/tools/"
+rm -rf "$BUILD_DIR/tools/extras"
+if [[ -d "$TOOLS_DIR/extras" ]]; then
+  echo "      programas extras: $(ls "$TOOLS_DIR/extras" | tr '\n' ' ')"
+  cp -r "$TOOLS_DIR/extras" "$BUILD_DIR/tools/"
+fi
 chmod 600 "$BUILD_DIR/tools/persona.txt"
-"${MKISO[@]}" -quiet -J -R -V TOOLS -o "$TOOLS_ISO" "$BUILD_DIR/tools"
+"${MKISO[@]}" -quiet -J -joliet-long -R -V TOOLS -o "$TOOLS_ISO" "$BUILD_DIR/tools"
 
 # Um MAC real (nao 52:54:00) e um UUID fixo para o template. O CPU e o SMBIOS vem de CPU/CPU_FLAGS
 # e SMBIOS; o runner usa o mesmo perfil em QEMU_CPU_MODEL/QEMU_CPU_FLAGS/QEMU_SMBIOS.
