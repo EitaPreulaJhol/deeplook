@@ -568,7 +568,8 @@ O que o ANY.RUN lista nos planos (dezembro de 2026), ao lado do que o DeepLook t
 | Chamadas de API, chaves e dados antes da cifra | sim, no Windows e no Android; a amostra pode perceber |
 | Rede: conteúdo do HTTPS, pcap, chaves, regras de IDS | sim (CA própria, Suricata) |
 | ATT&CK, Sigma, YARA, configuração do malware (CAPE) | sim |
-| Dump de memória, arquivos escritos, gravação da tela | sim; o dump só no Windows |
+| Dump de memória, arquivos escritos, gravação da tela | sim; o dump só no Windows: agendado, na injeção e quando a amostra termina |
+| Análise automática no envio | sim, em cada versão do Windows que você escolher |
 | País e idioma da vítima | sim, dentro da VM; o tráfego sai pela **sua** saída, sem proxy residencial nem saída por país |
 | Relatório em JSON e API | sim |
 | Análises privadas | sempre: nada sai do seu servidor |

@@ -567,7 +567,8 @@ What ANY.RUN lists in its plans (December 2026), next to what DeepLook has:
 | API calls, keys and data before encryption | yes, on Windows and Android; a sample can notice it |
 | Network: HTTPS content, pcap, keys, IDS rules | yes (own CA, Suricata) |
 | ATT&CK, Sigma, YARA, malware configuration (CAPE) | yes |
-| Memory dump, files written, screen recording | yes; the dump only on Windows |
+| Memory dump, files written, screen recording | yes; the dump only on Windows: scheduled, on injection and when the sample ends |
+| Automatic analysis on upload | yes, on each Windows version you choose |
 | Country and language of the victim | yes, inside the VM; the traffic leaves through **your** egress, with no residential proxy or exit by country |
 | JSON report and API | yes |
 | Private analyses | always: nothing leaves your server |
