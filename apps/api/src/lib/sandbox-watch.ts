@@ -62,13 +62,15 @@ export async function watchTick(now = Date.now()): Promise<number> {
   for (const id of exitsAt.keys()) if (!active.has(id)) exitsAt.delete(id);
   let started = 0;
   for (const s of sessions) {
+    // O Sysmon primeiro: e ele que diz de que processo e o dump.
+    const news = await pollSysmon(s.id);
     if (now - (exitsAt.get(s.id) ?? 0) >= watchTiming.exitMs) {
       exitsAt.set(s.id, now);
       const n = await captureExits(s.id);
       started += n;
       if (n) log.info(`[memória] ambiente ${s.id}: ${n} dump(s) do fim do processo`);
     }
-    if (!(await pollSysmon(s.id))) continue;
+    if (!news) continue;
     const skip = gone.get(s.id) ?? new Set<number>();
     const pids = (await injectedPids(s.id, sampleFileName(s.entry))).filter((p) => !skip.has(p));
     if (!pids.length) continue;

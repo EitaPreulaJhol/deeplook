@@ -147,8 +147,8 @@ export function exitDumpLines(image: string): string[] {
     // FLG_MONITOR_SILENT_PROCESS_EXIT
     "  $k.SetValue('GlobalFlag', 0x200, 'DWord'); $k.Close()",
     "  $k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($nt + 'SilentProcessExit\\' + $image)",
-    // LOCAL_DUMP, com a memoria inteira.
-    "  $k.SetValue('ReportingMode', 2, 'DWord'); $k.SetValue('DumpType', 2, 'DWord')",
+    // LOCAL_DUMP, com as mesmas partes do MiniDumpWriteDump acima (sem as regioes, nao ha o que analisar).
+    "  $k.SetValue('ReportingMode', 2, 'DWord'); $k.SetValue('DumpType', 0x1826, 'DWord')",
     `  $k.SetValue('LocalDumpFolder', '${EXIT_DIR}', 'String'); $k.Close()`,
     '} catch {}',
   ];
@@ -413,7 +413,11 @@ async function storeExits(vm: {
       exitDumpCommand(env.SANDBOX_MEMDUMP_MAX_MB * 1024 * 1024),
       'o dump do fim do processo',
       { waitMs: memdumpTiming.dumpWaitMs },
-    );
+    ).catch((err: unknown) => {
+      // O que ja veio vale: a proxima rodada busca o resto.
+      if (!stored) throw err;
+      return '';
+    });
     const m = /^EXIT\|(\d+)\|(.+?)\r?$/m.exec(out);
     if (!m) break;
     const pid = Number(m[1]);
