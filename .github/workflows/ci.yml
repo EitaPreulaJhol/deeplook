@@ -133,7 +133,7 @@ jobs:
       # teste manual/end-to-end, porque o GitHub Actions nao expoe /dev/kvm nos runners comuns).
       # Antes deles, o gateway da rede da VM (Go): uma pilha TCP/IP de teste faz o papel do Windows,
       # com o detector de corrida. O binario compilado entra nos testes do runner.
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         if: matrix.app == 'qemu-runner'
         with:
           go-version-file: apps/qemu-runner/gateway/go.mod
