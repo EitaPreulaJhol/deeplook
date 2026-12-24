@@ -62,14 +62,21 @@ for i in $(seq 60); do
   sleep 1
 done
 SH
-# O aplicativo analisado nasce esperando os ganchos (am start -D), o que so vale com ro.debuggable=1. O
+# Antes de o Android subir, duas correcoes. O aplicativo analisado nasce esperando os ganchos (am start -D), o que so vale com ro.debuggable=1. O
 # init desta imagem forca 0, e uma propriedade ro. nao se troca pelo setprop: o valor (92 bytes) fica
 # logo antes do nome, num arquivo do tmpfs. Roda antes de o zygote subir, que e quem a consulta.
-cat > "$root/agent/debuggable.sh" <<'SH'
+# E a traducao de ARM poe o cpuinfo dela sobre o /proc/cpuinfo a cada processo ARM; como o arquivo
+# esta na raiz, que se propaga, cada um dobrava as montagens, e o kernel travava em poucos minutos.
+# Um ponto de montagem so dele, privado, corta isso.
+cat > "$root/agent/early.sh" <<'SH'
 #!/system/bin/sh
 for f in /dev/__properties__/*; do
-  at=$(grep -abo 'ro\.debuggable' "$f" 2>/dev/null | head -n 1 | cut -d: -f1)
+  # O grep do Android se perde nesse arquivo binario; o strings, nao.
+  at=$(strings -t d "$f" | awk '$2 == "ro.debuggable" { print $1; exit }')
   [ -n "$at" ] && printf 1 | dd of="$f" bs=1 seek=$((at - 92)) conv=notrunc 2>/dev/null
+done
+for f in /system/etc/cpuinfo.arm*.txt; do
+  [ -f "$f" ] && mount -o bind "$f" "$f" && mount -o private none "$f"
 done
 SH
 chmod 755 "$root/agent/"*
@@ -90,7 +97,7 @@ on early-init
     setprop debug.sf.nobootanimation 1
 
 on post-fs-data
-    exec u:r:su:s0 root root -- /system/bin/sh /data/local/.agent/debuggable.sh
+    exec u:r:su:s0 root root -- /system/bin/sh /data/local/.agent/early.sh
 
 service vendor.agent /system/bin/sh /data/local/.agent/start.sh
     class late_start

@@ -346,12 +346,16 @@ func run(dir string) error {
 	failed := make(chan error, 1)
 	go func() { failed <- listen(func(kind uint16, text string) { in <- rec{kind, text} }) }()
 	tick := time.NewTicker(500 * time.Millisecond)
+	// O Android liga o limite dele de novo ao subir (logd-auditctl), depois do coletor.
+	again := time.NewTicker(5 * time.Second)
 	for {
 		select {
 		case r := <-in:
 			m.record(r.kind, r.text)
 		case <-tick.C:
 			_ = m.out.Flush()
+		case <-again.C:
+			go func() { _ = setStatus() }()
 		case err := <-failed:
 			_ = m.out.Flush()
 			return err

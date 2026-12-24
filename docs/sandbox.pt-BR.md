@@ -437,6 +437,7 @@ construído uma vez, no servidor; baixa uns 2 GB:
   aplicativo nasce parado e só anda quando os ganchos (Frida) estão no lugar; ele pode percebê-los.
 - Árvore de processos, rede com o TLS aberto (a CA do sandbox entra entre as do sistema; um aplicativo que fixa o
   certificado a recusa), arquivos gravados, usuário simulado, reinício e Sigma funcionam como nos outros sistemas.
+- A primeira partida do template confere o que a análise precisa, e para com o motivo se faltar algo.
 - Um aplicativo que exige os serviços do Google ou confere a integridade do aparelho pode se recusar a rodar.
 
 ### Reinício do Windows
@@ -545,6 +546,28 @@ histórico da amostra registra a execução e quem a pediu.
 - `GET /api/sandbox/health` (admin) mostra o diagnóstico: runner acessível, template, storage da
   ISO, credenciais do console e limites configurados. O template nunca é escrito; overlays e ISOs
   são descartados ao final.
+
+### Comparação com uma sandbox comercial grande
+
+O que o ANY.RUN lista nos planos (dezembro de 2026), ao lado do que o DeepLook tem:
+
+| Assunto | DeepLook |
+|---|---|
+| Sistemas | Windows 10 (template feito da sua ISO, com a sua licença; Windows 11 com um template que você prepara), Linux (Ubuntu, com programas ARM e MIPS emulados) e Android 12. **Não** há Windows 7, macOS nem máquina ARM de verdade |
+| Acesso interativo, mais tempo, reinício, arquivos enviados à VM | sim |
+| Usuário simulado | sim, no Windows e no Android |
+| Links no navegador | sim: Edge, Chrome, Firefox e Internet Explorer, entre os instalados |
+| Árvore de processos, linhas de comando, registro, arquivos, módulos, pipes | sim (Sysmon) |
+| Scripts já sem a ofuscação | sim (evento 4104 e AMSI), no Windows |
+| Chamadas de API, chaves e dados antes da cifra | sim, no Windows e no Android; a amostra pode perceber |
+| Rede: conteúdo do HTTPS, pcap, chaves, regras de IDS | sim (CA própria, Suricata) |
+| ATT&CK, Sigma, YARA, configuração do malware (CAPE) | sim |
+| Dump de memória, arquivos escritos, gravação da tela | sim; o dump só no Windows |
+| País e idioma da vítima | sim, dentro da VM; o tráfego sai pela **sua** saída, sem proxy residencial nem saída por país |
+| Relatório em JSON e API | sim |
+| Análises privadas | sempre: nada sai do seu servidor |
+| Inteligência de milhões de análises públicas | **não**: só as suas amostras e os feeds que você ligar |
+| Abrir em segundos | depende do seu servidor: cada ambiente liga o sistema |
 
 ### Endpoints
 

@@ -52,6 +52,8 @@ func trust(file string) error {
 			return err
 		}
 	}
+	// Os aplicativos precisam ler: o agente roda com a mascara 077.
+	defer syscall.Umask(syscall.Umask(0o022))
 	if err := syscall.Mount("tmpfs", cacerts, "tmpfs", 0, "mode=755"); err != nil {
 		return err
 	}

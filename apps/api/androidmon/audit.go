@@ -115,8 +115,29 @@ func message(kind uint16, body []byte, seq uint32) []byte {
 	return b
 }
 
+// auditStatus e a struct audit_status: mascara, ligado, falha, pid, taxa, fila, perdidos, na fila, recursos,
+// espera. Sem limite de taxa (o Android poe 5 por segundo, e o resto se perde) e sem espera: com a fila
+// cheia, perde-se um evento, em vez de parar o sistema.
+func auditStatus() []byte {
+	status := make([]byte, 40)
+	binary.NativeEndian.PutUint32(status, 0x01|0x08|0x10|0x20)
+	binary.NativeEndian.PutUint32(status[4:], 1)
+	binary.NativeEndian.PutUint32(status[20:], 65536)
+	return status
+}
+
 // setRules liga a auditoria e as regras. Uma regra repetida (o coletor reaberto) nao e erro.
 func setRules() error {
+	bodies := [][]byte{message(auditSet, auditStatus(), 1)}
+	for i, r := range rules() {
+		bodies = append(bodies, message(auditAddRule, r, uint32(i+2)))
+	}
+	return request(bodies...)
+}
+
+func setStatus() error { return request(message(auditSet, auditStatus(), 1)) }
+
+func request(bodies ...[]byte) error {
 	fd, err := syscall.Socket(syscall.AF_NETLINK, syscall.SOCK_RAW, netlinkAudit)
 	if err != nil {
 		return err
@@ -124,15 +145,6 @@ func setRules() error {
 	defer syscall.Close(fd)
 	to := &syscall.SockaddrNetlink{Family: syscall.AF_NETLINK}
 	_ = syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &syscall.Timeval{Sec: 2})
-	// struct audit_status: mascara, ligado, falha, pid, taxa, fila.
-	status := make([]byte, 40)
-	binary.NativeEndian.PutUint32(status, 0x01|0x10)
-	binary.NativeEndian.PutUint32(status[4:], 1)
-	binary.NativeEndian.PutUint32(status[20:], 65536)
-	bodies := [][]byte{message(auditSet, status, 1)}
-	for i, r := range rules() {
-		bodies = append(bodies, message(auditAddRule, r, uint32(i+2)))
-	}
 	buf := make([]byte, 16384)
 	for _, m := range bodies {
 		if err := syscall.Sendto(fd, m, 0, to); err != nil {

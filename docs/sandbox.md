@@ -435,6 +435,7 @@ built once, on the server; it downloads about 2 GB:
   goes on when the hooks (Frida) are in place; it may notice them.
 - The process tree, network with TLS opened (the sandbox CA goes among the system ones; an app that pins its certificate
   refuses it), files written, simulated user, restart and Sigma work as on the other systems.
+- The first run of the template checks what the analysis depends on, and stops with the reason if something is missing.
 - An app that requires Google services or checks the device's integrity may refuse to run.
 
 ### Windows restart
@@ -545,6 +546,28 @@ it.
 - `GET /api/sandbox/health` (admin) shows the diagnostics: runner reachable, template, ISO storage,
   console credentials and configured limits. The template is never written; overlays and ISOs are
   discarded at the end.
+
+### Compared with a large commercial sandbox
+
+What ANY.RUN lists in its plans (December 2026), next to what DeepLook has:
+
+| Topic | DeepLook |
+|---|---|
+| Systems | Windows 10 (template built from your ISO, with your licence; Windows 11 with a template you prepare), Linux (Ubuntu, with ARM and MIPS programs emulated) and Android 12. **No** Windows 7, macOS, or a real ARM machine |
+| Interactive access, extended time, restart, files sent to the VM | yes |
+| Simulated user | yes, on Windows and Android |
+| Links in a browser | yes: Edge, Chrome, Firefox and Internet Explorer, among those installed |
+| Process tree, command lines, registry, files, modules, pipes | yes (Sysmon) |
+| Scripts after the obfuscation is gone | yes (event 4104 and AMSI), on Windows |
+| API calls, keys and data before encryption | yes, on Windows and Android; a sample can notice it |
+| Network: HTTPS content, pcap, keys, IDS rules | yes (own CA, Suricata) |
+| ATT&CK, Sigma, YARA, malware configuration (CAPE) | yes |
+| Memory dump, files written, screen recording | yes; the dump only on Windows |
+| Country and language of the victim | yes, inside the VM; the traffic leaves through **your** egress, with no residential proxy or exit by country |
+| JSON report and API | yes |
+| Private analyses | always: nothing leaves your server |
+| Threat intelligence from millions of public analyses | **no**: only your samples and the feeds you turn on |
+| Opening in seconds | depends on your server: each environment boots the system |
 
 ### Endpoints
 

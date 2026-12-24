@@ -8,6 +8,7 @@ animacao e com uma tela inicial escolhida.
     finish-android.py <pasta com disk.qcow2 e OVMF_VARS.fd>
 """
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,10 @@ ACCEL = os.environ.get("ACCEL", "kvm")
 TIMEOUT_S = int(os.environ.get("TIMEOUT_S", "1200"))
 
 SETTINGS = r"""
+[ "$(getprop ro.debuggable)" = 1 ] || { echo "ro.debuggable nao foi trocada"; exit 1; }
+for f in /system/etc/cpuinfo.arm*.txt; do
+  grep " $f $f " /proc/1/mountinfo | grep -q shared: && { echo "o cpuinfo ainda se propaga"; exit 1; }
+done
 settings put global device_provisioned 1
 settings put secure user_setup_complete 1
 settings put global window_animation_scale 0
@@ -54,11 +59,15 @@ def main():
     folder = Path(sys.argv[1])
     work = Path(tempfile.mkdtemp(prefix="android-"))
     sock = str(work / "qga.sock")
+    # Numa copia: o UEFI guarda a ordem de inicio com o nome deste disco. No runner o disco tem outro
+    # nome, iria para o fim da fila, depois do shell do UEFI, e o Android nao subiria.
+    vars_file = work / "OVMF_VARS.fd"
+    shutil.copyfile(folder / "OVMF_VARS.fd", vars_file)
     args = [
         QEMU, "-nodefaults", "-machine", f"q35,accel={ACCEL}", "-cpu", "host" if ACCEL == "kvm" else "max",
         "-smp", "4", "-m", "4096", "-display", "none", "-vga", "std",
         "-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_CODE}",
-        "-drive", f"if=pflash,format=raw,file={folder / 'OVMF_VARS.fd'}",
+        "-drive", f"if=pflash,format=raw,file={vars_file}",
         "-drive", f"file={folder / 'disk.qcow2'},if=none,id=d0,format=qcow2,cache=unsafe,discard=unmap",
         "-device", "ide-hd,drive=d0,bus=ide.0",
         "-device", "virtio-serial-pci",

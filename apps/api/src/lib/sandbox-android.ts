@@ -154,7 +154,8 @@ export const androidClicksCommand = (): string[] =>
 const BOOT = 'date -u -d "@$(awk \'/^btime/{print $2}\' /proc/stat)" +%Y-%m-%dT%H:%M:%SZ';
 export const androidRebootCommand = (): string[] =>
   sh(
-    `sync; (setsid sh -c "sleep 3; reboot" > /dev/null 2>&1 < /dev/null &); echo "REBOOT_OK|$(${BOOT})"`,
+    // Se um aplicativo prender o desligamento do Android, depois de um minuto vai na marra.
+    `sync; (setsid sh -c "sleep 3; reboot & sleep 60; sync; echo b > /proc/sysrq-trigger" > /dev/null 2>&1 < /dev/null &); echo "REBOOT_OK|$(${BOOT})"`,
   );
 export const androidBootCommand = (): string[] =>
   sh(
