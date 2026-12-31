@@ -71,7 +71,7 @@ try {
     'MINIO_ROOT_USER=deeplook',
     '-e',
     `MINIO_ROOT_PASSWORD=${MINIO_PASSWORD}`,
-    'pgsty/silo@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f',
+    'pgsty/silo@sha256:f776d5f69aa1aac18668845bbf4c507f4b421c0cfcd9ccbe614d182a5e33ac4a',
     'server',
     '/data',
   );
