@@ -23,11 +23,11 @@
     "format:check": "prettier --check . --ignore-path ../../.prettierignore"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.23.0",
-    "@aws-sdk/client-s3": "^3.1194.0",
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@aws-sdk/client-s3": "^3.1197.0",
     "@fastify/cookie": "^11.1.6",
     "@fastify/multipart": "^10.1.10",
-    "@fastify/rate-limit": "^11.3.0",
+    "@fastify/rate-limit": "^11.3.1",
     "@fastify/websocket": "^11.3.8",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
@@ -36,8 +36,8 @@
     "bcryptjs": "^3.0.3",
     "fastify": "^5.12.10",
     "kaitai-struct": "0.11.0",
-    "ldapts": "9.3.6",
-    "postal-mime": "^4.2.1",
+    "ldapts": "9.3.11",
+    "postal-mime": "^4.3.1",
     "prisma": "7.10.1",
     "qrcode": "^1.5.4",
     "svg-captcha": "1.4.0",
@@ -53,11 +53,11 @@
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-simple-import-sort": "^14.0.0",
-    "globals": "^17.15.0",
+    "globals": "^17.15.1",
     "prettier": "^3.10.3",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.76.0"
+    "typescript-eslint": "^8.77.0"
   },
   "overrides": {
     "effect": "3.22.5",
